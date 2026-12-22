@@ -20,11 +20,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 /// Prefix of every experiment directory inside the private parent.
-pub const DIR_PREFIX: &str = "nvim-mcp-dbg-";
+pub const DIR_PREFIX: &str = "nvim-pilot-dbg-";
 /// Prefix of the per-user private sandbox parent.
 pub const PARENT_PREFIX: &str = "nmcp-";
 /// Minimal ownership record stored outside plugin copies.
-pub const OWNERSHIP_FILE: &str = ".nvim-mcp-ownership.json";
+pub const OWNERSHIP_FILE: &str = ".nvim-pilot-ownership.json";
 /// Format version understood by this server.
 pub const OWNERSHIP_FORMAT_VERSION: u32 = 1;
 const MAX_RECORD_BYTES: u64 = 64 * 1024;
@@ -1367,7 +1367,7 @@ fn list_orphans_in(parent: &Path) -> Result<OrphanScan, String> {
             .map_err(|error| format!("cannot list sandbox parent {}: {error}", parent.display()))?;
         names.sort();
         for name in names {
-            if !name.starts_with(DIR_PREFIX) || name.starts_with("nvim-mcp-dbg-test-") {
+            if !name.starts_with(DIR_PREFIX) || name.starts_with("nvim-pilot-dbg-test-") {
                 continue;
             }
             scan.entries.push(inspect_candidate(
@@ -1816,7 +1816,7 @@ mod tests {
     fn private_parent() -> tempfile::TempDir {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::Builder::new()
-            .prefix("nvim-mcp-recovery-test-")
+            .prefix("nvim-pilot-recovery-test-")
             .tempdir()
             .unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -1898,6 +1898,57 @@ mod tests {
         }
         walk(parent, &mut items);
         items
+    }
+
+    #[test]
+    fn legacy_directory_and_ownership_files_are_not_adopted() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = private_parent();
+        let legacy_dir = parent.path().join("nvim-mcp-dbg-legacy01");
+        std::fs::create_dir(&legacy_dir).unwrap();
+        std::fs::set_permissions(&legacy_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            legacy_dir.join(".nvim-mcp-ownership.json"),
+            serde_json::json!({"format_version": 1, "sandbox_id": "legacy01"}).to_string(),
+        )
+        .unwrap();
+
+        // A current-prefix directory that only carries the old ownership file
+        // name has no valid ownership record of its own.
+        let mixed = parent.path().join(format!("{DIR_PREFIX}legacyrec1"));
+        std::fs::create_dir(&mixed).unwrap();
+        std::fs::set_permissions(&mixed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            mixed.join(".nvim-mcp-ownership.json"),
+            serde_json::json!({
+                "format_version": OWNERSHIP_FORMAT_VERSION,
+                "sandbox_id": "legacyrec1",
+                "session_id": "old",
+                "created_at": "2026-12-18T00:00:00Z",
+                "state": "prepared",
+                "service": {"pid": 1, "start": "old"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let scan = list_orphans_in(parent.path()).unwrap();
+        assert!(
+            !scan
+                .entries
+                .iter()
+                .any(|entry| entry.candidate.directory_name == "nvim-mcp-dbg-legacy01"),
+            "legacy sandbox directories must not be scanned or adopted: {:?}",
+            scan.entries
+        );
+        let mixed_entry = entry(&scan, "legacyrec1");
+        assert!(
+            !mixed_entry.candidate.reclaimable,
+            "old ownership filename is not a valid next-version record"
+        );
+        assert!(legacy_dir.join(".nvim-mcp-ownership.json").exists());
+        assert!(mixed.join(".nvim-mcp-ownership.json").exists());
     }
 
     #[test]

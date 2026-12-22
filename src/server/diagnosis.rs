@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::evidence::{redact_text, redact_value};
-use crate::server::core::NeovimMcpServer;
+use crate::server::core::NvimPilotServer;
 use crate::server::debug::{LUA_CONFIG, LUA_LANGUAGE, LUA_RUNTIME, run_probe};
 
 pub const MAX_INPUT_BYTES: usize = 16 * 1024;
@@ -2086,7 +2086,7 @@ fn compute_diff(old: &Snapshot, new: &Snapshot) -> Value {
 }
 
 fn generation_matches(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     generation: u64,
 ) -> Result<(), McpError> {
@@ -2108,7 +2108,7 @@ fn generation_matches(
 
 fn lookup_snapshot(
     cache: &DiagnosisCache,
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     revision: &str,
 ) -> Result<Snapshot, McpError> {
@@ -2150,7 +2150,7 @@ fn context_changed_error(message: impl Into<String>) -> McpError {
 }
 
 async fn sample(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: DiagnoseRequest,
 ) -> Result<CallToolResult, McpError> {
     let topic = req
@@ -2533,7 +2533,7 @@ async fn sample(
     )?]))
 }
 
-fn expand(server: &NeovimMcpServer, req: DiagnoseRequest) -> Result<CallToolResult, McpError> {
+fn expand(server: &NvimPilotServer, req: DiagnoseRequest) -> Result<CallToolResult, McpError> {
     let revision = req
         .revision
         .as_deref()
@@ -2562,7 +2562,7 @@ fn expand(server: &NeovimMcpServer, req: DiagnoseRequest) -> Result<CallToolResu
     )?]))
 }
 
-fn page(server: &NeovimMcpServer, req: DiagnoseRequest) -> Result<CallToolResult, McpError> {
+fn page(server: &NvimPilotServer, req: DiagnoseRequest) -> Result<CallToolResult, McpError> {
     let revision = req
         .revision
         .as_deref()
@@ -2594,7 +2594,7 @@ fn page(server: &NeovimMcpServer, req: DiagnoseRequest) -> Result<CallToolResult
 }
 
 pub async fn handle_diagnose(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: DiagnoseRequest,
 ) -> Result<CallToolResult, McpError> {
     let encoded = serde_json::to_vec(&req).unwrap_or_default();
@@ -2612,7 +2612,7 @@ pub async fn handle_diagnose(
 }
 
 #[tool_router(router = diagnosis_tool_router, vis = "pub")]
-impl NeovimMcpServer {
+impl NvimPilotServer {
     #[tool(
         name = "diagnose",
         description = "Read-only: explain a keymap, option, command, plugin, autocmd or LSP question for a fixed target with stable evidence ids, bounded summary, expandable evidence, paged full snapshots and revision diffs. It never runs callbacks, plugin setup, health checks, arbitrary Lua expressions or repairs; context changes and stale connections discard mixed snapshots",
@@ -2627,8 +2627,8 @@ impl NeovimMcpServer {
     }
 }
 
-pub fn build_diagnosis_tool_router() -> ToolRouter<NeovimMcpServer> {
-    NeovimMcpServer::diagnosis_tool_router()
+pub fn build_diagnosis_tool_router() -> ToolRouter<NvimPilotServer> {
+    NvimPilotServer::diagnosis_tool_router()
 }
 
 #[cfg(test)]

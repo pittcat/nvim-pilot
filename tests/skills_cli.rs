@@ -4,7 +4,7 @@ use std::{
     process::{Command, Output},
 };
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 fn run(args: &[&str], home: &Path) -> Output {
     Command::new(BIN)
@@ -13,7 +13,7 @@ fn run(args: &[&str], home: &Path) -> Output {
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_DATA_HOME", home.join("data"))
         .output()
-        .expect("run nvim-mcp")
+        .expect("run nvim-pilot")
 }
 
 fn stdout(output: &Output) -> String {
@@ -40,13 +40,13 @@ fn top_level_help_has_copyable_examples() {
     assert_success(&output);
     let text = stdout(&output);
     for expected in [
-        "nvim-mcp skills list",
-        "nvim-mcp skills install --dir \"$HOME/.agents/skills\"",
-        "nvim-mcp skills install nvim-debug --dir \"$HOME/.claude/skills\" --dry-run",
-        "codex mcp add nvim -- nvim-mcp --connect auto",
-        "claude mcp add --transport stdio --scope local nvim -- nvim-mcp --connect auto",
-        "nvim-mcp skills install --help",
-        "nvim-mcp setup --help",
+        "nvim-pilot skills list",
+        "nvim-pilot skills install --dir \"$HOME/.agents/skills\"",
+        "nvim-pilot skills install nvim-debug --dir \"$HOME/.claude/skills\" --dry-run",
+        "codex mcp add nvim -- nvim-pilot --connect auto",
+        "claude mcp add --transport stdio --scope local nvim -- nvim-pilot --connect auto",
+        "nvim-pilot skills install --help",
+        "nvim-pilot setup --help",
     ] {
         assert!(text.contains(expected), "help lacks: {expected}\n{text}");
     }
@@ -61,11 +61,11 @@ fn help_commands_are_parseable() {
     let mut commands = 0;
     for line in text.lines() {
         let line = line.trim();
-        if !line.starts_with("nvim-mcp ") {
+        if !line.starts_with("nvim-pilot ") {
             continue;
         }
         let mut args = split_command(line);
-        assert_eq!(args.first().map(String::as_str), Some("nvim-mcp"));
+        assert_eq!(args.first().map(String::as_str), Some("nvim-pilot"));
         args.remove(0);
         args.push("--help".to_string());
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -77,7 +77,7 @@ fn help_commands_are_parseable() {
         );
         commands += 1;
     }
-    assert!(commands >= 3, "no nvim-mcp commands found in help");
+    assert!(commands >= 3, "no nvim-pilot commands found in help");
 }
 
 fn split_command(line: &str) -> Vec<String> {
@@ -126,12 +126,12 @@ fn help_install_examples_run_in_an_isolated_home() {
     let mut installs = 0;
     for line in text.lines() {
         let line = line.trim();
-        if !line.starts_with("nvim-mcp skills install ") {
+        if !line.starts_with("nvim-pilot skills install ") {
             continue;
         }
         let expanded = line.replace("$HOME", &home.to_string_lossy());
         let mut args = split_command(&expanded);
-        assert_eq!(args.first().map(String::as_str), Some("nvim-mcp"));
+        assert_eq!(args.first().map(String::as_str), Some("nvim-pilot"));
         args.remove(0);
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = run(&borrowed, &home);
@@ -162,7 +162,7 @@ fn install_help_explains_custom_directory_and_preview() {
     assert_success(&output);
     let text = stdout(&output);
     assert!(
-        text.contains("nvim-mcp skills install nvim-debug --dir \"./my skills\""),
+        text.contains("nvim-pilot skills install nvim-debug --dir \"./my skills\""),
         "{text}"
     );
     assert!(text.contains("--dry-run"));
@@ -285,7 +285,13 @@ fn dry_run_installs_and_writes_nothing() {
 fn relative_directory_is_accepted() {
     let temp = tempfile::TempDir::new().unwrap();
     let output = Command::new(BIN)
-        .args(["skills", "install", "nvim-mcp", "--dir", "relative skills"])
+        .args([
+            "skills",
+            "install",
+            "nvim-pilot",
+            "--dir",
+            "relative skills",
+        ])
         .current_dir(temp.path())
         .env("HOME", temp.path())
         .output()
@@ -294,7 +300,7 @@ fn relative_directory_is_accepted() {
     assert!(
         temp.path()
             .join("relative skills")
-            .join("nvim-mcp")
+            .join("nvim-pilot")
             .join("SKILL.md")
             .is_file()
     );
@@ -306,7 +312,7 @@ fn version_still_reports_build_information() {
     let output = run(&["--version"], temp.path());
     assert_success(&output);
     let text = stdout(&output);
-    assert!(text.contains("nvim-mcp"), "{text}");
+    assert!(text.contains("nvim-pilot"), "{text}");
     assert!(text.contains("sha:"), "{text}");
 }
 
@@ -343,7 +349,7 @@ fn management_commands_do_not_create_client_configuration() {
         before,
         "a management command touched client configuration"
     );
-    assert!(target.join("nvim-mcp").join("SKILL.md").is_file());
+    assert!(target.join("nvim-pilot").join("SKILL.md").is_file());
 }
 
 #[test]

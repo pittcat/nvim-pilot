@@ -1333,7 +1333,7 @@ mod tests {
         let identity = DirectoryIdentity { dev: 1, ino: 42 };
         let (digest, ttl_ms) = session.issue_orphan_grant(
             "abc123".to_string(),
-            "nvim-mcp-dbg-abc123".to_string(),
+            "nvim-pilot-dbg-abc123".to_string(),
             identity,
             "record-digest".to_string(),
         );
@@ -1354,7 +1354,7 @@ mod tests {
         // Re-listing overwrites the candidate grant; old digest stops working.
         let (new_digest, _) = session.issue_orphan_grant(
             "abc123".to_string(),
-            "nvim-mcp-dbg-abc123".to_string(),
+            "nvim-pilot-dbg-abc123".to_string(),
             identity,
             "new-record-digest".to_string(),
         );
@@ -1368,7 +1368,7 @@ mod tests {
         let grant = session
             .take_orphan_grant("abc123", &new_digest, now)
             .unwrap();
-        assert_eq!(grant.directory_name, "nvim-mcp-dbg-abc123");
+        assert_eq!(grant.directory_name, "nvim-pilot-dbg-abc123");
         assert_eq!(grant.record_digest, "new-record-digest");
         let error = session
             .take_orphan_grant("abc123", &new_digest, now)
@@ -1378,7 +1378,7 @@ mod tests {
         // Expired grants are rejected and removed.
         let (expiring, _) = session.issue_orphan_grant(
             "def456".to_string(),
-            "nvim-mcp-dbg-def456".to_string(),
+            "nvim-pilot-dbg-def456".to_string(),
             identity,
             "record".to_string(),
         );

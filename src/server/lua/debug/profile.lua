@@ -9,7 +9,7 @@ local function opt(value)
     return value
 end
 
-local state = rawget(_G, "__nvim_mcp_debug_profile")
+local state = rawget(_G, "__nvim_pilot_debug_profile")
 
 local function heap()
     return { data = { heap_kb = collectgarbage("count") }, warnings = {} }

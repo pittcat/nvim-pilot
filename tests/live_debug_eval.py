@@ -48,16 +48,16 @@ def require(condition: bool, message: str) -> None:
 
 def find_binary() -> str:
     candidates = [
-        os.environ.get("NVIM_MCP_BIN"),
-        str(ROOT / "target" / "debug" / "nvim-mcp"),
-        str(ROOT / "target" / "coverage" / "debug" / "nvim-mcp"),
-        str(ROOT / "target" / "release" / "nvim-mcp"),
+        os.environ.get("NVIM_PILOT_BIN"),
+        str(ROOT / "target" / "debug" / "nvim-pilot"),
+        str(ROOT / "target" / "coverage" / "debug" / "nvim-pilot"),
+        str(ROOT / "target" / "release" / "nvim-pilot"),
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return candidate
     build = subprocess.run(
-        ["cargo", "build", "--bin", "nvim-mcp"],
+        ["cargo", "build", "--bin", "nvim-pilot"],
         cwd=ROOT,
         text=True,
         capture_output=True,
@@ -65,9 +65,9 @@ def find_binary() -> str:
     )
     require(
         build.returncode == 0,
-        f"nvim-mcp binary not found and cargo build failed: {build.stderr[-2000:]}",
+        f"nvim-pilot binary not found and cargo build failed: {build.stderr[-2000:]}",
     )
-    return str(ROOT / "target" / "debug" / "nvim-mcp")
+    return str(ROOT / "target" / "debug" / "nvim-pilot")
 
 
 def find_nvim() -> str:
@@ -281,9 +281,9 @@ def exec_lua(mcp: McpProcess, connection_id: str, code: str) -> object:
 
 def set_decision(mcp: McpProcess, connection_id: str, decision: str | None) -> None:
     if decision is None:
-        code = "vim.g.nvim_mcp_ui_auto_decision = nil; return true"
+        code = "vim.g.nvim_pilot_ui_auto_decision = nil; return true"
     else:
-        code = f"vim.g.nvim_mcp_ui_auto_decision = '{decision}'; return true"
+        code = f"vim.g.nvim_pilot_ui_auto_decision = '{decision}'; return true"
     exec_lua(mcp, connection_id, code)
 
 
@@ -292,7 +292,7 @@ def target_status_text(mcp: McpProcess, connection_id: str) -> str:
         exec_lua(
             mcp,
             connection_id,
-            "vim.cmd('NvimMcpDebugStatus'); return vim.g.nvim_mcp_debug_status_text",
+            "vim.cmd('NvimPilotDebugStatus'); return vim.g.nvim_pilot_debug_status_text",
         )
     )
 
@@ -319,8 +319,8 @@ def check_artifacts() -> None:
         "collector_install_failed",
         "authorization_revoked",
         "capture_denied",
-        "NvimMcpDebugMark",
-        "NvimMcpDebugRevoke",
+        "NvimPilotDebugMark",
+        "NvimPilotDebugRevoke",
         "pending",
         "confirmed",
         "unknown",
@@ -371,15 +371,15 @@ def check_artifacts() -> None:
     plugin_dev = (SKILLS / "nvim-plugin-dev" / "SKILL.md").read_text(encoding="utf-8")
     for reference in ("references/live-debug.md", "references/lua-runtime-debug.md"):
         require(reference in plugin_dev, f"nvim-plugin-dev lacks {reference}")
-    nvim_mcp = (SKILLS / "nvim-mcp" / "SKILL.md").read_text(encoding="utf-8")
+    nvim_pilot = (SKILLS / "nvim-pilot" / "SKILL.md").read_text(encoding="utf-8")
     require(
         "when it is missing, report that live capture is unavailable"
-        in nvim_mcp,
-        "nvim-mcp skill lacks old-backend capability fallback",
+        in nvim_pilot,
+        "nvim-pilot skill lacks old-backend capability fallback",
     )
     require(
-        "Remote and runtime capability checks" in nvim_mcp,
-        "nvim-mcp skill lacks remote/capability guidance",
+        "Remote and runtime capability checks" in nvim_pilot,
+        "nvim-pilot skill lacks remote/capability guidance",
     )
     operations = (SKILLS / "shared" / "connection-operations.md").read_text(encoding="utf-8")
     require(
@@ -439,7 +439,24 @@ def check_install_upgrade() -> None:
         )
         require(run.returncode == 0, f"clean install failed: {run.stdout}{run.stderr}")
         entries = sorted(p.name for p in target.iterdir() if p.is_dir())
-        require(len(entries) == 9 and "shared" not in entries, f"unexpected entries: {entries}")
+        expected_entries = sorted(
+            [
+                "nvim-pilot",
+                "nvim-context",
+                "nvim-debug",
+                "nvim-plugin-dev",
+                "nvim-theme-dev",
+                "nvim-config-fix",
+                "nvim-lsp-debug",
+                "nvim-performance",
+                "generate-safe-nvim-lua",
+                "rewrite-unsafe-nvim-lua",
+            ]
+        )
+        require(
+            entries == expected_entries and "shared" not in entries,
+            f"unexpected entries: {entries}",
+        )
         installed_live_debug = target / "nvim-debug" / "references" / "live-debug.md"
         require(installed_live_debug.is_file(), "nvim-debug/live-debug.md missing")
         require(
@@ -605,7 +622,7 @@ def check_a02_workflow() -> None:
                         end
                         pcall(vim.api.nvim_buf_delete, buf, { force = true })
                         vim.defer_fn(function()
-                          vim.cmd('NvimMcpDebugMark a02-user-mark')
+                          vim.cmd('NvimPilotDebugMark a02-user-mark')
                         end, 20)
                       end, 25)
                     end, 25)
@@ -996,7 +1013,7 @@ def check_a04_interactive() -> None:
                     time.sleep(0.05)
                     prompt_text = target.snapshot()
                 for needle in (
-                    "nvim-mcp session",
+                    "nvim-pilot session",
                     "capture access",
                     "capture scopes: errors+events",
                     "duration: 30000 ms",
@@ -1020,7 +1037,7 @@ def check_a04_interactive() -> None:
                 # The prompt closed and local status shows target, scopes and
                 # remaining authorization details on the real terminal.
                 before_status = len(target.snapshot())
-                target.send(":NvimMcpDebugStatus\r")
+                target.send(":NvimPilotDebugStatus\r")
                 status_text = target.wait_for("capture: active", timeout=5, start=before_status)
                 for needle in (handle_id, connection_id, "scopes: errors,events", "expires_at_ms:"):
                     require(needle in status_text[before_status:], f"status missing {needle}")
@@ -1028,15 +1045,15 @@ def check_a04_interactive() -> None:
                 # Local revocation from the target removes the active status and
                 # makes subsequent MCP reads fail without cached evidence.
                 before_revoke = len(target.snapshot())
-                target.send(":NvimMcpDebugRevoke\r")
+                target.send(":NvimPilotDebugRevoke\r")
                 target.wait_for("capture revoked", timeout=5, start=before_revoke)
                 before_after = len(target.snapshot())
-                target.send(":NvimMcpDebugStatus\r")
+                target.send(":NvimPilotDebugStatus\r")
                 target.wait_for("capture: none", timeout=5, start=before_after)
                 latest_status = exec_lua(
                     mcp,
                     connection_id,
-                    "return vim.g.nvim_mcp_debug_status_text",
+                    "return vim.g.nvim_pilot_debug_status_text",
                 )
                 require(
                     "capture: none" in str(latest_status)

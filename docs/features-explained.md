@@ -1,6 +1,6 @@
-# nvim-mcp 核心特性详解
+# nvim-pilot 核心特性详解
 
-本文档通俗易异地讲解 nvim-mcp 的两个核心特性：动态工具系统和插件集成。
+本文档通俗易异地讲解 nvim-pilot 的两个核心特性：动态工具系统和插件集成。
 
 ---
 
@@ -12,7 +12,7 @@
 
 ### 类比理解
 
-想象 nvim-mcp 是一个餐厅：
+想象 nvim-pilot 是一个餐厅：
 
 | 类型 | 类比 | 说明 |
 |------|------|------|
@@ -27,7 +27,7 @@
 │  ───────────────────                                            │
 │  用户在配置中注册自定义工具                                        │
 │  ┌─────────────────────────────────────┐                        │
-│  │  require('nvim-mcp').setup({        │                        │
+│  │  require('nvim-pilot').setup({        │                        │
 │  │    custom_tools = {                 │                        │
 │  │      my_tool = {                    │                        │
 │  │        description = "我的工具",     │                        │
@@ -55,7 +55,7 @@
 │           │                                                     │
 │           ▼                                                     │
 │  ┌─────────────────────────────────────────────────┐           │
-│  │ 执行 Lua: require('nvim-mcp').get_registered_tools() │        │
+│  │ 执行 Lua: require('nvim-pilot').get_registered_tools() │        │
 │  │ 返回用户注册的所有工具定义                         │           │
 │  └─────────────────────────────────────────────────┘           │
 │           │                                                     │
@@ -72,7 +72,7 @@
 
 | 文件 | 作用 |
 |------|------|
-| `lua/nvim-mcp/init.lua` | Lua 插件入口，提供 `setup()` 和工具注册 API |
+| `lua/nvim-pilot/init.lua` | Lua 插件入口，提供 `setup()` 和工具注册 API |
 | `src/server/lua_tools.rs` | Rust 侧动态工具发现和执行逻辑 |
 | `src/server/hybrid_router.rs` | 混合路由：静态工具 + 动态工具的统一分发 |
 
@@ -80,7 +80,7 @@
 
 ```lua
 -- 在用户的 init.lua 中
-require('nvim-mcp').setup({
+require('nvim-pilot').setup({
   custom_tools = {
     -- 自定义工具：获取当前文件的 Git 信息
     git_info = {
@@ -107,7 +107,7 @@ require('nvim-mcp').setup({
         handle:close()
 
         -- 使用 MCP 辅助函数返回结果
-        return require('nvim-mcp').MCP.text(result)
+        return require('nvim-pilot').MCP.text(result)
       end
     }
   }
@@ -119,7 +119,7 @@ require('nvim-mcp').setup({
 在 Lua 中定义工具时，可以使用以下辅助函数构造返回值：
 
 ```lua
-local MCP = require('nvim-mcp').MCP
+local MCP = require('nvim-pilot').MCP
 
 -- 成功返回数据
 MCP.success(data)        -- 返回 JSON 格式的成功响应
@@ -154,14 +154,14 @@ MCP.error("ERROR_CODE", "错误消息", optional_data)
 │  lazy.nvim 加载插件                                          │
 │  ─────────────────                                          │
 │  {                                                          │
-│    "linw1995/nvim-mcp",                                     │
+│    "pittcat/nvim-pilot",                                     │
 │    opts = { custom_tools = {...} }  ← 可选配置               │
 │  }                                                          │
 └─────────────────────┬───────────────────────────────────────┘
                       │ 插件加载
                       ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  lua/nvim-mcp/init.lua                                      │
+│  lua/nvim-pilot/init.lua                                      │
 │  ─────────────────────                                      │
 │                                                             │
 │  M.setup(opts)                                              │
@@ -169,7 +169,7 @@ MCP.error("ERROR_CODE", "错误消息", optional_data)
 │     ├─► 1. 将 custom_tools 存入 M._tool_registry            │
 │     │                                                       │
 │     └─► 2. generate_pipe_path()                             │
-│           生成 socket 路径: /tmp/nvim-mcp.{escaped_path}.{pid}.sock
+│           生成 socket 路径: /tmp/nvim-pilot.{escaped_path}.{pid}.sock
 │           基于: git 根目录 + 进程 ID                         │
 │                                                               │
 │     └─► 3. vim.fn.serverstart(pipe_path)                    │
@@ -182,22 +182,22 @@ MCP.error("ERROR_CODE", "错误消息", optional_data)
 ### Socket 路径生成规则
 
 ```lua
--- 代码位置: lua/nvim-mcp/init.lua:79-91
+-- 代码位置: lua/nvim-pilot/init.lua:79-91
 local function generate_pipe_path()
   local git_root = get_git_root()  -- 获取 git 项目根目录
   local escaped_path = escape_path(git_root)  -- 替换 / 为 %
   local pid = vim.fn.getpid()      -- 获取 Neovim 进程 ID
   local temp_dir = "/tmp"          -- 临时目录
 
-  -- 格式: /tmp/nvim-mcp.{escaped_git_root}.{pid}.sock
-  return string.format("%s/nvim-mcp.%s.%d.sock",
+  -- 格式: /tmp/nvim-pilot.{escaped_git_root}.{pid}.sock
+  return string.format("%s/nvim-pilot.%s.%d.sock",
     temp_dir, escaped_path, pid)
 end
 ```
 
 **示例路径：**
 - 项目路径：`/home/user/my-project`
-- 生成的 socket：`/tmp/nvim-mcp.%home%user%my-project.12345.sock`
+- 生成的 socket：`/tmp/nvim-pilot.%home%user%my-project.12345.sock`
 
 ### 自动连接机制
 
@@ -211,8 +211,8 @@ pub async fn connect_auto(&self) -> Result<(String, String), ServerError> {
     // 2. 转义路径（替换 / 为 %）
     let escaped_project = escape_project_path(&cwd);
 
-    // 3. 匹配 socket 模式: /tmp/nvim-mcp.{escaped_project}.*.sock
-    let pattern = format!("/tmp/nvim-mcp.{}.*.sock", escaped_project);
+    // 3. 匹配 socket 模式: /tmp/nvim-pilot.{escaped_project}.*.sock
+    let pattern = format!("/tmp/nvim-pilot.{}.*.sock", escaped_project);
 
     // 4. 自动发现并连接到匹配的 Neovim 实例
     for entry in glob::glob(&pattern)? {
@@ -229,13 +229,13 @@ pub async fn connect_auto(&self) -> Result<(String, String), ServerError> {
     ▼
 ┌──────────────────────────┐
 │  lazy.nvim 自动加载插件   │
-│  调用 require('nvim-mcp').setup() │
+│  调用 require('nvim-pilot').setup() │
 └──────────┬───────────────┘
            │
            ▼
 ┌──────────────────────────┐
 │ 生成 socket 路径          │
-│ /tmp/nvim-mcp.myproject.12345.sock │
+│ /tmp/nvim-pilot.myproject.12345.sock │
 └──────────┬───────────────┘
            │
            ▼
@@ -260,7 +260,7 @@ pub async fn connect_auto(&self) -> Result<(String, String), ServerError> {
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                     nvim-mcp 架构                            │
+│                     nvim-pilot 架构                            │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │  ┌─────────────┐      ┌─────────────────────────────────┐  │
@@ -300,7 +300,7 @@ pub async fn connect_auto(&self) -> Result<(String, String), ServerError> {
                          ▼
 ┌─────────────────────────────────────────────────────────┐
 │  Lua 插件注册到 M._tool_registry                         │
-│  (lua/nvim-mcp/init.lua)                                 │
+│  (lua/nvim-pilot/init.lua)                                 │
 └────────────────────────┬────────────────────────────────┘
                          │
                          ▼
@@ -425,7 +425,7 @@ custom_tools = {
 
 ## 总结
 
-这两个特性结合起来，让 nvim-mcp 成为一个**可扩展的桥梁**：
+这两个特性结合起来，让 nvim-pilot 成为一个**可扩展的桥梁**：
 
 1. **插件集成** 提供了**零配置**的体验，让用户无需关心底层的 RPC 连接
 2. **动态工具** 提供了**无限扩展**的能力，让用户可以根据自己的需求定制工具

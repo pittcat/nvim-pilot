@@ -9,7 +9,7 @@ use tracing::{debug, instrument, warn};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::core::NeovimMcpServer;
+use super::core::NvimPilotServer;
 use super::subscriptions::{
     ResourceKind, SandboxResourceKind, SandboxResourceUri, encode_segment, parse_sandbox_uri,
     read_resource as read_subscription_resource, sandbox_screen_uri,
@@ -60,7 +60,7 @@ fn new_resource_template(
     }
 }
 
-impl NeovimMcpServer {
+impl NvimPilotServer {
     async fn current_sandbox_screen(
         &self,
         handle: &Arc<SandboxHandle>,
@@ -168,7 +168,7 @@ impl NeovimMcpServer {
     }
 }
 
-impl ServerHandler for NeovimMcpServer {
+impl ServerHandler for NvimPilotServer {
     #[instrument(skip(self))]
     fn get_info(&self) -> ServerInfo {
         ServerInfo {

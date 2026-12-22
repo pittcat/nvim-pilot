@@ -1,6 +1,6 @@
 # Dynamic Tools 开发指南
 
-本指南详细介绍如何在 nvim-mcp 项目中添加 Dynamic Tools（动态工具），特别适用于管理 Window、Tab、Buffer 等 Neovim 对象的场景。
+本指南详细介绍如何在 nvim-pilot 项目中添加 Dynamic Tools（动态工具），特别适用于管理 Window、Tab、Buffer 等 Neovim 对象的场景。
 
 ## 架构概述
 
@@ -21,7 +21,7 @@ Dynamic Tools 的工作流程：
 ┌─────────────────────────────────────────────────────────────────┐
 │                      Neovim (Lua Plugin)                       │
 │  ┌─────────────────────────────────────────────────────────┐   │
-│  │ nvim-mcp/init.lua                                        │   │
+│  │ nvim-pilot/init.lua                                        │   │
 │  │   - _tool_registry: 存储工具配置                          │   │
 │  │   - setup(): 注册工具                                     │   │
 │  │   - get_registered_tools(): 返回工具列表                  │   │
@@ -44,15 +44,15 @@ Dynamic Tools 的工作流程：
 
 ## 步骤一：定义工具处理器
 
-在 Neovim 配置中，使用 `require('nvim-mcp').setup()` 注册工具。
+在 Neovim 配置中，使用 `require('nvim-pilot').setup()` 注册工具。
 
 ### 基本结构
 
 ```lua
 -- 在你的 Neovim 配置中 (init.lua 或 plugins.lua)
-local nvim_mcp = require('nvim-mcp')
+local nvim_pilot = require('nvim-pilot')
 
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 工具名称
         ["tool_name"] = {
@@ -87,12 +87,12 @@ nvim_mcp.setup({
 
 ```lua
 -- 成功响应（使用 MCP helper）
-return nvim_mcp.MCP.success(data)
-return nvim_mcp.MCP.text("纯文本消息")
-return nvim_mcp.MCP.json({ key = "value" })
+return nvim_pilot.MCP.success(data)
+return nvim_pilot.MCP.text("纯文本消息")
+return nvim_pilot.MCP.json({ key = "value" })
 
 -- 错误响应
-return nvim_mcp.MCP.error("ERROR_CODE", "错误消息")
+return nvim_pilot.MCP.error("ERROR_CODE", "错误消息")
 ```
 
 ---
@@ -103,9 +103,9 @@ return nvim_mcp.MCP.error("ERROR_CODE", "错误消息")
 
 ```lua
 -- 添加到你的 Neovim 配置中
-local nvim_mcp = require('nvim-mcp')
+local nvim_pilot = require('nvim-pilot')
 
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 列出所有窗口
         ["window-list"] = {
@@ -139,7 +139,7 @@ nvim_mcp.setup({
                     })
                 end
 
-                return nvim_mcp.MCP.success(window_list)
+                return nvim_pilot.MCP.success(window_list)
             end,
         },
 
@@ -189,7 +189,7 @@ nvim_mcp.setup({
 
                 vim.cmd(cmd)
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "窗口已创建",
                     window = vim.api.nvim_get_current_win(),
                 })
@@ -224,7 +224,7 @@ nvim_mcp.setup({
                     local modified = vim.api.nvim_buf_get_option(bufnr, "modified")
 
                     if modified then
-                        return nvim_mcp.MCP.error(
+                        return nvim_pilot.MCP.error(
                             "UNSAVED_CHANGES",
                             "窗口有未保存的更改，请先保存或使用 force=true"
                         )
@@ -233,7 +233,7 @@ nvim_mcp.setup({
                     vim.api.nvim_win_close(winid, false)
                 end
 
-                return nvim_mcp.MCP.success({ message = "窗口已关闭" })
+                return nvim_pilot.MCP.success({ message = "窗口已关闭" })
             end,
         },
 
@@ -270,7 +270,7 @@ nvim_mcp.setup({
 
                     local dir = direction_map[params.direction]
                     if not dir then
-                        return nvim_mcp.MCP.error(
+                        return nvim_pilot.MCP.error(
                             "INVALID_DIRECTION",
                             "无效方向: " .. params.direction
                         )
@@ -278,13 +278,13 @@ nvim_mcp.setup({
 
                     vim.cmd("wincmd " .. dir)
                 else
-                    return nvim_mcp.MCP.error(
+                    return nvim_pilot.MCP.error(
                         "MISSING_PARAMS",
                         "必须提供 direction 或 winid 参数"
                     )
                 end
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "已切换焦点",
                     window = vim.api.nvim_get_current_win(),
                 })
@@ -299,7 +299,7 @@ nvim_mcp.setup({
 ## 步骤三：实现 Tab 管理工具示例
 
 ```lua
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 列出所有标签页
         ["tab-list"] = {
@@ -330,7 +330,7 @@ nvim_mcp.setup({
                     })
                 end
 
-                return nvim_mcp.MCP.success(tab_list)
+                return nvim_pilot.MCP.success(tab_list)
             end,
         },
 
@@ -355,7 +355,7 @@ nvim_mcp.setup({
 
                 vim.cmd(cmd)
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "标签页已创建",
                     tabnr = vim.api.nvim_tabpage_get_number(vim.api.nvim_get_current_tabpage()),
                 })
@@ -386,7 +386,7 @@ nvim_mcp.setup({
                 local tabpage = vim.api.nvim_find_tabpage(tabnr)
 
                 if not tabpage then
-                    return nvim_mcp.MCP.error("INVALID_TAB", "标签页不存在")
+                    return nvim_pilot.MCP.error("INVALID_TAB", "标签页不存在")
                 end
 
                 -- 获取标签页中的所有窗口，检查是否有未保存的更改
@@ -395,7 +395,7 @@ nvim_mcp.setup({
                     for _, win in ipairs(wins) do
                         local bufnr = vim.api.nvim_win_get_buf(win)
                         if vim.api.nvim_buf_get_option(bufnr, "modified") then
-                            return nvim_mcp.MCP.error(
+                            return nvim_pilot.MCP.error(
                                 "UNSAVED_CHANGES",
                                 "标签页中有未保存的更改"
                             )
@@ -405,7 +405,7 @@ nvim_mcp.setup({
 
                 vim.cmd(tabnr .. "tabclose")
 
-                return nvim_mcp.MCP.success({ message = "标签页已关闭" })
+                return nvim_pilot.MCP.success({ message = "标签页已关闭" })
             end,
         },
 
@@ -443,7 +443,7 @@ nvim_mcp.setup({
                     vim.cmd("tabnext")
                 end
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "已切换到标签页",
                     tabnr = vim.api.nvim_tabpage_get_number(
                         vim.api.nvim_get_current_tabpage()
@@ -460,7 +460,7 @@ nvim_mcp.setup({
 ## 步骤四：实现 Buffer 管理工具（扩展现有功能）
 
 ```lua
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 列出所有缓冲区
         ["buffer-list"] = {
@@ -501,7 +501,7 @@ nvim_mcp.setup({
                     ::continue::
                 end
 
-                return nvim_mcp.MCP.success(buffer_list)
+                return nvim_pilot.MCP.success(buffer_list)
             end,
         },
 
@@ -528,7 +528,7 @@ nvim_mcp.setup({
                 if not params.force then
                     local modified = vim.api.nvim_buf_get_option(bufnr, "modified")
                     if modified then
-                        return nvim_mcp.MCP.error(
+                        return nvim_pilot.MCP.error(
                             "UNSAVED_CHANGES",
                             "缓冲区有未保存的更改"
                         )
@@ -537,7 +537,7 @@ nvim_mcp.setup({
 
                 vim.api.nvim_buf_delete(bufnr, { force = params.force or false })
 
-                return nvim_mcp.MCP.success({ message = "缓冲区已删除" })
+                return nvim_pilot.MCP.success({ message = "缓冲区已删除" })
             end,
         },
     },
@@ -614,7 +614,7 @@ handler = function(params)
     end, 1000)  -- 延迟 1000ms
 
     -- 立即返回
-    return nvim_mcp.MCP.success({ message = "任务已启动" })
+    return nvim_pilot.MCP.success({ message = "任务已启动" })
 end,
 ```
 
@@ -626,9 +626,9 @@ end,
 
 ```lua
 -- init.lua 或 plugins.lua
-local nvim_mcp = require('nvim-mcp')
+local nvim_pilot = require('nvim-pilot')
 
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- Window 工具
         ["window-list"] = {
@@ -674,13 +674,13 @@ nvim_mcp.setup({
 在 Neovim 中运行：
 
 ```vim
-:lua print(vim.inspect(require('nvim-mcp').get_registered_tools()))
+:lua print(vim.inspect(require('nvim-pilot').get_registered_tools()))
 ```
 
 ### 2. 手动测试工具执行
 
 ```vim
-:lua vim.print(require('nvim-mcp').execute_tool('window-list', {}))
+:lua vim.print(require('nvim-pilot').execute_tool('window-list', {}))
 ```
 
 ### 3. 启用调试日志
@@ -697,7 +697,7 @@ RUST_LOG=debug cargo run
 
 ### Q: 工具没有被发现？
 
-1. 确认 `nvim-mcp` 插件已正确加载
+1. 确认 `nvim-pilot` 插件已正确加载
 2. 检查 `setup()` 是否在 Neovim 启动时调用
 3. 查看 Rust 服务日志中的警告信息
 
@@ -722,7 +722,7 @@ RUST_LOG=debug cargo run
 大多数 Neovim 插件会注册自己的 Ex 命令。你可以通过 `vim.cmd()` 或 `nvim_cmd()` 来执行这些命令：
 
 ```lua
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 执行任意 Ex 命令
         ["execute-command"] = {
@@ -745,11 +745,11 @@ nvim_mcp.setup({
                 local success, err = pcall(vim.cmd, cmd)
 
                 if success then
-                    return nvim_mcp.MCP.success({
+                    return nvim_pilot.MCP.success({
                         message = "命令已执行: " .. cmd,
                     })
                 else
-                    return nvim_mcp.MCP.error("COMMAND_FAILED", err)
+                    return nvim_pilot.MCP.error("COMMAND_FAILED", err)
                 end
             end,
         },
@@ -776,9 +776,9 @@ nvim_mcp.setup({
                 })
 
                 if ok then
-                    return nvim_mcp.MCP.success({ message = "Telescope 已打开" })
+                    return nvim_pilot.MCP.success({ message = "Telescope 已打开" })
                 else
-                    return nvim_mcp.MCP.error("TELESCOPE_ERROR", tostring(err))
+                    return nvim_pilot.MCP.error("TELESCOPE_ERROR", tostring(err))
                 end
             end,
         },
@@ -795,7 +795,7 @@ nvim_mcp.setup({
                 -- 调用 Lazy 的 sync 功能
                 vim.cmd("Lazy! sync")
 
-                return nvim_mcp.MCP.success({ message = "Lazy sync 已执行" })
+                return nvim_pilot.MCP.success({ message = "Lazy sync 已执行" })
             end,
         },
     },
@@ -807,7 +807,7 @@ nvim_mcp.setup({
 使用 `vim.api.nvim_feedkeys()` 来模拟按键：
 
 ```lua
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 模拟按键
         ["send-keys"] = {
@@ -844,7 +844,7 @@ nvim_mcp.setup({
                 -- 添加到输入队列
                 vim.api.nvim_feedkeys(keys, mode, false)
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "已发送按键: " .. params.keys,
                 })
             end,
@@ -891,7 +891,7 @@ nvim_mcp.setup({
 
                 local keys = keymap[params.action]
                 if not keys then
-                    return nvim_mcp.MCP.error("INVALID_ACTION", "未知操作")
+                    return nvim_pilot.MCP.error("INVALID_ACTION", "未知操作")
                 end
 
                 -- 转换特殊键码
@@ -900,7 +900,7 @@ nvim_mcp.setup({
                 -- 在普通模式执行
                 vim.api.nvim_feedkeys(keys, "n", false)
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "已执行快捷键: " .. params.action,
                 })
             end,
@@ -946,7 +946,7 @@ nvim_mcp.setup({
                     end
                 end, 10)
 
-                return nvim_mcp.MCP.success({
+                return nvim_pilot.MCP.success({
                     message = "已输入文本",
                     text = params.text,
                 })
@@ -961,7 +961,7 @@ nvim_mcp.setup({
 许多插件会导出可通过 `vim.fn` 或 `vim.api.nvim_call_function` 调用的函数：
 
 ```lua
-nvim_mcp.setup({
+nvim_pilot.setup({
     custom_tools = {
         -- 调用任意 Vim 函数
         ["call-function"] = {
@@ -991,11 +991,11 @@ nvim_mcp.setup({
                 local ok, result = pcall(vim.fn[func], unpack(args))
 
                 if ok then
-                    return nvim_mcp.MCP.success({
+                    return nvim_pilot.MCP.success({
                         result = result,
                     })
                 else
-                    return nvim_mcp.MCP.error(
+                    return nvim_pilot.MCP.error(
                         "FUNCTION_ERROR",
                         tostring(result)
                     )
@@ -1021,9 +1021,9 @@ nvim_mcp.setup({
                 local ok = pcall(vim.cmd, "Files")
 
                 if ok then
-                    return nvim_mcp.MCP.success({ message = "FZF 已打开" })
+                    return nvim_pilot.MCP.success({ message = "FZF 已打开" })
                 else
-                    return nvim_mcp.MCP.error("FZF_NOT_FOUND", "FZF 未安装")
+                    return nvim_pilot.MCP.error("FZF_NOT_FOUND", "FZF 未安装")
                 end
             end,
         },
@@ -1036,5 +1036,5 @@ nvim_mcp.setup({
 ## 相关文件
 
 - `src/server/lua_tools.rs` - Rust 端工具发现与执行
-- `lua/nvim-mcp/init.lua` - Neovim 端插件实现
+- `lua/nvim-pilot/init.lua` - Neovim 端插件实现
 - `docs/development.md` - 项目开发文档

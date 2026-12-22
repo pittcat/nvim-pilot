@@ -14,4 +14,4 @@ pub(crate) mod tools;
 #[cfg(test)]
 mod integration_tests;
 
-pub use core::NeovimMcpServer;
+pub use core::NvimPilotServer;

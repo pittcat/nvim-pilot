@@ -1,4 +1,4 @@
-# 完成 nvim-mcp 诊断、复现与离线报告
+# 完成 nvim-pilot 诊断、复现与离线报告
 
 在仓库根目录启动 Codex，发送下面这段提示词。中断后可用同一段继续。
 
@@ -70,9 +70,9 @@
 
 | 阶段 | 重点检查的 Skill | 已安装版本必须演练的流程 |
 |---|---|---|
-| 01 | nvim-debug、nvim-mcp、nvim-config-fix、nvim-lsp-debug | 展开证据、旧版回退、权限拒绝 |
+| 01 | nvim-debug、nvim-pilot、nvim-config-fix、nvim-lsp-debug | 展开证据、旧版回退、权限拒绝 |
 | 02 | nvim-plugin-dev、nvim-debug | 草稿确认、缺口拒绝、独立回归、预算耗尽 |
-| 03 | nvim-mcp、nvim-debug、nvim-plugin-dev | 授权录制、撤权、离线查看、损坏拒绝 |
+| 03 | nvim-pilot、nvim-debug、nvim-plugin-dev | 授权录制、撤权、离线查看、损坏拒绝 |
 
 复核共享引用的全部使用者，包括 nvim-config-fix。同步更新受影响的
 `SKILL.md`、`skills/shared/`、模板、工具文档及安装说明。
@@ -87,8 +87,8 @@
 后三个脚本由相应计划实现。每组单独记录退出码，独立检查继续执行。
 
 ```bash
-cargo build --bin nvim-mcp
-export NVIM_MCP_BIN="$PWD/target/debug/nvim-mcp"
+cargo build --bin nvim-pilot
+export NVIM_PILOT_BIN="$PWD/target/debug/nvim-pilot"
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 ./scripts/run-test.sh -- --show-output

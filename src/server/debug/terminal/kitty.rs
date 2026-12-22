@@ -1016,7 +1016,7 @@ mod tests {
                                 "pid": 4242,
                                 "columns": 80,
                                 "lines": 24,
-                                "title": "nvim-mcp"
+                                "title": "nvim-pilot"
                             }
                         ]
                     }

@@ -6,6 +6,7 @@
 //! never interleave. `vt100` parses the byte stream into a screen model and
 //! output generation is tracked independently from the Neovim RPC.
 
+use crate::vt100;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -678,7 +679,7 @@ impl PtySession {
         let (done_tx, done_rx) = mpsc::channel();
         let thread_session = Arc::clone(&session);
         let handle = match std::thread::Builder::new()
-            .name(format!("nvim-mcp-pty-{}", pid))
+            .name(format!("nvim-pilot-pty-{}", pid))
             .spawn(move || {
                 let mut reader = reader;
                 let mut buffer = [0u8; 8192];

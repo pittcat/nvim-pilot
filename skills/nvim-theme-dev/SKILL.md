@@ -19,7 +19,7 @@ behavior of read-only screen resources, read `references/ui-automation.md`.
 
 ## Workflow
 
-1. **Pin the working instance.** Use the connection flow from `nvim-mcp` and
+1. **Pin the working instance.** Use the connection flow from `nvim-pilot` and
    keep the same `connection_id` for every read. Theme tools follow the same
    connection generation rules as other tools: a replaced or disconnected
    binding is rejected, never silently reused.

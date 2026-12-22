@@ -20,7 +20,7 @@ use crate::neovim::client::{Connection, NeovimClient, NeovimClientTrait};
 use crate::neovim::ui::UiRuntime;
 use crate::neovim::ui::history::{MAX_TEXT_BYTES, WaitCondition, WaitEvent, parse_condition};
 use crate::server::core::{
-    NeovimMcpServer, SharedNeovimClient, TargetKind, classify_target, identity_scope_for,
+    NvimPilotServer, SharedNeovimClient, TargetKind, classify_target, identity_scope_for,
 };
 use crate::server::lua_tools::convert_nvim_value_to_json;
 
@@ -41,7 +41,7 @@ pub const ATTACH_TIMEOUT: Duration = Duration::from_secs(5);
 const PLUGIN_CALL_LUA: &str = r#"
 local params = vim.json.decode(...)
 local unpack_args = table.unpack or unpack
-local ok, mod = pcall(require, "nvim-mcp.ui")
+local ok, mod = pcall(require, "nvim-pilot.ui")
 if not ok then
     return { error = { code = "plugin_missing", message = tostring(mod) } }
 end
@@ -625,7 +625,7 @@ fn revoke_and_spawn_release(grant: &Arc<LiveGrant>, reason: impl Into<String>) {
 }
 
 async fn verify_active(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     check_plugin: bool,
     check_identity: bool,
@@ -749,7 +749,7 @@ async fn verify_active(
                 revoke_and_spawn_release(grant, "plugin missing");
                 return Err(LiveDenied::new(
                     "plugin_missing",
-                    "the nvim-mcp.ui plugin is no longer available on the target",
+                    "the nvim-pilot.ui plugin is no longer available on the target",
                 ));
             }
             Err(error) if error.code == "target_rpc_failed" => {
@@ -782,7 +782,7 @@ pub(crate) struct ResolvedTarget {
 }
 
 pub(crate) fn resolve_target(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: Option<&str>,
     target: Option<&str>,
 ) -> Result<ResolvedTarget, LiveDenied> {
@@ -956,7 +956,7 @@ pub(crate) async fn existing_ui_size(
 }
 
 pub async fn handle_debug_ui(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: LiveUiRequest,
 ) -> Result<CallToolResult, McpError> {
     server.debug_session.reap_idle().await;
@@ -1051,7 +1051,7 @@ pub async fn handle_debug_ui(
 }
 
 async fn request_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &LiveUiRequest,
 ) -> Result<CallToolResult, McpError> {
     let resolved = resolve_target(server, req.connection_id.as_deref(), req.target.as_deref())
@@ -1409,7 +1409,7 @@ async fn request_grant(
 }
 
 async fn attach_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     _req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {
@@ -1557,7 +1557,7 @@ async fn attach_grant(
 }
 
 async fn observe_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {
@@ -1599,7 +1599,7 @@ async fn observe_grant(
 }
 
 async fn wait_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {
@@ -1783,7 +1783,7 @@ async fn wait_grant(
 }
 
 async fn diff_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {
@@ -1823,7 +1823,7 @@ async fn diff_grant(
 }
 
 async fn live_floats_probe(
-    _server: &NeovimMcpServer,
+    _server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     timeout_limit: Duration,
 ) -> Result<Value, McpError> {
@@ -1855,7 +1855,7 @@ async fn live_floats_probe(
 }
 
 async fn assert_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {
@@ -2350,7 +2350,7 @@ fn check_live_compare(
 }
 
 async fn input_grant(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     grant: &Arc<LiveGrant>,
     req: &LiveUiRequest,
 ) -> Result<(Value, Vec<String>, bool), McpError> {

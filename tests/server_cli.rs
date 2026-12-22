@@ -10,7 +10,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_nvim-mcp")
+    env!("CARGO_BIN_EXE_nvim-pilot")
 }
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"server-cli-test","version":"1.0"}}}"#;
@@ -26,7 +26,7 @@ async fn run_stdio(cwd: &Path, args: &[&str], requests: &[&str]) -> (ExitStatus,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn nvim-mcp");
+        .expect("spawn nvim-pilot");
     let mut stdin = child.stdin.take().expect("stdin");
     let stdout = child.stdout.take().expect("stdout");
     let stderr = child.stderr.take().expect("stderr");
@@ -132,7 +132,7 @@ async fn stdio_writes_relative_log_file_and_keeps_stdout_protocol_only() {
 
     let log = temp.path().join("relative.log");
     let text = std::fs::read_to_string(&log).expect("relative log file");
-    assert!(text.contains("Starting nvim-mcp v"), "{text}");
+    assert!(text.contains("Starting nvim-pilot v"), "{text}");
     assert!(text.contains("Manual connection mode"), "{text}");
     assert!(text.contains("Starting Neovim server on stdio"), "{text}");
     assert!(
@@ -163,7 +163,7 @@ async fn stdio_writes_absolute_log_file_and_flushes_on_normal_exit() {
     assert_protocol_exchange(&stdout);
     assert!(log.is_file(), "missing absolute log file {}", log.display());
     let text = std::fs::read_to_string(&log).expect("absolute log file");
-    assert!(text.contains("Starting nvim-mcp v"), "{text}");
+    assert!(text.contains("Starting nvim-pilot v"), "{text}");
     assert!(
         text.contains("Neovim server started, waiting for connections"),
         "normal exit must flush the non-blocking writer: {text}"
@@ -182,7 +182,7 @@ fn stdio_invalid_log_parent_fails_with_clear_stderr_and_nonzero_exit() {
         .env_remove("RUST_LOG")
         .stdin(Stdio::null())
         .output()
-        .expect("run nvim-mcp with invalid log parent");
+        .expect("run nvim-pilot with invalid log parent");
     assert!(!output.status.success(), "must exit non-zero");
     assert!(
         output.stdout.is_empty(),
@@ -205,7 +205,7 @@ fn stdio_invalid_log_parent_fails_with_clear_stderr_and_nonzero_exit() {
         .env_remove("RUST_LOG")
         .stdin(Stdio::null())
         .output()
-        .expect("run nvim-mcp with directory log path");
+        .expect("run nvim-pilot with directory log path");
     assert!(!output.status.success(), "must exit non-zero");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("cannot open log file"), "{stderr}");
@@ -296,7 +296,7 @@ async fn http_cli_session_protocol_and_file_logging() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn HTTP nvim-mcp");
+        .expect("spawn HTTP nvim-pilot");
     let pid = child.id().expect("pid");
     wait_for_port(port).await;
 
@@ -412,7 +412,7 @@ async fn http_cli_session_protocol_and_file_logging() {
     );
 
     let text = std::fs::read_to_string(&log).expect("HTTP log file");
-    assert!(text.contains("Starting nvim-mcp v"), "{text}");
+    assert!(text.contains("Starting nvim-pilot v"), "{text}");
     assert!(
         text.contains(&format!("Starting HTTP server on {addr}")),
         "{text}"
@@ -443,7 +443,7 @@ async fn http_cli_without_log_file_writes_diagnostics_to_stderr_not_stdout() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn HTTP nvim-mcp");
+        .expect("spawn HTTP nvim-pilot");
     let pid = child.id().expect("pid");
     wait_for_port(port).await;
 
@@ -469,9 +469,55 @@ async fn http_cli_without_log_file_writes_diagnostics_to_stderr_not_stdout() {
         String::from_utf8_lossy(&output.stdout)
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Starting nvim-mcp v"), "{stderr}");
+    assert!(stderr.contains("Starting nvim-pilot v"), "{stderr}");
     assert!(
         stderr.contains(&format!("Starting HTTP server on {addr}")),
         "{stderr}"
+    );
+}
+
+#[test]
+fn version_and_help_use_the_new_package_identity() {
+    let version = std::process::Command::new(binary())
+        .arg("--version")
+        .output()
+        .expect("run --version");
+    assert!(version.status.success());
+    let text = String::from_utf8_lossy(&version.stdout);
+    assert!(
+        text.starts_with(&format!("nvim-pilot {}", env!("CARGO_PKG_VERSION"))),
+        "version line must name nvim-pilot and the packaged version: {text}"
+    );
+    assert!(
+        text.contains("sha:\""),
+        "version must report the source SHA: {text}"
+    );
+    assert!(
+        text.contains("build_time:\""),
+        "version must report the build time: {text}"
+    );
+
+    let help = std::process::Command::new(binary())
+        .arg("--help")
+        .output()
+        .expect("run --help");
+    assert!(help.status.success());
+    let help_text = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        help_text.contains("nvim-pilot skills install"),
+        "--help must use the nvim-pilot command name: {help_text}"
+    );
+    assert!(
+        !help_text.contains("nvim-mcp"),
+        "--help must not expose the old command name: {help_text}"
+    );
+
+    let mixed = std::process::Command::new(binary())
+        .args(["--connect", "auto", "instances", "list"])
+        .output()
+        .expect("run mixed args");
+    assert!(
+        !mixed.status.success(),
+        "service options must not be accepted with management commands"
     );
 }

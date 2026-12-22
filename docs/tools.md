@@ -252,9 +252,9 @@ whose schema does not require `connection_id` (for example `list_instances`,
 
 ### Review marks
 
-Review marks are opt-in visual extmarks in the dedicated `nvim-mcp-review`
+Review marks are opt-in visual extmarks in the dedicated `nvim-pilot-review`
 namespace. They never modify source files or buffer text. Hook marks are
-enabled only with `nvim-mcp hook --marks`; `publish_findings` creates review
+enabled only with `nvim-pilot hook --marks`; `publish_findings` creates review
 marks only when its `review_marks` option is true. Batches are bounded and
 older batches are evicted to release their indices.
 
@@ -750,7 +750,7 @@ markers. Truncated responses never claim to be complete.
     - **Steps**: `open` accepts only files inside the experiment's private
       directory. `destroy` asks the instance to quit, kills and reaps it if
       needed, then removes the private directory and its session images. The
-      nvim-mcp plugin does not start its server inside an experiment.
+      nvim-pilot plugin does not start its server inside an experiment.
 
 - **`debug_run_tests`**: Run a test suite in a separate child process
   - Parameters: `experiment_id`, `runner` (`auto` default, `plenary`,
@@ -858,7 +858,7 @@ markers. Truncated responses never claim to be complete.
     connection/generation/identity, granted `scopes`, capture/authorization
     deadlines, target `capabilities`, a maximum `60000` ms read-only window
     (`read_grace_ms`) after a normal stop, and cleanup status. The target
-    plugin (`lua/nvim-mcp/ui.lua`) atomically reserves one capture owner before
+    plugin (`lua/nvim-pilot/ui.lua`) atomically reserves one capture owner before
     the local confirmation prompt; a second owner gets `capture_busy`, and
     ambiguous targets are refused before any reservation. Denial, timeout,
     missing or older plugin (`plugin_incompatible`), unmatched confirmation
@@ -878,7 +878,7 @@ markers. Truncated responses never claim to be complete.
     absence is `confirmed`. `clear` is irreversible. `status` reports the
     state, deadlines, cleanup evidence and reason. `mark` inserts an Agent
     marker (origin `agent`) into the Rust timeline; the target command
-    `:NvimMcpDebugMark` inserts a local marker (origin `local`) into the target
+    `:NvimPilotDebugMark` inserts a local marker (origin `local`) into the target
     queue, distinguished by origin. `wait` waits after `after` for `until`
     rules (marker, error, hit or any; default marker and error) for
     `timeout_ms` (default `30000`, maximum `120000`, capped by the session
@@ -895,7 +895,7 @@ markers. Truncated responses never claim to be complete.
     clearing refuses reads. Revocation, authorization
     expiry, disconnect, MCP session destruction or a replaced connection
     generation immediately refuse reads and clear cached data. Local commands
-    `:NvimMcpDebugStatus`, `:NvimMcpDebugStop` and `:NvimMcpDebugRevoke` show,
+    `:NvimPilotDebugStatus`, `:NvimPilotDebugStop` and `:NvimPilotDebugRevoke` show,
     stop or revoke the active capture on the target. A local stop after the MCP
     client is gone starts an independent target retention timer and destroys
     the temporary queue by the read deadline; a stopped or expired session keeps
@@ -1006,7 +1006,7 @@ markers. Truncated responses never claim to be complete.
     `message`, `query`
   - Returns for `request`: the `handle_id`, target connection/generation,
     permissions, expiry and capabilities; the grant is created only after an
-    explicit local confirmation in the target through the `nvim-mcp.ui` Lua
+    explicit local confirmation in the target through the `nvim-pilot.ui` Lua
     plugin binds one-time challenge, nonce, target PID/servername, MCP
     session, connection generation and permission set. Caller-supplied
     approval fields are ignored; ambiguous targets, missing plugin, denied or
@@ -1022,7 +1022,7 @@ markers. Truncated responses never claim to be complete.
     reconnect that changes the target generation immediately invalidate the
     handle and wake blocked waits. The working instance's Lua execution
     boundary is unchanged and this authorization is not a sandbox.
-  - Notes: plugin path `lua/nvim-mcp/ui.lua`; when the target does not have the
+  - Notes: plugin path `lua/nvim-pilot/ui.lua`; when the target does not have the
     plugin installed the request is refused with `plugin_missing`. A handle
     is private to the MCP session that created it.
 

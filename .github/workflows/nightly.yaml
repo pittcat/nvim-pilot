@@ -1,0 +1,49 @@
+name: "Nightly"
+
+on:
+  schedule:
+    # Every day at 02:30 UTC
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Report actual executable paths and versions
+        run: |
+          set -euo pipefail
+          unset NVIM_MATRIX_BIN || true
+          nix develop . --command bash -c '
+            set -euo pipefail
+            {
+              echo "### Nightly environment"
+              echo ""
+              echo "- nvim executable: $(command -v nvim)"
+              echo "- nvim version: $(nvim --version | head -n 1)"
+              echo "- cargo: $(command -v cargo) ($(cargo --version))"
+              echo "- rustc: $(command -v rustc) ($(rustc --version))"
+              echo "- checkout: $GITHUB_SHA"
+            } | tee nightly-environment.txt
+          '
+          cat nightly-environment.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Run full suite in the pinned Nix environment
+        run: nix develop . --command bash -c 'set -o pipefail; ./scripts/run-test.sh -- --show-output' 2>&1 | tee nightly-suite.log
+      - name: Run isolated stress tests
+        run: nix develop . --command bash -c 'set -o pipefail; cargo test --test ui_stress --test resource_subscriptions -- --test-threads=1 --show-output' 2>&1 | tee nightly-stress.log
+      - name: Upload nightly evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-evidence-${{ github.sha }}
+          path: |
+            nightly-environment.txt
+            nightly-suite.log
+            nightly-stress.log
+          if-no-files-found: warn
+          retention-days: 30

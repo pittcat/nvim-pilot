@@ -13,7 +13,7 @@ expected=(
   "skills/shared/connection-safety.md"
   "skills/shared/live-debug.md"
   "skills/shared/lua-runtime-debug.md"
-  "skills/nvim-mcp/SKILL.md"
+  "skills/nvim-pilot/SKILL.md"
   "skills/nvim-context/SKILL.md"
   "skills/nvim-debug/SKILL.md"
   "skills/nvim-debug/references/symptoms.md"
@@ -36,10 +36,16 @@ expected=(
   "skills/rewrite-unsafe-nvim-lua/lint_rules.py"
   "docs/skills/setup.md"
   "docs/skills/scenarios.md"
+  "docs/tools.md"
+  "docs/instructions.md"
+  "docs/migration.md"
+  "src/vt100/LICENSE"
+  "src/vt100/UPSTREAM.md"
+  "src/vt100/mod.rs"
 )
 
 names=(
-  nvim-mcp
+  nvim-pilot
   nvim-context
   nvim-debug
   nvim-plugin-dev
@@ -53,6 +59,8 @@ names=(
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
 test -n "$version"
+commit="$(git rev-parse HEAD)"
+test -n "$commit"
 
 work="$(mktemp -d)"
 cleanup() { rm -rf "$work"; }
@@ -67,7 +75,7 @@ check_binary() {
   local run_dir="$work/run-$label"
 
   mkdir -p "$run_dir/bin" "$run_dir/home" "$run_dir/skills" "$run_dir/no-nvim"
-  cp "$source_bin" "$run_dir/bin/nvim-mcp"
+  cp "$source_bin" "$run_dir/bin/nvim-pilot"
   # Make sure the install path never launches an editor: any accidental nvim
   # invocation fails fast.
   printf '#!/bin/sh\nexit 99\n' >"$run_dir/no-nvim/nvim"
@@ -86,7 +94,17 @@ check_binary() {
     export ALL_PROXY=http://127.0.0.1:9
     export NO_PROXY=
     unset http_proxy https_proxy all_proxy no_proxy
-    bin="$run_dir/bin/nvim-mcp"
+    bin="$run_dir/bin/nvim-pilot"
+
+    version_output="$("$bin" --version)"
+    case "$version_output" in
+      *"$version"*) ;;
+      *) say "version output lacks $version: $version_output" >&2; exit 1 ;;
+    esac
+    case "$version_output" in
+      *"$commit"*) ;;
+      *) say "version source mismatch: built from unexpected commit: $version_output" >&2; exit 1 ;;
+    esac
 
     "$bin" skills list >list.txt
     test "$(wc -l <list.txt)" -eq 10
@@ -94,8 +112,11 @@ check_binary() {
       grep -q "^${name}	" list.txt
     done
 
+    mkdir -p "$run_dir/skills/nvim-mcp"
+    printf 'legacy main skill\n' >"$run_dir/skills/nvim-mcp/SKILL.md"
     "$bin" skills install --dir "$run_dir/skills" >install.txt
-    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 10
+    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 11
+    test "$(cat "$run_dir/skills/nvim-mcp/SKILL.md")" = "legacy main skill"
     for name in "${names[@]}"; do
       test -s "$run_dir/skills/$name/SKILL.md"
     done
@@ -107,7 +128,7 @@ check_binary() {
     test -s "$run_dir/skills/nvim-config-fix/references/lua-runtime-debug.md"
     test -s "$run_dir/skills/nvim-performance/references/lua-runtime-debug.md"
     test -s "$run_dir/skills/nvim-lsp-debug/references/lua-runtime-debug.md"
-    test -s "$run_dir/skills/nvim-mcp/references/connection-safety.md"
+    test -s "$run_dir/skills/nvim-pilot/references/connection-safety.md"
     test -s "$run_dir/skills/nvim-theme-dev/references/ui-automation.md"
     test -s "$run_dir/skills/nvim-theme-dev/references/connection-operations.md"
     for rel in \
@@ -124,16 +145,20 @@ check_binary() {
 
     "$bin" skills install --dir "$run_dir/skills" --dry-run >reinstall.txt
     grep -q "0 create" reinstall.txt
+    if "$bin" skills install nvim-mcp --dir "$run_dir/skills" >oldname.txt 2>&1; then
+      say "expected legacy skill name query to fail" >&2
+      exit 1
+    fi
 
-    printf 'changed\n' >"$run_dir/skills/nvim-mcp/SKILL.md"
+    printf 'changed\n' >"$run_dir/skills/nvim-pilot/SKILL.md"
     if "$bin" skills install --dir "$run_dir/skills" >conflict.txt 2>&1; then
       say "expected the conflicting install to fail" >&2
       exit 1
     fi
-    test "$(cat "$run_dir/skills/nvim-mcp/SKILL.md")" = "changed"
+    test "$(cat "$run_dir/skills/nvim-pilot/SKILL.md")" = "changed"
 
     "$bin" skills install --dir "$run_dir/skills" --force >force.txt
-    grep -q "^name: nvim-mcp$" "$run_dir/skills/nvim-mcp/SKILL.md"
+    grep -q "^name: nvim-pilot$" "$run_dir/skills/nvim-pilot/SKILL.md"
 
     # The Lua skill checks legitimately run Neovim; restore the real PATH.
     export PATH="$saved_path"
@@ -152,22 +177,37 @@ for file in "${expected[@]}"; do
   fi
 done
 say "package list contains ${#expected[@]} required files"
+if grep -q '^vendor/' "$work/package-list.txt"; then
+  say "unexpected vendor path in package list" >&2
+  exit 1
+fi
+if grep -q 'nvim-mcp/' "$work/package-list.txt"; then
+  say "unexpected legacy skill path in package list" >&2
+  exit 1
+fi
 
 say "== build from the package with --offline =="
 cargo package --allow-dirty --no-verify --target-dir "$work/package-target" >/dev/null
-tar -xzf "$work/package-target/package/nvim-mcp-$version.crate" -C "$work"
+tar -xzf "$work/package-target/package/nvim-pilot-$version.crate" -C "$work"
 export CARGO_TARGET_DIR="$work/target"
+export GIT_COMMIT_SHA="$commit"
+export GIT_DIRTY=false
 (
-  cd "$work/nvim-mcp-$version"
+  cd "$work/nvim-pilot-$version"
   cargo build --release --locked --offline
+)
+say "== unpacked crate tests outside the source tree =="
+(
+  cd "$work/nvim-pilot-$version"
+  cargo test --release --locked --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
 )
 
 say "== cargo binary =="
-check_binary "$CARGO_TARGET_DIR/release/nvim-mcp" cargo
+check_binary "$CARGO_TARGET_DIR/release/nvim-pilot" cargo
 
 if command -v nix >/dev/null 2>&1; then
   say "== nix build =="
-  nix_bin="$(nix build --no-link --print-out-paths .#nvim-mcp)/bin/nvim-mcp"
+  nix_bin="$(nix build --no-link --print-out-paths .#nvim-pilot)/bin/nvim-pilot"
   test -x "$nix_bin"
   check_binary "$nix_bin" nix
   say "nix binary verified"

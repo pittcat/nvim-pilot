@@ -16,7 +16,7 @@ const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialize
 const TOOLS_LIST: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_nvim-mcp")
+    env!("CARGO_BIN_EXE_nvim-pilot")
 }
 
 fn shell_quote(value: &str) -> String {
@@ -387,7 +387,7 @@ async fn remote_ssh_stdio_keeps_protocol_and_remote_paths() -> Result<(), Box<dy
         remote_log.display()
     );
     assert!(
-        std::fs::read_to_string(&remote_log)?.contains("Starting nvim-mcp"),
+        std::fs::read_to_string(&remote_log)?.contains("Starting nvim-pilot"),
         "remote log did not record server startup"
     );
     assert!(
@@ -469,7 +469,7 @@ async fn ssh_missing_binary_and_stdout_banner_are_diagnosable()
     };
     let requests = format!("{INITIALIZE}\n{INITIALIZED}\n{TOOLS_LIST}\n");
 
-    let missing_cmd = "sh -c 'exec /definitely/missing/nvim-mcp --connect manual'";
+    let missing_cmd = "sh -c 'exec /definitely/missing/nvim-pilot --connect manual'";
     let (missing_code, missing_stdout, missing_stderr) = run_stdio_command(
         fixture.command(missing_cmd),
         &requests,

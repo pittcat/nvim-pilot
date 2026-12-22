@@ -1,5 +1,5 @@
 ---
-name: nvim-mcp
+name: nvim-pilot
 description: Connect an MCP client to the Neovim instance for the current project, prove which instance was selected, list the available tools, and recover an empty or stale connection. Use when the user asks to connect, attach, list Neovim instances, or when another tool reports a missing or stale connection. Do not use for reading buffer content (use nvim-context) or for diagnosing editor behavior (use nvim-debug).
 ---
 
@@ -120,7 +120,7 @@ snapshots or interactive pause.
 
 Before routing a transient-fault request to `nvim-debug`, inspect the
 `debug_session` schema and the target capabilities. If the tool exists, the
-capture requires explicit user consent through the local `nvim-mcp.ui` prompt,
+capture requires explicit user consent through the local `nvim-pilot.ui` prompt,
 one target generation, bounded scopes and cleanup; the skill document in
 `nvim-debug` holds the workflow. Never assume an older server has this tool:
 when it is missing, report that live capture is unavailable and fall back to
@@ -184,7 +184,7 @@ subscribing.
 External editor sync is off unless the user registers a hook manually. The
 standalone CLI has two entry points:
 
-- `nvim-mcp hook` reads one client hook event from standard input (Claude Code
+- `nvim-pilot hook` reads one client hook event from standard input (Claude Code
   Edit/Write or Codex `apply_patch` PostToolUse) and refreshes only clean,
   loaded buffers whose files changed. Unopened files are reported as not
   loaded and are never added to the editor; modified buffers are reported as
@@ -194,7 +194,7 @@ standalone CLI has two entry points:
   pass the user's project root with `--project` (or an explicit `--target`).
   Hook execution is deadline-bounded and reports `timeout` instead of blocking
   the host.
-- `nvim-mcp open FILE...` is the manual fallback: it shows explicit files with
+- `nvim-pilot open FILE...` is the manual fallback: it shows explicit files with
   the focus-preserving navigation mode in the unique project instance and
   exits non-zero when the target is missing or ambiguous.
 
@@ -202,7 +202,7 @@ Both commands print a JSON report with per-file results and metadata, never
 patch text or buffer contents. Enabling sync is a user action: editing the
 client's hook configuration is outside this skill. When the user asks how to
 enable or disable it, point to the two client snippets and verification steps
-in the offline setup guide (`nvim-mcp setup`, section "Optional external edit
+in the offline setup guide (`nvim-pilot setup`, section "Optional external edit
 hooks"). To disable, remove the hook entry and leave the manual `open` command
 as the fallback. Do not claim that sync is active without a recorded hook
 report.
@@ -216,11 +216,11 @@ it with `list_instances` `targets` or resolve it directly with
 `resolve_instance` `target`, and pass it to `connect` or `connect_tcp`. A
 native address carries no project name, so confirm the working directory and
 project root before claiming the instance belongs to the user's project.
-Debug sandboxes (`NVIM_MCP_DISABLE`) are excluded from discovery and must
+Debug sandboxes (`NVIM_PILOT_DISABLE`) are excluded from discovery and must
 never be offered as the user's instance.
 
 When the MCP server cannot be reached at all, use the standalone CLI:
-`nvim-mcp instances list` (add `--all` for every project), `inspect`, `status`,
+`nvim-pilot instances list` (add `--all` for every project), `inspect`, `status`,
 `watch` and `resolve` with `--json` for machine output. The CLI never
 registers a connection.
 

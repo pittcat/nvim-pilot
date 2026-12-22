@@ -436,7 +436,7 @@ async fn b4_grapheme_matrix_and_cursor_columns_persistent_and_pty()
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn b4_grapheme_matrix_and_cursor_columns_kitty() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
     let line = "e\u{301}😀👨‍👩‍👧‍👦\u{e0b0}\u{f000}中  X";

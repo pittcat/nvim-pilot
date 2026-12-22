@@ -1,6 +1,6 @@
 # Asynchronous plugin execution and completion signals
 
-This guide is shared by `nvim-debug` and `nvim-mcp`. It complements
+This guide is shared by `nvim-debug` and `nvim-pilot`. It complements
 `interaction-state.md` in the same references directory: read that file for
 monitored preflight, prompt observation, `execution_status` and the layered
 authorization rules; this file covers plugin callbacks, background work and

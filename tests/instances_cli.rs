@@ -1,9 +1,12 @@
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 fn run(args: &[&str]) -> Output {
-    Command::new(BIN).args(args).output().expect("run nvim-mcp")
+    Command::new(BIN)
+        .args(args)
+        .output()
+        .expect("run nvim-pilot")
 }
 
 fn stderr(output: &Output) -> String {
@@ -65,7 +68,7 @@ fn absolute_path_with_missing_parent_is_rejected() {
 /// nothing listens there, the connection is refused (exit 1).
 #[test]
 fn socket_path_with_existing_parent_but_no_server_fails_cleanly() {
-    let output = run(&["--connect", "/tmp/nvim-mcp-instances-cli-missing.sock"]);
+    let output = run(&["--connect", "/tmp/nvim-pilot-instances-cli-missing.sock"]);
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -119,11 +122,11 @@ mod discovery {
             Command::new(BIN)
                 .args(args)
                 .current_dir(cwd)
-                .env("NVIM_MCP_PLUGIN_DIR", &self.plugin)
-                .env("NVIM_MCP_RUNTIME_DIR", &self.runtime)
+                .env("NVIM_PILOT_PLUGIN_DIR", &self.plugin)
+                .env("NVIM_PILOT_RUNTIME_DIR", &self.runtime)
                 .env_remove("NVIM")
                 .output()
-                .expect("run nvim-mcp")
+                .expect("run nvim-pilot")
         }
 
         fn start_nvim(&self, socket_name: &str, cwd: &Path, file: Option<&Path>) -> Nvim {
@@ -188,6 +191,97 @@ mod discovery {
             .iter()
             .filter_map(|instance| instance["pid"].as_u64())
             .collect()
+    }
+
+    /// Old `nvim-mcp` environment variable and Lua module are not honored.
+    #[test]
+    fn legacy_environment_variable_and_lua_module_are_not_adopted() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project("legacy-env");
+        let nvim = sandbox.start_nvim("nvim-pilot.env.1.sock", &project, None);
+        let empty_runtime = sandbox.temp.path().join("empty-runtime");
+        std::fs::create_dir_all(&empty_runtime).unwrap();
+
+        // Only the old variable points at the socket directory: it is ignored.
+        let old_env = Command::new(BIN)
+            .args(["instances", "list", "--json"])
+            .current_dir(&project)
+            .env("NVIM_MCP_PLUGIN_DIR", &sandbox.runtime)
+            .env("NVIM_PILOT_RUNTIME_DIR", &empty_runtime)
+            .env_remove("NVIM_PILOT_PLUGIN_DIR")
+            .env_remove("NVIM")
+            .output()
+            .expect("run with legacy env");
+        assert_eq!(old_env.status.code(), Some(0), "{}", stderr(&old_env));
+        let old_list = parse_json(&old_env);
+        assert!(
+            !instance_pids(&old_list).contains(&nvim.pid()),
+            "legacy NVIM_MCP_PLUGIN_DIR must not expose the new plugin socket: {old_list}"
+        );
+
+        // The new variable discovers the same socket.
+        let new_env = Command::new(BIN)
+            .args(["instances", "list", "--json"])
+            .current_dir(&project)
+            .env("NVIM_PILOT_PLUGIN_DIR", &sandbox.runtime)
+            .env("NVIM_PILOT_RUNTIME_DIR", &empty_runtime)
+            .env_remove("NVIM_MCP_PLUGIN_DIR")
+            .env_remove("NVIM")
+            .output()
+            .expect("run with current env");
+        assert_eq!(new_env.status.code(), Some(0), "{}", stderr(&new_env));
+        let new_list = parse_json(&new_env);
+        assert!(
+            instance_pids(&new_list).contains(&nvim.pid()),
+            "NVIM_PILOT_PLUGIN_DIR should discover the plugin socket: {new_list}"
+        );
+
+        // In a plain runtimepath with only the new plugin directory,
+        // require("nvim-mcp") fails while require("nvim-pilot") loads.
+        let script = sandbox.temp.path().join("legacy_module.lua");
+        let repo = env!("CARGO_MANIFEST_DIR");
+        std::fs::write(
+            &script,
+            format!(
+                r#"vim.opt.runtimepath:append({repo:?})
+local old_ok = pcall(require, "nvim-mcp")
+if old_ok then
+  io.stderr:write("legacy module unexpectedly loaded")
+  os.exit(1)
+end
+local new_ok, new_mod = pcall(require, "nvim-pilot")
+if not new_ok or type(new_mod) ~= "table" or type(new_mod.setup) ~= "function" then
+  io.stderr:write("new module failed: " .. tostring(new_mod))
+  os.exit(1)
+end
+io.stdout:write("legacy_module_failed new_module_loaded")
+"#
+            ),
+        )
+        .unwrap();
+        let lua = Command::new("nvim")
+            .args([
+                "--headless",
+                "-n",
+                "-i",
+                "NONE",
+                "-u",
+                "NONE",
+                "-l",
+                script.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run nvim module check");
+        assert!(
+            lua.status.success(),
+            "module check failed: {}",
+            String::from_utf8_lossy(&lua.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&lua.stdout).contains("legacy_module_failed new_module_loaded"),
+            "stdout: {}",
+            String::from_utf8_lossy(&lua.stdout)
+        );
     }
 
     /// With no reachable sockets, listing is a successful empty result.
@@ -392,7 +486,12 @@ mod discovery {
             vec!["--connect", "auto", "instances", "list"],
             vec!["--http-port", "7777", "instances", "status"],
             vec!["--log-level", "debug", "instances", "list"],
-            vec!["--log-file", "/tmp/nvim-mcp-test.log", "instances", "list"],
+            vec![
+                "--log-file",
+                "/tmp/nvim-pilot-test.log",
+                "instances",
+                "list",
+            ],
         ] {
             let output = sandbox.run_in(&project, &args);
             assert!(!output.status.success(), "accepted: {args:?}");
@@ -432,8 +531,8 @@ mod discovery {
             let mut child = Command::new(BIN)
                 .args(["instances", "watch", "--json", "--interval-ms", "100"])
                 .current_dir(cwd)
-                .env("NVIM_MCP_PLUGIN_DIR", &sandbox.plugin)
-                .env("NVIM_MCP_RUNTIME_DIR", &sandbox.runtime)
+                .env("NVIM_PILOT_PLUGIN_DIR", &sandbox.plugin)
+                .env("NVIM_PILOT_RUNTIME_DIR", &sandbox.runtime)
                 .env_remove("NVIM")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

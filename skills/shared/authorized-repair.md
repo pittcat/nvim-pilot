@@ -1,6 +1,6 @@
 # Authorized repair handoff
 
-This guide is shared by `nvim-debug`, `nvim-config-fix` and `nvim-mcp`. Those
+This guide is shared by `nvim-debug`, `nvim-config-fix` and `nvim-pilot`. Those
 skills diagnose, reproduce in a copy or manage connections; a real repair is
 always a separate, authorized action. Do not treat a diagnostic request as
 permission to write configuration, switch a backend, build software or install
@@ -13,7 +13,7 @@ an external extension.
 - `nvim-config-fix` builds and verifies a candidate change only on a copy or
   inside a sandbox, then delivers a unified diff. It never applies the diff to
   the user's real configuration.
-- `nvim-mcp` connects, identifies and inspects the instance. It does not
+- `nvim-pilot` connects, identifies and inspects the instance. It does not
   silently widen a connection request into a repair.
 - The host task (or another explicitly authorized workflow) performs the real
   operation after the user grants the exact scope. Reuse only a grant that

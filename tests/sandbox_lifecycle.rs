@@ -88,7 +88,7 @@ fn collect_sandbox_dirs(
         let path = entry.path();
         let metadata = std::fs::symlink_metadata(&path)?;
         if metadata.is_dir() {
-            if name.starts_with("nvim-mcp-dbg-") && !name.starts_with("nvim-mcp-dbg-test-") {
+            if name.starts_with("nvim-pilot-dbg-") && !name.starts_with("nvim-pilot-dbg-test-") {
                 out.insert(
                     path.strip_prefix(root)
                         .unwrap_or(&path)
@@ -538,7 +538,7 @@ fn write_ownership_record(
         record["child"] = json!({ "pid": pid, "start": start });
     }
     std::fs::write(
-        dir.join(".nvim-mcp-ownership.json"),
+        dir.join(".nvim-pilot-ownership.json"),
         serde_json::to_string_pretty(&record)?,
     )?;
     Ok(())
@@ -635,7 +635,7 @@ async fn forced_termination_orphan_listing_and_cleanup_across_restart()
         .expect("root name")
         .to_string_lossy()
         .to_string();
-    let record_path = root.join(".nvim-mcp-ownership.json");
+    let record_path = root.join(".nvim-pilot-ownership.json");
     let record_text = std::fs::read_to_string(&record_path)?;
     let record: Value = serde_json::from_str(&record_text)?;
     assert_eq!(record["format_version"], json!(1), "{record}");
@@ -646,7 +646,7 @@ async fn forced_termination_orphan_listing_and_cleanup_across_restart()
         .as_str()
         .expect("sandbox id")
         .to_string();
-    assert_eq!(root_name, format!("nvim-mcp-dbg-{sandbox_id}"));
+    assert_eq!(root_name, format!("nvim-pilot-dbg-{sandbox_id}"));
     assert!(record["session_id"].as_str().is_some());
     assert!(record["created_at"].as_str().is_some());
     for forbidden in ["trust_digest", "config_path", "plugin_dirs", "token"] {
@@ -867,7 +867,7 @@ async fn forced_termination_orphan_listing_and_cleanup_across_restart()
     assert_eq!(successes, 1, "exactly one concurrent cleanup may succeed");
     assert_eq!(rejections, 1);
     assert!(!root.exists(), "cleaned orphan directory must be removed");
-    assert!(!root.join(".nvim-mcp-ownership.json").exists());
+    assert!(!root.join(".nvim-pilot-ownership.json").exists());
     let final_list = raw_call(
         &mut second,
         "debug_sandbox",
@@ -980,7 +980,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     let dead_service = (3_000_000u32, "old-service-start");
     let dead_child = (3_000_001u32, "old-child-start");
 
-    let reused_dir = parent.join("nvim-mcp-dbg-reused0001");
+    let reused_dir = parent.join("nvim-pilot-dbg-reused0001");
     let service_b_pid = service_b.pid().unwrap();
     write_ownership_record(
         &reused_dir,
@@ -991,17 +991,17 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     )?;
     std::fs::write(reused_dir.join("sentinel.txt"), "keep reused")?;
 
-    let corrupt_dir = parent.join("nvim-mcp-dbg-corrupt0001");
+    let corrupt_dir = parent.join("nvim-pilot-dbg-corrupt0001");
     std::fs::create_dir_all(&corrupt_dir)?;
     std::fs::set_permissions(&corrupt_dir, std::fs::Permissions::from_mode(0o700))?;
-    std::fs::write(corrupt_dir.join(".nvim-mcp-ownership.json"), "{broken")?;
+    std::fs::write(corrupt_dir.join(".nvim-pilot-ownership.json"), "{broken")?;
     std::fs::write(corrupt_dir.join("sentinel.txt"), "keep corrupt")?;
 
-    let unknown_dir = parent.join("nvim-mcp-dbg-unknown0001");
+    let unknown_dir = parent.join("nvim-pilot-dbg-unknown0001");
     std::fs::create_dir_all(&unknown_dir)?;
     std::fs::set_permissions(&unknown_dir, std::fs::Permissions::from_mode(0o700))?;
     std::fs::write(
-        unknown_dir.join(".nvim-mcp-ownership.json"),
+        unknown_dir.join(".nvim-pilot-ownership.json"),
         serde_json::json!({"format_version": 99, "sandbox_id": "unknown0001"}).to_string(),
     )?;
     std::fs::write(unknown_dir.join("sentinel.txt"), "keep unknown")?;
@@ -1009,9 +1009,9 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     let outside = tempfile::tempdir()?;
     let outside_sentinel = outside.path().join("outside.txt");
     std::fs::write(&outside_sentinel, "outside intact")?;
-    std::os::unix::fs::symlink(outside.path(), parent.join("nvim-mcp-dbg-link00000001"))?;
+    std::os::unix::fs::symlink(outside.path(), parent.join("nvim-pilot-dbg-link00000001"))?;
 
-    let changed_dir = parent.join("nvim-mcp-dbg-changed001");
+    let changed_dir = parent.join("nvim-pilot-dbg-changed001");
     write_ownership_record(
         &changed_dir,
         "changed001",
@@ -1021,7 +1021,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     )?;
     std::fs::write(changed_dir.join("sentinel.txt"), "keep changed")?;
 
-    let perm_dir = parent.join("nvim-mcp-dbg-perm0000001");
+    let perm_dir = parent.join("nvim-pilot-dbg-perm0000001");
     let is_root = unsafe { libc::geteuid() == 0 };
     if !is_root {
         write_ownership_record(
@@ -1048,7 +1048,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             .unwrap_or_else(|| panic!("missing {name} in {entries:?}"))
             .clone()
     };
-    let reused = find("nvim-mcp-dbg-reused0001");
+    let reused = find("nvim-pilot-dbg-reused0001");
     assert_eq!(reused["reclaimable"], json!(false), "{reused}");
     assert!(
         reused["reasons"]
@@ -1058,7 +1058,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             .any(|reason| reason == "child_pid_reused"),
         "{reused}"
     );
-    let corrupt = find("nvim-mcp-dbg-corrupt0001");
+    let corrupt = find("nvim-pilot-dbg-corrupt0001");
     assert_eq!(corrupt["reclaimable"], json!(false), "{corrupt}");
     assert!(
         corrupt["reasons"]
@@ -1068,7 +1068,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             .any(|reason| reason == "invalid_record"),
         "{corrupt}"
     );
-    let unknown = find("nvim-mcp-dbg-unknown0001");
+    let unknown = find("nvim-pilot-dbg-unknown0001");
     assert_eq!(unknown["reclaimable"], json!(false), "{unknown}");
     assert!(
         unknown["reasons"]
@@ -1078,7 +1078,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             .any(|reason| reason == "unknown_record_version"),
         "{unknown}"
     );
-    let link = find("nvim-mcp-dbg-link00000001");
+    let link = find("nvim-pilot-dbg-link00000001");
     assert_eq!(link["reclaimable"], json!(false), "{link}");
     assert!(
         link["reasons"]
@@ -1111,7 +1111,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
 
     // Directory replaced after listing: the old digest is rejected as stale
     // and the replacement's sentinel is untouched.
-    let changed = find("nvim-mcp-dbg-changed001");
+    let changed = find("nvim-pilot-dbg-changed001");
     assert_eq!(changed["reclaimable"], json!(true), "{changed}");
     let changed_digest = changed["cleanup_digest"].as_str().unwrap().to_string();
     std::fs::remove_dir_all(&changed_dir)?;
@@ -1148,7 +1148,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     // Permission failure reports failure and keeps the record; after restoring
     // permissions a fresh listing yields a retryable digest.
     if !is_root {
-        let perm = find("nvim-mcp-dbg-perm0000001");
+        let perm = find("nvim-pilot-dbg-perm0000001");
         assert_eq!(perm["reclaimable"], json!(true), "{perm}");
         let perm_digest = perm["cleanup_digest"].as_str().unwrap().to_string();
         std::fs::set_permissions(&perm_dir, std::fs::Permissions::from_mode(0o500))?;
@@ -1175,7 +1175,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             ),
             "{denied}"
         );
-        assert!(perm_dir.join(".nvim-mcp-ownership.json").exists());
+        assert!(perm_dir.join(".nvim-pilot-ownership.json").exists());
         std::fs::set_permissions(&perm_dir, std::fs::Permissions::from_mode(0o700))?;
         let relisted = raw_call(
             &mut service_b,
@@ -1187,7 +1187,7 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
             .as_array()
             .unwrap()
             .iter()
-            .find(|entry| entry["directory_name"] == json!("nvim-mcp-dbg-perm0000001"))
+            .find(|entry| entry["directory_name"] == json!("nvim-pilot-dbg-perm0000001"))
             .expect("relisted permission candidate")
             .clone();
         assert_eq!(retry_entry["reclaimable"], json!(true), "{retry_entry}");

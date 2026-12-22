@@ -178,7 +178,7 @@ async fn set_allow(
             "exec_lua",
             json!({
                 "connection_id": connection_id,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true"
             }),
         )
         .await?;
@@ -238,7 +238,7 @@ async fn snapshot(
         session,
         connection_id,
         &format!(
-            "return require('nvim-mcp.recorder').snapshot('{}')",
+            "return require('nvim-pilot.recorder').snapshot('{}')",
             handle_id
         ),
     )
@@ -843,7 +843,7 @@ async fn c05_collector_faults_and_message_clear_report_gaps_without_breaking_use
     exec_lua(
         &mut session,
         &conn,
-        "vim.g.nvim_mcp_recorder_fault = 'events_callback'; vim.cmd('new'); return true",
+        "vim.g.nvim_pilot_recorder_fault = 'events_callback'; vim.cmd('new'); return true",
     )
     .await?;
     let winnew_hits = exec_lua(&mut session, &conn, "return vim.g.user_winnew_hits").await?;
@@ -856,7 +856,7 @@ async fn c05_collector_faults_and_message_clear_report_gaps_without_breaking_use
     exec_lua(
         &mut session,
         &conn,
-        "vim.g.nvim_mcp_recorder_fault = 'keys_callback'; local x = vim.api.nvim_replace_termcodes('<C-x>', true, false, true); vim.api.nvim_feedkeys(x, 'x', false); return true",
+        "vim.g.nvim_pilot_recorder_fault = 'keys_callback'; local x = vim.api.nvim_replace_termcodes('<C-x>', true, false, true); vim.api.nvim_feedkeys(x, 'x', false); return true",
     )
     .await?;
     let mapping_hits = exec_lua(&mut session, &conn, "return vim.g.user_mapping_hits").await?;
@@ -868,7 +868,7 @@ async fn c05_collector_faults_and_message_clear_report_gaps_without_breaking_use
     exec_lua(
         &mut session,
         &conn,
-        "vim.g.nvim_mcp_recorder_fault = nil; local x = vim.api.nvim_replace_termcodes('<C-x>', true, false, true); vim.api.nvim_feedkeys(x, 'x', false); return true",
+        "vim.g.nvim_pilot_recorder_fault = nil; local x = vim.api.nvim_replace_termcodes('<C-x>', true, false, true); vim.api.nvim_feedkeys(x, 'x', false); return true",
     )
     .await?;
     tokio::time::sleep(Duration::from_millis(120)).await;
@@ -1003,7 +1003,7 @@ async fn c06_error_secrets_never_reach_queues_responses_or_logs()
             vim.wait(120, function() return false end, 10)
             vim.schedule(function() error('ASYNC-' .. s) end)
             vim.wait(200, function() return false end, 10)
-            return require('nvim-mcp.recorder').snapshot('{handle_id}')
+            return require('nvim-pilot.recorder').snapshot('{handle_id}')
             "#
         ),
     )

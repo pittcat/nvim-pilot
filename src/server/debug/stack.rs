@@ -9,7 +9,7 @@ use rmcp::{ErrorData as McpError, model::CallToolResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::server::core::NeovimMcpServer;
+use crate::server::core::NvimPilotServer;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -241,7 +241,7 @@ fn frame_summary(frame: &Value, hit_id: &str) -> Value {
 }
 
 pub async fn handle_debug_stack(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: DebugStackRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = session_by_id(server, &request.session_id)?;

@@ -229,7 +229,7 @@ end
 
 local function guard(session, channel, fn)
     return function(...)
-        if vim.g.nvim_mcp_recorder_fault == channel then
+        if vim.g.nvim_pilot_recorder_fault == channel then
             record_gap(session, channel, "collector_error", "injected collector fault")
             if channel == "events_callback" or channel == "keys_callback" or channel == "errors_poll" then
                 return
@@ -243,7 +243,7 @@ local function guard(session, channel, fn)
 end
 
 local function install_events(session)
-    local group = vim.api.nvim_create_augroup("nvim_mcp_capture_" .. session.handle_id, { clear = true })
+    local group = vim.api.nvim_create_augroup("nvim_pilot_capture_" .. session.handle_id, { clear = true })
     session.group = group
     local events = {
         "WinNew",
@@ -323,7 +323,7 @@ local function install_keys(session)
         end
     end
     session.key_allowlist = allowlist
-    session.key_namespace = vim.api.nvim_create_namespace("nvim_mcp_capture_keys_" .. session.handle_id)
+    session.key_namespace = vim.api.nvim_create_namespace("nvim_pilot_capture_keys_" .. session.handle_id)
     session.on_key_fn = guard(session, "keys_callback", function(key, typed)
         local _ = key
         local mode = vim.api.nvim_get_mode().mode
@@ -481,7 +481,7 @@ local function install_errors(session)
 end
 
 local function get_runtime()
-    local ok, rt = pcall(require, "nvim-mcp.runtime")
+    local ok, rt = pcall(require, "nvim-pilot.runtime")
     if ok and type(rt) == "table" then
         return rt
     end

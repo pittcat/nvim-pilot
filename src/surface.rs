@@ -760,10 +760,10 @@ fn contains_temporary_artifact(path: &Path) -> bool {
     path.components().any(|component| match component {
         Component::Normal(name) => {
             let name = name.to_string_lossy();
-            name == ".nvim-mcp-tmp"
-                || name.starts_with(".nvim-mcp-")
-                || name.starts_with(".nvim-mcp.")
-                || name.starts_with("nvim-mcp-sandbox-")
+            name == ".nvim-pilot-tmp"
+                || name.starts_with(".nvim-pilot-")
+                || name.starts_with(".nvim-pilot.")
+                || name.starts_with("nvim-pilot-sandbox-")
         }
         _ => false,
     })

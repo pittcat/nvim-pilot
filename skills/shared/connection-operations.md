@@ -119,7 +119,7 @@ Transient live capture through `debug_session` is opt-in on the working
 instance. Before calling its `start` action, identify the exact target and
 generation, choose only the scopes the question needs, and tell the user the
 scopes, capture duration and read-only window after a normal stop. The target
-must show the local `nvim-mcp.ui` consent prompt. Never inject or fake approval
+must show the local `nvim-pilot.ui` consent prompt. Never inject or fake approval
 fields, never set the test automation decision variable in a user instance,
 and never use `exec_lua`, `nvim_input` or a UI grant to answer the prompt.
 A denial, timeout, missing or old plugin, ambiguous target, busy capture owner
@@ -130,8 +130,8 @@ nothing beyond that list. Capture protocol 3 (or explicit filtered-error
 capability) is required: a protocol-2 plugin is `plugin_incompatible` and must
 be updated rather than treated as equivalent. One capture owner exists per
 instance, and a `session_id` is private to the MCP session that created it. The
-user can inspect, stop or revoke capture locally with `:NvimMcpDebugStatus`,
-`:NvimMcpDebugStop` and `:NvimMcpDebugRevoke`; a local marker command inserts
+user can inspect, stop or revoke capture locally with `:NvimPilotDebugStatus`,
+`:NvimPilotDebugStop` and `:NvimPilotDebugRevoke`; a local marker command inserts
 evidence with local origin. After a refusal, revocation, expiry, disconnect or
 target replacement, do not retry by bypassing the tool or reuse the old
 session; ask for fresh consent only if the user wants another capture. Stop and

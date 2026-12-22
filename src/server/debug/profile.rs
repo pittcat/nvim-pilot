@@ -304,7 +304,7 @@ fn attribute_callbacks(callbacks: &mut Value, plugin_roots: &[(String, PathBuf)]
 /// Copy the XDG tree of a finished run so the next instance starts warm.
 fn save_seed(sandbox: &Sandbox) -> Option<tempfile::TempDir> {
     let seed = tempfile::Builder::new()
-        .prefix("nvim-mcp-dbg-seed-")
+        .prefix("nvim-pilot-dbg-seed-")
         .tempdir()
         .ok()?;
     let source = sandbox.root_path()?.join("xdg");
@@ -660,7 +660,7 @@ mod tests {
 
         // Invalid timing columns are excluded from every total.
         let with_bad = format!(
-            "{sample}001.200  000.010  not-a-number: sourcing /workspace/nvim-mcp-profile/plugin-1/plugin/bad.lua\n"
+            "{sample}001.200  000.010  not-a-number: sourcing /workspace/nvim-pilot-profile/plugin-1/plugin/bad.lua\n"
         );
         let entries = parse_startuptime(&with_bad).expect("valid lines still parse");
         assert_eq!(entries.len(), 7);
@@ -673,47 +673,50 @@ mod tests {
         let roots = vec![
             (
                 "plugin-1".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/plugin-1"),
+                PathBuf::from("/workspace/nvim-pilot-profile/plugin-1"),
             ),
             (
                 "plugin-10".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/plugin-10"),
+                PathBuf::from("/workspace/nvim-pilot-profile/plugin-10"),
             ),
             (
                 "copied-helper".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/copy/plugin-0"),
+                PathBuf::from("/workspace/nvim-pilot-profile/copy/plugin-0"),
             ),
         ];
         assert_eq!(
             plugin_for_path(
-                "sourcing /workspace/nvim-mcp-profile/plugin-10/lua/init.lua",
+                "sourcing /workspace/nvim-pilot-profile/plugin-10/lua/init.lua",
                 &roots
             ),
             "plugin-10"
         );
         assert_eq!(
             plugin_for_path(
-                "sourcing /workspace/nvim-mcp-profile/plugin-1/lua/init.lua",
+                "sourcing /workspace/nvim-pilot-profile/plugin-1/lua/init.lua",
                 &roots
             ),
             "plugin-1"
         );
         assert_eq!(
             plugin_for_path(
-                "sourcing /workspace/nvim-mcp-profile/copy/plugin-0/plugin/startup.lua",
+                "sourcing /workspace/nvim-pilot-profile/copy/plugin-0/plugin/startup.lua",
                 &roots
             ),
             "copied-helper"
         );
         assert_eq!(
-            plugin_for_path("/workspace/nvim-mcp-profile/plugin-10/file.lua:42", &roots),
+            plugin_for_path(
+                "/workspace/nvim-pilot-profile/plugin-10/file.lua:42",
+                &roots
+            ),
             "plugin-10"
         );
         for unknown in [
             "require('vim._core.options')",
             "--- NVIM STARTED ---",
             "event init",
-            "/workspace/nvim-mcp-profile/plugin-1-sibling/file.lua",
+            "/workspace/nvim-pilot-profile/plugin-1-sibling/file.lua",
             "[string \":lua\"]",
             "",
         ] {
@@ -728,15 +731,15 @@ mod tests {
         let roots = vec![
             (
                 "plugin-1".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/plugin-1"),
+                PathBuf::from("/workspace/nvim-pilot-profile/plugin-1"),
             ),
             (
                 "plugin-10".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/plugin-10"),
+                PathBuf::from("/workspace/nvim-pilot-profile/plugin-10"),
             ),
             (
                 "copied-helper".to_string(),
-                PathBuf::from("/workspace/nvim-mcp-profile/copy/plugin-0"),
+                PathBuf::from("/workspace/nvim-pilot-profile/copy/plugin-0"),
             ),
         ];
         let report = startup_report(&fixture, &roots);

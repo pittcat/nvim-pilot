@@ -93,7 +93,7 @@ end
 --- Revoke the local plugin prompt grant after a delay.
 function M.schedule_plugin_revoke(delay_ms)
     vim.defer_fn(function()
-        local ok, ui = pcall(require, "nvim-mcp.ui")
+        local ok, ui = pcall(require, "nvim-pilot.ui")
         if ok and type(ui.configure_prompt_recovery) == "function" then
             ui.configure_prompt_recovery({ auto_dismiss = false })
         end

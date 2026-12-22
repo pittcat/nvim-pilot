@@ -22,7 +22,7 @@ impl Drop for WorkNvim {
 
 fn start_work_nvim(with_plugin: bool) -> Result<WorkNvim, Box<dyn std::error::Error>> {
     let dir = tempfile::Builder::new()
-        .prefix("nvim-mcp-live-ui-")
+        .prefix("nvim-pilot-live-ui-")
         .tempdir()?;
     let socket = dir.path().join("work.sock");
     let socket_text = socket.display().to_string();
@@ -87,7 +87,7 @@ async fn t036_missing_plugin_is_refused_before_any_attachment()
         .await
         .unwrap_err();
     assert!(
-        error.contains("plugin_missing") || error.contains("nvim-mcp.ui"),
+        error.contains("plugin_missing") || error.contains("nvim-pilot.ui"),
         "{error}"
     );
     let list = session
@@ -134,7 +134,7 @@ async fn t035_t037_t043_grant_is_target_scoped_and_detach_preserves_target()
             "exec_lua",
             serde_json::json!({
                 "connection_id": a_conn,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET-A'}); return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET-A'}); return true"
             }),
         )
         .await?;
@@ -143,7 +143,7 @@ async fn t035_t037_t043_grant_is_target_scoped_and_detach_preserves_target()
             "exec_lua",
             serde_json::json!({
                 "connection_id": b_conn,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET-B'}); return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET-B'}); return true"
             }),
         )
         .await?;

@@ -8,7 +8,7 @@ local state = {
     callbacks = {},
     sampler = { available = false, started = false, error = nil, samples = {} },
 }
-_G.__nvim_mcp_debug_profile = state
+_G.__nvim_pilot_debug_profile = state
 
 local function pack(...)
     local values = { ... }
@@ -20,7 +20,7 @@ end
 local unpack_values = table.unpack or unpack
 
 local measures = {}
-for measure in string.gmatch(vim.env.NVIM_MCP_DEBUG_PROFILE or "", "[^,]+") do
+for measure in string.gmatch(vim.env.NVIM_PILOT_DEBUG_PROFILE or "", "[^,]+") do
     measures[measure] = true
 end
 
@@ -28,7 +28,7 @@ if measures.callbacks then
     local original = vim.api.nvim_create_autocmd
     if type(original) ~= "function" then
         state.skipped_reason = "vim.api.nvim_create_autocmd is not a function"
-    elseif _G.__nvim_mcp_debug_autocmd_wrapper ~= nil then
+    elseif _G.__nvim_pilot_debug_autocmd_wrapper ~= nil then
         -- Another hook already wraps registration; skip instead of stacking.
         state.conflict = true
         state.skipped_reason = "another wrapper is already installed on vim.api.nvim_create_autocmd"
@@ -105,7 +105,7 @@ if measures.callbacks then
             copy.callback = timed
             return original(event, copy)
         end
-        _G.__nvim_mcp_debug_autocmd_wrapper = wrapped
+        _G.__nvim_pilot_debug_autocmd_wrapper = wrapped
         vim.api.nvim_create_autocmd = wrapped
         state.wrapped = true
     end

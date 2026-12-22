@@ -543,7 +543,7 @@ local function publish_findings(params)
         built[#built + 1] = item
     end
 
-    local source = params.source or "nvim-mcp"
+    local source = params.source or "nvim-pilot"
     local title = params.title
     if title == nil or title == "" then
         title = source .. " findings"

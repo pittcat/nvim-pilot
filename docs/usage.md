@@ -1,7 +1,12 @@
-# Usage Guide
+# Nvim Pilot Usage Guide
 
 This guide covers detailed usage patterns, workflows, and transport modes for the
-nvim-mcp server.
+nvim-pilot server.
+
+> **First independent release:** the `pittcat/nvim-pilot` repository URL,
+> crates.io package and Nix flake entry become available with release `0.8.0`
+> (candidate `0.8.0-rc.1`). Until then install from a local checkout and see
+> `docs/migration.md` when upgrading from `nvim-mcp`.
 
 ## Quick Start
 
@@ -13,13 +18,13 @@ With a plugin manager like `lazy.nvim`:
 
 ```lua
 return {
-    "linw1995/nvim-mcp",
+    "pittcat/nvim-pilot",
     -- install the mcp server binary automatically
     -- build = "cargo install --path .",
     build = [[
-      nix build .#nvim-mcp
-      nix profile remove nvim-mcp
-      nix profile install .#nvim-mcp
+      nix build .#nvim-pilot
+      nix profile remove nvim-pilot
+      nix profile install .#nvim-pilot
     ]],
     opts = {},
 }
@@ -56,7 +61,7 @@ For a persistent HTTP server that runs as a system service:
 ./install.sh
 
 # Use an existing binary
-./install.sh --binary ./target/release/nvim-mcp
+./install.sh --binary ./target/release/nvim-pilot
 
 # Custom HTTP port
 ./install.sh --port 9090
@@ -81,28 +86,28 @@ claude mcp add -s local nvim --transport http http://127.0.0.1:8080
 
 ```bash
 # Configure claude to auto-connect to current project Neovim instances (recommended)
-claude mcp add -s local nvim -- nvim-mcp --log-file . \
+claude mcp add -s local nvim -- nvim-pilot --log-file . \
   --log-level debug --connect auto
 
 # Your full options to start the server
 # Start as stdio MCP server (default, manual connection mode)
-nvim-mcp
+nvim-pilot
 
 # Auto-connect to current project Neovim instances
-nvim-mcp --connect auto
+nvim-pilot --connect auto
 
 # Connect to specific target (TCP address or socket path)
-nvim-mcp --connect 127.0.0.1:6666
-nvim-mcp --connect /tmp/nvim.sock
+nvim-pilot --connect 127.0.0.1:6666
+nvim-pilot --connect /tmp/nvim.sock
 
 # With custom logging
-nvim-mcp --log-file ./nvim-mcp.log --log-level debug
+nvim-pilot --log-file ./nvim-pilot.log --log-level debug
 
 # HTTP server mode with auto-connection
-nvim-mcp --http-port 8080 --connect auto
+nvim-pilot --http-port 8080 --connect auto
 
 # HTTP server mode with custom bind address
-nvim-mcp --http-port 8080 --http-host 127.0.0.1
+nvim-pilot --http-port 8080 --http-host 127.0.0.1
 ```
 
 ## Command Line Options
@@ -113,11 +118,11 @@ nvim-mcp --http-port 8080 --http-host 127.0.0.1
   - Specific target: TCP address (e.g., `127.0.0.1:6666`) or absolute socket path
 - `--log-file <PATH>`: Path to log file (defaults to stderr)
 - `--log-level <LEVEL>`: Log level (trace, debug, info, warn, error;
-  defaults to info)
+  defaults to debug)
 - `--http-port <PORT>`: Enable HTTP server mode on the specified port
 - `--http-host <HOST>`: HTTP server bind address (defaults to 127.0.0.1)
 - `--allow-prompt-auto-dismiss`: Locally allow guarded automatic Enter for a
-  confirmed hit-enter prompt. Disabled by default; `NVIM_MCP_PROMPT_AUTO_DISMISS=1`
+  confirmed hit-enter prompt. Disabled by default; `NVIM_PILOT_PROMPT_AUTO_DISMISS=1`
   enables the same fixed server-side ceiling. Tool parameters can only narrow
   this permission and still need the target plugin's local grant and an
   explicit `interaction: "auto_dismiss"` request
@@ -130,13 +135,13 @@ server.
 
 ```bash
 # List the ten skill names and their purposes
-nvim-mcp skills list
+nvim-pilot skills list
 
 # Install all entries into a Codex skills directory
-nvim-mcp skills install --dir "$HOME/.agents/skills"
+nvim-pilot skills install --dir "$HOME/.agents/skills"
 
 # Preview a single entry for Claude Code
-nvim-mcp skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
+nvim-pilot skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
 ```
 
 Remove `--dry-run` to write. `--force` replaces only same-named regular files
@@ -144,7 +149,7 @@ of the selected skills and preserves extra files. Each entry is installed as
 `DIR/<name>/SKILL.md` plus its references. The directory is required and may
 be relative or absolute.
 
-`nvim-mcp setup` (or `nvim-mcp setup --help`) prints the offline guide for
+`nvim-pilot setup` (or `nvim-pilot setup --help`) prints the offline guide for
 the Neovim plugin, Codex and Claude Code registration, connection verification
 and troubleshooting. See [Offline Setup](skills/setup.md).
 
@@ -160,7 +165,7 @@ Neovim instances associated with your current project:
 1. **Start server with auto-connect**:
 
    ```bash
-   nvim-mcp --connect auto
+   nvim-pilot --connect auto
    ```
 
 2. **Server automatically**:
@@ -181,10 +186,10 @@ For direct connection to a known target:
 
    ```bash
    # TCP connection
-   nvim-mcp --connect 127.0.0.1:6666
+   nvim-pilot --connect 127.0.0.1:6666
 
    # Unix socket connection
-   nvim-mcp --connect /tmp/nvim.sock
+   nvim-pilot --connect /tmp/nvim.sock
    ```
 
 2. **Server automatically connects and reports the `connection_id`**
@@ -239,9 +244,9 @@ path instead of guessing from connection noise or retrying the update:
 
 Prompt recovery is off by default. Guarded automatic Enter needs all of:
 the server started with `--allow-prompt-auto-dismiss` or
-`NVIM_MCP_PROMPT_AUTO_DISMISS=1`; the target plugin configured locally, for
-example `require("nvim-mcp.ui").configure_prompt_recovery({ auto_dismiss = true })`
-or `require("nvim-mcp").setup({ prompt_recovery = { auto_dismiss = true } })`;
+`NVIM_PILOT_PROMPT_AUTO_DISMISS=1`; the target plugin configured locally, for
+example `require("nvim-pilot.ui").configure_prompt_recovery({ auto_dismiss = true })`
+or `require("nvim-pilot").setup({ prompt_recovery = { auto_dismiss = true } })`;
 and the tool call requesting `interaction: "auto_dismiss"`. Without them the
 response stays observation-only and reports the refusal reason
 (`manual_required`, `server_grant_missing`, `plugin_grant_missing`,
@@ -268,7 +273,7 @@ The default `exec_lua` result format changed from `debug` to `auto`:
 
 The bundled skills now include symptom-scoped plugin-state guidance,
 authorized repair handoff and asynchronous completion rules; reinstall them
-with `nvim-mcp skills install` after upgrading.
+with `nvim-pilot skills install` after upgrading.
 
 ## HTTP Server Transport
 
@@ -282,39 +287,39 @@ applications, browser extensions, or other HTTP-based MCP clients.
 
 ```bash
 # Start HTTP server on default localhost:8080
-nvim-mcp --http-port 8080
+nvim-pilot --http-port 8080
 
 # Bind to all interfaces
-nvim-mcp --http-port 8080 --http-host 127.0.0.1
+nvim-pilot --http-port 8080 --http-host 127.0.0.1
 
 # With custom logging
-nvim-mcp --http-port 8080 --log-file ./nvim-mcp.log --log-level debug
+nvim-pilot --http-port 8080 --log-file ./nvim-pilot.log --log-level debug
 ```
 
-Important: `--http-port` only changes how `nvim-mcp` serves MCP after it starts. If your MCP client is still using a `command`/`args` child-process configuration, that client is still expecting `stdio` unless it has a separate HTTP URL transport configuration. Do not assume that adding `--http-port` to a `stdio` server entry automatically converts the client side to HTTP.
+Important: `--http-port` only changes how `nvim-pilot` serves MCP after it starts. If your MCP client is still using a `command`/`args` child-process configuration, that client is still expecting `stdio` unless it has a separate HTTP URL transport configuration. Do not assume that adding `--http-port` to a `stdio` server entry automatically converts the client side to HTTP.
 
 For Claude Code specifically:
 
 ```bash
-# Stdio mode: Claude Code starts nvim-mcp as a subprocess
-claude mcp add -s project nvim-mcp-stdio -- /Users/pittcat/Dev/Rust/nvim-mcp/target/release/nvim-mcp \
-  --connect auto --log-file ./nvim-mcp.log --log-level debug
+# Stdio mode: Claude Code starts nvim-pilot as a subprocess
+claude mcp add -s project nvim-pilot-stdio -- /Users/pittcat/Dev/Rust/nvim-pilot/target/release/nvim-pilot \
+  --connect auto --log-file ./nvim-pilot.log --log-level debug
 
-# HTTP mode: start nvim-mcp separately, then point Claude Code at the MCP endpoint
-./target/release/nvim-mcp --http-port 8080 --http-host 127.0.0.1 --connect auto
+# HTTP mode: start nvim-pilot separately, then point Claude Code at the MCP endpoint
+./target/release/nvim-pilot --http-port 8080 --http-host 127.0.0.1 --connect auto
 
 # With explicit log file and debug logging
-nvim-mcp --http-port 8080 --http-host 127.0.0.1 --connect auto --log-file ./nvim-mcp-http.log --log-level debug
-claude mcp add -s project --transport http nvim-mcp-http http://127.0.0.1:8080
+nvim-pilot --http-port 8080 --http-host 127.0.0.1 --connect auto --log-file ./nvim-pilot-http.log --log-level debug
+claude mcp add -s project --transport http nvim-pilot-http http://127.0.0.1:8080
 ```
 
-The `nvim-mcp-http` entry in `docs/nvim.json` does not start the HTTP server for you. Start the `nvim-mcp --http-port 8080 ...` process yourself first, then let Claude Code connect to `http://127.0.0.1:8080`.
+The `nvim-pilot-http` entry in `docs/nvim.json` does not start the HTTP server for you. Start the `nvim-pilot --http-port 8080 ...` process yourself first, then let Claude Code connect to `http://127.0.0.1:8080`.
 
-For local Claude Code usage, prefer `--http-host 127.0.0.1` over `0.0.0.0`. On macOS, a different process bound to a more specific address such as `127.0.0.1:8080` can intercept localhost traffic even if `nvim-mcp` is also listening on `0.0.0.0:8080`.
+For local Claude Code usage, prefer `--http-host 127.0.0.1` over `0.0.0.0`. On macOS, a different process bound to a more specific address such as `127.0.0.1:8080` can intercept localhost traffic even if `nvim-pilot` is also listening on `0.0.0.0:8080`.
 
 ### Multi-Client HTTP Mode (Shared Daemon)
 
-The HTTP server supports multiple concurrent MCP clients sharing the same `nvim-mcp` daemon process. This enables scenarios like multiple Claude Code windows or other MCP clients connecting to a single long-running server.
+The HTTP server supports multiple concurrent MCP clients sharing the same `nvim-pilot` daemon process. This enables scenarios like multiple Claude Code windows or other MCP clients connecting to a single long-running server.
 
 #### Usage Pattern
 
@@ -322,7 +327,7 @@ The HTTP server supports multiple concurrent MCP clients sharing the same `nvim-
 
 ```bash
 # 1. Start the HTTP server (single daemon)
-nvim-mcp --http-port 8080 --connect auto --log-file ./nvim-mcp.log --log-level info
+nvim-pilot --http-port 8080 --connect auto --log-file ./nvim-pilot.log --log-level info
 
 # 2. Configure multiple clients to connect to the same MCP endpoint
 # Client A (e.g., first Claude Code window)
@@ -395,7 +400,7 @@ In multi-client HTTP mode, sessions may occasionally need to be recovered:
 
 2. **Monitor Logs**: Enable appropriate logging to diagnose multi-client issues:
    ```bash
-   nvim-mcp --http-port 8080 --connect auto --log-level debug
+   nvim-pilot --http-port 8080 --connect auto --log-level debug
    ```
 
 3. **Graceful Shutdown**: To stop the shared daemon, press `Ctrl+C` or send a termination signal. All sessions will be cleaned up properly.
@@ -415,7 +420,7 @@ In multi-client HTTP mode, sessions may occasionally need to be recovered:
 
 ## Remote Neovim over SSH
 
-Run `nvim-mcp` on the SSH host that owns the editor; the local MCP client talks
+Run `nvim-pilot` on the SSH host that owns the editor; the local MCP client talks
 only stdio to that remote process. The SSH host resolves all project paths,
 sockets and sandbox directories, so local paths are never sent to a remote
 server and a failed remote launch never falls back to a local instance.
@@ -436,7 +441,7 @@ Host nvim-remote
     ConnectTimeout 10
 ```
 
-Install the same `nvim-mcp` binary, Neovim plugin and bundled Skills on the
+Install the same `nvim-pilot` binary, Neovim plugin and bundled Skills on the
 remote host, then register a fixed command. Keep the command in the MCP
 client configuration; do not build remote paths from model output or shell
 interpolation.
@@ -444,12 +449,12 @@ interpolation.
 ```bash
 # Codex
 codex mcp add nvim-remote -- ssh -T -o BatchMode=yes nvim-remote \
-  -- /home/alice/.local/bin/nvim-mcp --connect manual
+  -- /home/alice/.local/bin/nvim-pilot --connect manual
 
 # Claude Code
 claude mcp add --transport stdio --scope local nvim-remote -- \
   ssh -T -o BatchMode=yes nvim-remote -- \
-  /home/alice/.local/bin/nvim-mcp --connect manual
+  /home/alice/.local/bin/nvim-pilot --connect manual
 ```
 
 `--connect manual` is the safest remote default: after `initialize`, call
@@ -461,7 +466,7 @@ script or `Host` block may run `cd` to that fixed directory and use
 `--connect auto`; never concatenate a model-generated project path into an
 SSH remote command.
 
-The remote Neovim plugin must be installed and `require("nvim-mcp").setup()`
+The remote Neovim plugin must be installed and `require("nvim-pilot").setup()`
 loaded. A remote target without the plugin reports `plugin_missing`; an older
 plugin reports `plugin_incompatible`. Resolve the remote installation instead
 of injecting Lua or retrying against a local editor.
@@ -475,10 +480,10 @@ Run these from the local machine before registering the client:
 ssh -T -o BatchMode=yes nvim-remote -- true
 
 # 2. Remote binary and version
-ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-mcp --version
+ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-pilot --version
 
 # 3. Remote project and plugin socket
-ssh -T -o BatchMode=yes nvim-remote -- sh -c 'cd "$HOME/project" && ls -l /tmp/nvim-mcp.*.sock'
+ssh -T -o BatchMode=yes nvim-remote -- sh -c 'cd "$HOME/project" && ls -l /tmp/nvim-pilot.*.sock'
 ```
 
 | Symptom | Meaning / action |
@@ -488,8 +493,8 @@ ssh -T -o BatchMode=yes nvim-remote -- sh -c 'cd "$HOME/project" && ls -l /tmp/n
 | SSH exits `127` / `not found` | Install the binary at the configured absolute path on the remote host; no local fallback is attempted |
 | Non-JSON text before the MCP frame | A login shell banner polluted stdout. Use a silent non-interactive shell or fixed command; the MCP handshake fails diagnostically and must not be worked around by redirecting to a local server |
 | `get_targets` returns several remote sockets | Compare remote PID, cwd and buffer with `inspect_instance`; ask the user if still ambiguous. Do not pick the first |
-| `debug_session` reports `plugin_missing` | Install/enable the nvim-mcp plugin on the remote Neovim; do not answer consent locally |
-| `debug_session` reports `plugin_incompatible` with a protocol-2 plugin | Update `lua/nvim-mcp` on the remote Neovim; protocol 2 cannot guarantee redacted error and range-pinned frame evidence, so the server refuses before reservation |
+| `debug_session` reports `plugin_missing` | Install/enable the nvim-pilot plugin on the remote Neovim; do not answer consent locally |
+| `debug_session` reports `plugin_incompatible` with a protocol-2 plugin | Update `lua/nvim-pilot` on the remote Neovim; protocol 2 cannot guarantee redacted error and range-pinned frame evidence, so the server refuses before reservation |
 | Local stop runs while the MCP client is gone | The remote target starts its own retention timer and destroys the temporary capture queue by the read deadline; verify cleanup independently instead of assuming the dead client released it |
 | SSH disconnects during a wait | The remote server exits and remote lease cleanup releases its owned collectors; on reconnect, re-run target discovery and request a new capture authorization rather than reusing any old session or handle |
 

@@ -1,0 +1,333 @@
+name: "Release"
+
+# Tags only start verification. Publishing permissions exist only on jobs
+# running in the protected `release` environment; build jobs are read-only and
+# hold no publishing credentials. A branch or workflow_dispatch dry run can
+# validate and build artifacts but never publish.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate/build only (never publish)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      sha: ${{ steps.info.outputs.sha }}
+      dry_run: ${{ steps.info.outputs.dry_run }}
+      tag: ${{ steps.info.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Resolve version, SHA and dry-run mode
+        id: info
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          [ -n "$version" ]
+          sha="$(git rev-parse HEAD)"
+          effective_dry="true"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            effective_dry="false"
+          fi
+          {
+            echo "version=$version"
+            echo "sha=$sha"
+            echo "dry_run=$effective_dry"
+            echo "tag=${GITHUB_REF_NAME}"
+          } >> "$GITHUB_OUTPUT"
+          bash scripts/check-release.sh preflight --dry-run \
+            --repo "${{ github.repository }}" \
+            --version "$version" \
+            --tag "${GITHUB_REF_NAME}" \
+            --sha "$sha" \
+            --repo-dir .
+
+  core-ci:
+    needs: validate
+    if: needs.validate.outputs.dry_run != 'true'
+    uses: ./.github/workflows/CI.yaml
+
+  release-preflight:
+    needs:
+      - validate
+      - core-ci
+    if: always() && needs.validate.result == 'success' && (needs.validate.outputs.dry_run == 'true' || needs.core-ci.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Validate release preconditions
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          DRY_RUN: ${{ needs.validate.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            bash scripts/check-release.sh preflight --dry-run \
+              --repo "${{ github.repository }}" \
+              --version "$VERSION" \
+              --tag "$TAG" \
+              --sha "$SHA" \
+              --repo-dir .
+          else
+            bash scripts/check-release.sh preflight \
+              --repo "${{ github.repository }}" \
+              --version "$VERSION" \
+              --tag "$TAG" \
+              --sha "$SHA" \
+              --repo-dir . \
+              --core-ci success
+          fi
+
+  build:
+    needs:
+      - release-preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-x86_64
+            runner: macos-13
+          - platform: macos-arm64
+            runner: macos-14
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Build native release binary and package
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_COMMIT_SHA="$SHA"
+          export GIT_DIRTY=false
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "$SHA")"
+          nix develop . --command bash -c 'set -euo pipefail; cargo build --release --locked'
+          ./target/release/nvim-pilot --version | tee version.txt
+          grep -F "$VERSION" version.txt
+          grep -F "$SHA" version.txt
+          [ "$(./target/release/nvim-pilot skills list | wc -l)" -eq 10 ]
+          mkdir -p dist/pkg
+          cp target/release/nvim-pilot dist/pkg/nvim-pilot
+          cp LICENSE README.md dist/pkg/
+          cp docs/migration.md dist/pkg/MIGRATION.md
+          cp docs/skills/setup.md dist/pkg/SETUP.md
+          name="nvim-pilot-v${VERSION}-${PLATFORM}.tar.gz"
+          tar -czf "dist/$name" -C dist/pkg nvim-pilot LICENSE README.md MIGRATION.md SETUP.md
+          (cd dist && sha256sum "$name" > "$name.sha256")
+      - name: Upload platform package
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/nvim-pilot-v${{ needs.validate.outputs.version }}-${{ matrix.platform }}.tar.gz*
+          if-no-files-found: error
+          retention-days: 30
+
+  release-github:
+    needs:
+      - release-preflight
+      - build
+    if: needs.validate.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Download built platform packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Validate assets, verify existing release, draft then publish
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/check-release.sh assets --dir dist --version "$VERSION" --digest-out digest.txt
+          digest="$(tr -d '[:space:]' < digest.txt)"
+          cat > release-notes.md <<EOF
+          # Nvim Pilot ${TAG}
+
+          - Commit: ${SHA}
+          - Version: ${VERSION}
+          - Platforms: linux-x86_64, linux-arm64, macos-x86_64, macos-arm64
+          - Combined asset digest: ${digest}
+
+          ## Install
+
+          1. Verify the .sha256 file, extract nvim-pilot, and put it on PATH.
+          2. Add the Neovim plugin and call require("nvim-pilot").setup({});
+             SETUP.md is included in the archive and the repository guide is at
+             https://github.com/pittcat/nvim-pilot/blob/${TAG}/docs/skills/setup.md
+          3. Install the ten Skills offline:
+             nvim-pilot skills install --dir "$HOME/.agents/skills"
+          4. Migrating from nvim-mcp? Follow MIGRATION.md (included in the archive).
+
+          ## Licence and provenance
+
+          See LICENSE in this repository and the release record in docs/release.md.
+          Vendored vt100 code under src/vt100 remains MIT-licensed.
+
+          ## Desktop acceptance
+
+          Real desktop acceptance is separate from CI. Any BLOCKED scope must be
+          recorded here; a known FAIL blocks this release. See the Desktop
+          Acceptance workflow run for this SHA.
+          EOF
+          prerelease_args=()
+          if [[ "$VERSION" == *-* ]]; then
+            prerelease_args+=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            mkdir -p existing
+            gh release download "$TAG" --pattern '*.sha256' --dir existing
+            for platform in linux-x86_64 linux-arm64 macos-x86_64 macos-arm64; do
+              file="nvim-pilot-v${VERSION}-${platform}.tar.gz"
+              [ -f "existing/${file}.sha256" ] || { echo "existing release is missing ${file}" >&2; exit 1; }
+              old="$(awk '{print $1}' "existing/${file}.sha256")"
+              new="$(awk '{print $1}' "dist/${file}.sha256")"
+              [ "$old" = "$new" ] || { echo "already published content differs for ${file}" >&2; exit 1; }
+            done
+            is_draft="$(gh release view "$TAG" --json isDraft --jq '.isDraft')"
+            if [ "$is_draft" = "true" ]; then
+              gh release edit "$TAG" --draft=false "${prerelease_args[@]}" \
+                --title "Nvim Pilot ${TAG}" --notes-file release-notes.md
+            fi
+            echo "github release already published with matching checksums; skipping publication"
+          else
+            gh release create "$TAG" --draft "${prerelease_args[@]}" \
+              --title "Nvim Pilot ${TAG}" --notes-file release-notes.md dist/*
+            mkdir -p draft-check
+            gh release download "$TAG" --pattern '*.sha256' --dir draft-check
+            for platform in linux-x86_64 linux-arm64 macos-x86_64 macos-arm64; do
+              file="nvim-pilot-v${VERSION}-${platform}.tar.gz"
+              old="$(awk '{print $1}' "draft-check/${file}.sha256")"
+              new="$(awk '{print $1}' "dist/${file}.sha256")"
+              [ "$old" = "$new" ] || { echo "draft asset checksum mismatch for ${file}" >&2; exit 1; }
+            done
+            gh release edit "$TAG" --draft=false "${prerelease_args[@]}" \
+              --title "Nvim Pilot ${TAG}" --notes-file release-notes.md
+          fi
+          bash scripts/check-release.sh record-channel --state-dir release-state \
+            --channel github --version "$VERSION" --digest "$digest"
+      - name: Upload release channel state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-channel-state-${{ github.run_id }}
+          path: release-state
+          if-no-files-found: warn
+          retention-days: 90
+
+  release-cargo:
+    needs:
+      - release-preflight
+      - release-github
+    if: needs.validate.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-nix
+      - name: Package and publish crate, resuming only when content matches
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SHA" > .packaged-commit
+          bash scripts/check-release.sh preflight \
+            --repo "${{ github.repository }}" \
+            --version "$VERSION" --tag "$TAG" --sha "$SHA" \
+            --repo-dir . --core-ci success --require-packaged-commit
+          nix develop . --command bash -c '
+            set -euo pipefail
+            cargo package --locked --allow-dirty --no-verify
+            crate="target/package/nvim-pilot-${VERSION}.crate"
+            test -f "$crate"
+            set +e
+            bash scripts/check-release.sh verify-cargo-index --version "$VERSION" \
+              --crate-file "$crate" --retries 1 > index-check.out 2>&1
+            rc=$?
+            set -e
+            cat index-check.out || true
+            case "$rc" in
+              0) echo "already published with matching checksum; skipping cargo publish" ;;
+              2) cargo publish --locked --allow-dirty ;;
+              *) echo "cargo version conflict or index parse failure" >&2; exit 1 ;;
+            esac
+          '
+          nix develop . --command bash -c '
+            set -euo pipefail
+            crate="target/package/nvim-pilot-${VERSION}.crate"
+            NVIM_PILOT_RELEASE_RETRY_DELAY=10 \
+              bash scripts/check-release.sh verify-cargo-index --version "$VERSION" \
+                --crate-file "$crate" --retries 12
+          '
+
+  release-summary:
+    if: always()
+    needs:
+      - validate
+      - release-preflight
+      - build
+      - release-github
+      - release-cargo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize release channels
+        run: |
+          set -euo pipefail
+          {
+            echo "### Release summary"
+            echo ""
+            echo "- Version: ${{ needs.validate.outputs.version }}"
+            echo "- SHA: ${{ needs.validate.outputs.sha }}"
+            echo "- Dry run: ${{ needs.validate.outputs.dry_run }}"
+            echo "- build: ${{ needs.build.result }}"
+            echo "- github release: ${{ needs.release-github.result }}"
+            echo "- cargo: ${{ needs.release-cargo.result }}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ needs.validate.outputs.dry_run }}" = "true" ]; then
+            exit 0
+          fi
+          for result in "${{ needs.release-preflight.result }}" "${{ needs.build.result }}" "${{ needs.release-github.result }}" "${{ needs.release-cargo.result }}"; do
+            [ "$result" = "success" ] || exit 1
+          done

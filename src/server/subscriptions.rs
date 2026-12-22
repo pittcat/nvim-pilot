@@ -302,7 +302,7 @@ async fn poll_signature(client: &SharedNeovimClient, kind: ResourceKind) -> Opti
 }
 
 fn event_matches(event: &NeovimEvent, channel: u64, kind: ResourceKind) -> Option<String> {
-    if event.name != "nvim_mcp_event" {
+    if event.name != "nvim_pilot_event" {
         return None;
     }
     let payload = event.args.first()?.as_str()?;

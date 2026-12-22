@@ -1330,7 +1330,7 @@ async fn test_review_marks_tool_publish_jump_clear_and_no_source_writes()
     let extmarks = exec_lua_json(
         &service,
         &connection_id,
-        "local ns = vim.api.nvim_get_namespaces()['nvim-mcp-review']; return ns and #vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {}) or 0",
+        "local ns = vim.api.nvim_get_namespaces()['nvim-pilot-review']; return ns and #vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {}) or 0",
     )
     .await?;
     assert_eq!(extmarks["result"], 0);
@@ -1451,7 +1451,7 @@ async fn test_read_tool_line_ranges_match_across_document_ids()
     let (service, connection_id, _guard) = setup_connected_service!();
     let cwd = std::env::current_dir()?;
     let base = tempfile::Builder::new()
-        .prefix("nvim-mcp-read-tool-")
+        .prefix("nvim-pilot-read-tool-")
         .tempdir_in(&cwd)?;
     let path = base.path().join("range.txt");
     std::fs::write(&path, "A\nB\nC\n")?;
@@ -1905,7 +1905,7 @@ pub(crate) async fn setup_http_server_with_nvim(
     let nvim_guard = crate::test_utils::setup_test_neovim_instance(&ipc_path).await?;
 
     // Create the MCP server with manual connect mode
-    let mut server = crate::NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+    let mut server = crate::NvimPilotServer::with_connect_mode(Some("manual".to_string()));
 
     // Connect to the Neovim instance and record its identity so sessions can
     // re-verify it before reconnecting on first use.
@@ -2558,7 +2558,7 @@ async fn test_http_stale_socket_does_not_break_shared_session()
     use tokio::net::TcpListener;
 
     // Create server with manual connect mode (no pre-existing connections)
-    let server = crate::NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+    let server = crate::NvimPilotServer::with_connect_mode(Some("manual".to_string()));
 
     // Start HTTP server with configured session manager for multi-client stability
     let addr = format!("127.0.0.1:{}", port);
@@ -2856,7 +2856,7 @@ async fn test_http_closed_channel_resume_returns_recoverable_error()
     use tokio::net::TcpListener;
 
     // Create server
-    let server = crate::NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+    let server = crate::NvimPilotServer::with_connect_mode(Some("manual".to_string()));
 
     // Start HTTP server
     let addr = format!("127.0.0.1:{}", port);
@@ -3006,8 +3006,8 @@ async fn test_same_root_two_instances_route_to_correct_pid()
     // Plugin-style socket names for the current project root (git root), with
     // numeric PID tails so `find_targets_for_current_project` would match them.
     let escaped_root = std::env::current_dir()?.to_string_lossy().replace('/', "%");
-    let socket_a = format!("/tmp/nvim-mcp.{escaped_root}.910001.sock");
-    let socket_b = format!("/tmp/nvim-mcp.{escaped_root}.910002.sock");
+    let socket_a = format!("/tmp/nvim-pilot.{escaped_root}.910001.sock");
+    let socket_b = format!("/tmp/nvim-pilot.{escaped_root}.910002.sock");
 
     let mut child_a = setup_neovim_instance_socket(&socket_a).await;
     let mut child_b = setup_neovim_instance_socket(&socket_b).await;
@@ -3537,7 +3537,7 @@ async fn test_failed_target_never_routes_to_another_target()
             "exec_lua",
             json!({
                 "connection_id": id,
-                "code": format!("vim.g.nvim_mcp_target_marker = '{marker}'; return true"),
+                "code": format!("vim.g.nvim_pilot_target_marker = '{marker}'; return true"),
                 "format": "json"
             }),
         )
@@ -3555,7 +3555,7 @@ async fn test_failed_target_never_routes_to_another_target()
             "exec_lua",
             json!({
                 "connection_id": id_a,
-                "code": "return vim.g.nvim_mcp_target_marker",
+                "code": "return vim.g.nvim_pilot_target_marker",
                 "format": "json"
             }),
         )
@@ -3589,7 +3589,7 @@ async fn test_failed_target_never_routes_to_another_target()
         "exec_lua",
         json!({
             "connection_id": id_b,
-            "code": "return vim.g.nvim_mcp_target_marker",
+            "code": "return vim.g.nvim_pilot_target_marker",
             "format": "json"
         }),
     )
@@ -3619,8 +3619,8 @@ async fn test_dynamic_lua_tool_registers_lists_and_executes()
         format!(
             r#"
 vim.opt.runtimepath:append({repo:?})
-vim.env.NVIM_MCP_DISABLE = "1"
-local plugin = require("nvim-mcp")
+vim.env.NVIM_PILOT_DISABLE = "1"
+local plugin = require("nvim-pilot")
 plugin.setup({{
   custom_tools = {{
     echo_marker = {{
@@ -3876,13 +3876,13 @@ mod discovery_queries {
             command
                 .args(["--connect", "manual"])
                 .current_dir(cwd)
-                .env("NVIM_MCP_PLUGIN_DIR", &self.plugin)
-                .env("NVIM_MCP_RUNTIME_DIR", &self.runtime)
+                .env("NVIM_PILOT_PLUGIN_DIR", &self.plugin)
+                .env("NVIM_PILOT_RUNTIME_DIR", &self.runtime)
                 .env("UID", local_uid())
                 .env_remove("NVIM");
-            ().serve(TokioChildProcess::new(command).expect("spawn nvim-mcp"))
+            ().serve(TokioChildProcess::new(command).expect("spawn nvim-pilot"))
                 .await
-                .expect("serve nvim-mcp")
+                .expect("serve nvim-pilot")
         }
 
         fn cli_list(&self, cwd: &Path, all: bool) -> Value {
@@ -3893,12 +3893,12 @@ mod discovery_queries {
             }
             let output = command
                 .current_dir(cwd)
-                .env("NVIM_MCP_PLUGIN_DIR", &self.plugin)
-                .env("NVIM_MCP_RUNTIME_DIR", &self.runtime)
+                .env("NVIM_PILOT_PLUGIN_DIR", &self.plugin)
+                .env("NVIM_PILOT_RUNTIME_DIR", &self.runtime)
                 .env("UID", local_uid())
                 .env_remove("NVIM")
                 .output()
-                .expect("run nvim-mcp");
+                .expect("run nvim-pilot");
             assert!(
                 output.status.success(),
                 "CLI list failed: {}",
@@ -4296,7 +4296,7 @@ mod discovery_queries {
         assert_eq!(instance_pids(&all), vec![cross.pid()], "{all}");
 
         // Debug sandbox paths stay excluded even when explicitly supplied.
-        let sandbox_dir = sandbox.temp.path().join("nvim-mcp-dbg-excluded");
+        let sandbox_dir = sandbox.temp.path().join("nvim-pilot-dbg-excluded");
         let sandbox_socket = sandbox_dir.join("rpc.sock");
         let debug_instance = sandbox
             .start_nvim_at(&sandbox_socket, Some(&sandbox.project), None, &[])
@@ -4638,7 +4638,7 @@ mod discovery_queries {
         let connection_id = connected["connection_id"].as_str().unwrap().to_string();
 
         // First dial failure must not look like a stale connection.
-        let missing_target = format!("/tmp/nvim-mcp-missing-{}.sock", generate_random_id());
+        let missing_target = format!("/tmp/nvim-pilot-missing-{}.sock", generate_random_id());
         let dial_error = call_error(&service, "connect", json!({"target": missing_target}))
             .await
             .expect("missing target errors");
@@ -4815,7 +4815,7 @@ mod discovery_queries {
 
     const PROBE_DEADLINE: Duration = Duration::from_secs(15);
 
-    const PROBE_LUA: &str = "local t={}; for _,x in ipairs(vim.api.nvim_list_bufs()) do local bt=vim.bo[x].buftype; local jid=nil; if bt=='terminal' then local ok,v=pcall(vim.api.nvim_buf_get_var,x,'terminal_job_id'); if ok then jid=v end end; local alive=nil; local jpid=nil; if jid then alive=vim.fn.jobwait({jid},0)[1]==-1; if alive then jpid=vim.fn.jobpid(jid) end end; table.insert(t,{id=x,name=vim.api.nvim_buf_get_name(x),buftype=bt,job_id=jid or 0,job_alive=alive,job_pid=jpid or 0}) end; return vim.json.encode({pid=vim.fn.getpid(),nonce=vim.g.nvim_mcp_nonce or '',winid=vim.api.nvim_get_current_win(),bufnr=vim.api.nvim_get_current_buf(),bufs=t})";
+    const PROBE_LUA: &str = "local t={}; for _,x in ipairs(vim.api.nvim_list_bufs()) do local bt=vim.bo[x].buftype; local jid=nil; if bt=='terminal' then local ok,v=pcall(vim.api.nvim_buf_get_var,x,'terminal_job_id'); if ok then jid=v end end; local alive=nil; local jpid=nil; if jid then alive=vim.fn.jobwait({jid},0)[1]==-1; if alive then jpid=vim.fn.jobpid(jid) end end; table.insert(t,{id=x,name=vim.api.nvim_buf_get_name(x),buftype=bt,job_id=jid or 0,job_alive=alive,job_pid=jpid or 0}) end; return vim.json.encode({pid=vim.fn.getpid(),nonce=vim.g.nvim_pilot_nonce or '',winid=vim.api.nvim_get_current_win(),bufnr=vim.api.nvim_get_current_buf(),bufs=t})";
 
     fn local_uid() -> String {
         let output = StdCommand::new("id").arg("-u").output().expect("id -u");
@@ -5036,8 +5036,9 @@ mod discovery_queries {
     }
 
     async fn set_nonce(socket: &str, nonce: &str) -> Result<(), ProbeFailure> {
-        let lua =
-            format!("vim.g.nvim_mcp_nonce='{nonce}'; return vim.json.encode(vim.g.nvim_mcp_nonce)");
+        let lua = format!(
+            "vim.g.nvim_pilot_nonce='{nonce}'; return vim.json.encode(vim.g.nvim_pilot_nonce)"
+        );
         let value = remote_lua(socket, &lua).await?;
         assert_eq!(value.as_str(), Some(nonce));
         Ok(())
@@ -5149,7 +5150,7 @@ mod discovery_queries {
         let nvim = sandbox
             .start_nvim("native.sock", Some(&sandbox.project), Some(&file))
             .await;
-        let alias = sandbox.plugin.join("nvim-mcp.alias.1.sock");
+        let alias = sandbox.plugin.join("nvim-pilot.alias.1.sock");
         let alias_text = probe_text(
             &nvim.socket(),
             &format!("return vim.fn.serverstart('{}')", alias.display()),
@@ -6018,7 +6019,7 @@ mod monitored_execution_tests {
 
     use rmcp::handler::server::wrapper::Parameters;
 
-    use crate::NeovimMcpServer;
+    use crate::NvimPilotServer;
     use crate::neovim::NeovimClient;
     use crate::server::tools::{ExecuteLuaRequest, ExecutionStatusRequest};
     use crate::test_utils::*;
@@ -6034,19 +6035,19 @@ mod monitored_execution_tests {
     }
 
     async fn wait_server()
-    -> Result<(NeovimMcpServer, String, String, NeovimIpcGuard), Box<dyn std::error::Error>> {
+    -> Result<(NvimPilotServer, String, String, NeovimIpcGuard), Box<dyn std::error::Error>> {
         let ipc_path = generate_random_ipc_path();
         let guard = setup_test_neovim_instance(&ipc_path).await?;
         let mut client = NeovimClient::default();
         client.connect_path(&ipc_path).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         let connection_id = "u3-conn".to_string();
         server.install_client(&connection_id, Arc::new(client));
         Ok((server, connection_id, ipc_path, guard))
     }
 
     async fn exec(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         connection_id: &str,
         code: &str,
         format: &str,
@@ -6065,7 +6066,7 @@ mod monitored_execution_tests {
     }
 
     async fn exec_default(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         connection_id: &str,
         code: &str,
         timeout_ms: u64,
@@ -6083,7 +6084,7 @@ mod monitored_execution_tests {
     }
 
     async fn legacy(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         connection_id: &str,
         code: &str,
         format: &str,
@@ -6100,7 +6101,7 @@ mod monitored_execution_tests {
     }
 
     async fn status(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         request: ExecutionStatusRequest,
     ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
         server.execution_status(Parameters(request)).await

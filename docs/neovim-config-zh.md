@@ -1,25 +1,29 @@
 # Neovim 配置与使用说明
 
-这份文档专门说明 `nvim-mcp` 在 **Neovim 侧** 应该怎么配置，以及配置完成后如何让 Claude Code 等 MCP 客户端接入。
+这份文档专门说明 `nvim-pilot` 在 **Neovim 侧** 应该怎么配置，以及配置完成后如何让 Claude Code 等 MCP 客户端接入。
 
 ## 1. 这个插件到底做了什么
 
-Neovim 里的 `nvim-mcp` 插件主要负责两件事：
+Neovim 里的 `nvim-pilot` 插件主要负责两件事：
 
 1. 在当前 Neovim 实例里启动一个 RPC socket。
 2. 可选地注册你自定义的 Lua 工具，供 MCP server 动态发现。
 
 也就是说：
 
-- `lua/nvim-mcp/init.lua` 负责在 Neovim 里执行 `setup()`
-- `nvim-mcp` 二进制负责作为 MCP server 连接这些 Neovim 实例
-- 实时捕获使用目标端采集协议 3：默认错误证据只保留错误码、位置和计数并脱敏正文，变量快照按真实路径和字段逐帧过滤，UI 断言绑定到有限帧副本；服务端会拒绝协议 2 的旧插件（`plugin_incompatible`），请同步更新目标端 `lua/nvim-mcp`
+- `lua/nvim-pilot/init.lua` 负责在 Neovim 里执行 `setup()`
+- `nvim-pilot` 二进制负责作为 MCP server 连接这些 Neovim 实例
+
+> **首版发布说明**：`pittcat/nvim-pilot` 仓库地址、crates.io 包和 Nix flake 入口随
+> 首个独立版本 `0.8.0`（候选版 `0.8.0-rc.1`）发布后可用；发布前请从本地源码构建。
+> 从 `nvim-mcp` 升级请先阅读 `docs/migration.md`。
+- 实时捕获使用目标端采集协议 3：默认错误证据只保留错误码、位置和计数并脱敏正文，变量快照按真实路径和字段逐帧过滤，UI 断言绑定到有限帧副本；服务端会拒绝协议 2 的旧插件（`plugin_incompatible`），请同步更新目标端 `lua/nvim-pilot`
 
 最常见的组合是：
 
 1. 打开 Neovim
 2. 插件自动启动 socket
-3. MCP 客户端通过 `nvim-mcp --connect auto` 自动连接当前项目对应的 Neovim
+3. MCP 客户端通过 `nvim-pilot --connect auto` 自动连接当前项目对应的 Neovim
 
 ## 2. 最小可用配置
 
@@ -28,24 +32,24 @@ Neovim 里的 `nvim-mcp` 插件主要负责两件事：
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         opts = {},
     },
 }
 ```
 
-这已经够用。`opts = {}` 会触发 `require("nvim-mcp").setup()`，插件会自动为当前项目生成 socket。
+这已经够用。`opts = {}` 会触发 `require("nvim-pilot").setup()`，插件会自动为当前项目生成 socket。
 
 ## 3. 自动安装服务端二进制
 
-如果你希望插件安装时顺便安装 `nvim-mcp` 命令，可以加 `build`。
+如果你希望插件安装时顺便安装 `nvim-pilot` 命令，可以加 `build`。
 
 ### Cargo 方式
 
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         build = "cargo install --path .",
         opts = {},
     },
@@ -57,11 +61,11 @@ return {
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         build = [[
-          nix build .#nvim-mcp
-          nix profile remove nvim-mcp
-          nix profile install .#nvim-mcp
+          nix build .#nvim-pilot
+          nix profile remove nvim-pilot
+          nix profile install .#nvim-pilot
         ]],
         opts = {},
     },
@@ -71,7 +75,7 @@ return {
 如果你不是直接在仓库里做本地开发，更常见的是手动安装：
 
 ```bash
-cargo install nvim-mcp
+cargo install nvim-pilot
 ```
 
 ## 4. 本地仓库开发模式
@@ -79,7 +83,7 @@ cargo install nvim-mcp
 如果你正在本地开发这个仓库本身，例如仓库就在：
 
 ```text
-/Users/pittcat/Dev/Rust/nvim-mcp
+/Users/pittcat/Dev/Rust/nvim-pilot
 ```
 
 那么推荐把 Neovim 插件直接指向本地目录，而不是 GitHub 仓库地址。
@@ -89,8 +93,8 @@ cargo install nvim-mcp
 ```lua
 return {
     {
-        dir = "/Users/pittcat/Dev/Rust/nvim-mcp",
-        name = "nvim-mcp",
+        dir = "/Users/pittcat/Dev/Rust/nvim-pilot",
+        name = "nvim-pilot",
         opts = {},
     },
 }
@@ -98,8 +102,8 @@ return {
 
 这表示：
 
-- Neovim 直接加载你本地仓库里的 `lua/nvim-mcp/init.lua`
-- `opts = {}` 会执行 `require("nvim-mcp").setup({})`
+- Neovim 直接加载你本地仓库里的 `lua/nvim-pilot/init.lua`
+- `opts = {}` 会执行 `require("nvim-pilot").setup({})`
 - 每次改动本地 Lua 插件代码后，重启 Neovim 就能验证
 
 ### 本地目录 + 自动编译二进制
@@ -109,8 +113,8 @@ return {
 ```lua
 return {
     {
-        dir = "/Users/pittcat/Dev/Rust/nvim-mcp",
-        name = "nvim-mcp",
+        dir = "/Users/pittcat/Dev/Rust/nvim-pilot",
+        name = "nvim-pilot",
         build = "cargo build --release",
         opts = {},
     },
@@ -127,7 +131,7 @@ return {
    - 负责让当前 Neovim 实例创建 socket
 
 2. **Claude Code 的 `.mcp.json`**
-   - 负责启动你本地 `target/release/nvim-mcp` 二进制
+   - 负责启动你本地 `target/release/nvim-pilot` 二进制
    - 负责通过 `--connect auto` 自动连接 Neovim
 
 也就是说，Neovim 配的是“插件目录”，Claude Code 配的是“服务端二进制路径”，两者不要混在一起。
@@ -140,12 +144,12 @@ return {
 {
   "mcpServers": {
     "nvim": {
-      "command": "/Users/pittcat/Dev/Rust/nvim-mcp/target/release/nvim-mcp",
+      "command": "/Users/pittcat/Dev/Rust/nvim-pilot/target/release/nvim-pilot",
       "args": [
         "--connect",
         "auto",
         "--log-file",
-        "./nvim-mcp.log",
+        "./nvim-pilot.log",
         "--log-level",
         "debug"
       ],
@@ -169,18 +173,18 @@ cargo build --release
 cargo build --release
 ```
 
-2. Neovim 用本地插件目录配置加载 `nvim-mcp`
+2. Neovim 用本地插件目录配置加载 `nvim-pilot`
 3. 打开当前项目目录下的 Neovim
 4. Claude Code 在项目根目录读取 `.mcp.json`
-5. Claude Code 启动本地 `target/release/nvim-mcp`
-6. `nvim-mcp --connect auto` 自动发现并连接当前项目对应的 Neovim
+5. Claude Code 启动本地 `target/release/nvim-pilot`
+6. `nvim-pilot --connect auto` 自动发现并连接当前项目对应的 Neovim
 
 ## 4. Claude Code / MCP 客户端怎么接
 
 推荐自动连接当前项目：
 
 ```bash
-claude mcp add -s local nvim -- nvim-mcp --log-file . \
+claude mcp add -s local nvim -- nvim-pilot --log-file . \
   --log-level debug --connect auto
 ```
 
@@ -199,7 +203,7 @@ claude mcp add -s local nvim -- nvim-mcp --log-file . \
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         opts = {
             custom_tools = {
                 current_file_path = {
@@ -210,7 +214,7 @@ return {
                     },
                     handler = function(_)
                         local path = vim.api.nvim_buf_get_name(0)
-                        return require("nvim-mcp").MCP.json({
+                        return require("nvim-pilot").MCP.json({
                             path = path,
                         })
                     end,
@@ -227,10 +231,10 @@ return {
 - `handler` 必填
 - `parameters` 建议按 JSON Schema 写
 - 返回值建议使用：
-  - `require("nvim-mcp").MCP.text(...)`
-  - `require("nvim-mcp").MCP.json(...)`
-  - `require("nvim-mcp").MCP.success(...)`
-  - `require("nvim-mcp").MCP.error(...)`
+  - `require("nvim-pilot").MCP.text(...)`
+  - `require("nvim-pilot").MCP.json(...)`
+  - `require("nvim-pilot").MCP.success(...)`
+  - `require("nvim-pilot").MCP.error(...)`
 
 ## 6. 手动连接模式
 
@@ -257,13 +261,13 @@ vim.fn.serverstart("./nvim.sock")
 然后启动服务端：
 
 ```bash
-nvim-mcp --connect 127.0.0.1:6666
+nvim-pilot --connect 127.0.0.1:6666
 ```
 
 或者：
 
 ```bash
-nvim-mcp --connect /绝对路径/nvim.sock
+nvim-pilot --connect /绝对路径/nvim.sock
 ```
 
 ## 7. 插件是如何识别“当前项目”的
@@ -273,7 +277,7 @@ nvim-mcp --connect /绝对路径/nvim.sock
 生成的 socket 形式大致是：
 
 ```text
-/tmp/nvim-mcp.{项目路径转义后}.{pid}.sock
+/tmp/nvim-pilot.{项目路径转义后}.{pid}.sock
 ```
 
 因此：
@@ -289,7 +293,7 @@ nvim-mcp --connect /绝对路径/nvim.sock
 
 1. Neovim 已经打开
 2. 插件已加载并执行 `setup()`
-3. `nvim-mcp` 命令可执行
+3. `nvim-pilot` 命令可执行
 4. MCP 客户端启动参数用了 `--connect auto`
 
 ### 确认插件是否加载
@@ -297,13 +301,13 @@ nvim-mcp --connect /绝对路径/nvim.sock
 在 Neovim 里执行：
 
 ```vim
-:lua print(vim.inspect(require("nvim-mcp")))
+:lua print(vim.inspect(require("nvim-pilot")))
 ```
 
 ### 查看日志
 
 ```bash
-nvim-mcp --log-file ./nvim-mcp.log --log-level debug --connect auto
+nvim-pilot --log-file ./nvim-pilot.log --log-level debug --connect auto
 ```
 
 ### 检查 socket
@@ -311,7 +315,7 @@ nvim-mcp --log-file ./nvim-mcp.log --log-level debug --connect auto
 在 macOS/Linux 上可以看 `/tmp`：
 
 ```bash
-ls /tmp | grep nvim-mcp
+ls /tmp | grep nvim-pilot
 ```
 
 ## 9. 推荐使用方式
@@ -323,7 +327,7 @@ ls /tmp | grep nvim-mcp
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         opts = {},
     },
 }
@@ -332,23 +336,23 @@ return {
 ### 安装服务端
 
 ```bash
-cargo install nvim-mcp
+cargo install nvim-pilot
 ```
 
 ### 配置 MCP 客户端
 
 ```bash
-claude mcp add -s local nvim -- nvim-mcp --connect auto
+claude mcp add -s local nvim -- nvim-pilot --connect auto
 ```
 
 这是最省心的默认方案。
 
-  claude mcp add -s user nvim -- nvim-mcp --connect auto
+  claude mcp add -s user nvim -- nvim-pilot --connect auto
 
 
 ## 10. 通过 SSH 使用远端 Neovim
 
-让 `nvim-mcp` 在运行 Neovim 的远端主机上执行，本地 MCP 客户端只通过 SSH
+让 `nvim-pilot` 在运行 Neovim 的远端主机上执行，本地 MCP 客户端只通过 SSH
 stdio 连接它。远端进程解析项目目录、socket 和 Sandbox 路径；本地路径不会
 被发送到远端，远端启动失败也不会回落到本机实例。
 
@@ -367,13 +371,13 @@ Host nvim-remote
     ConnectTimeout 10
 ```
 
-在远端安装相同版本的 `nvim-mcp`、Neovim 插件和随包 Skills 后，在 MCP 客户端
+在远端安装相同版本的 `nvim-pilot`、Neovim 插件和随包 Skills 后，在 MCP 客户端
 中配置固定命令：
 
 ```bash
 claude mcp add --transport stdio --scope local nvim-remote -- \
   ssh -T -o BatchMode=yes nvim-remote -- \
-  /home/alice/.local/bin/nvim-mcp --connect manual
+  /home/alice/.local/bin/nvim-pilot --connect manual
 ```
 
 推荐远端使用 `--connect manual`，初始化后调用 `get_targets`、
@@ -385,7 +389,7 @@ claude mcp add --transport stdio --scope local nvim-remote -- \
 
 ```bash
 ssh -T -o BatchMode=yes nvim-remote -- true
-ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-mcp --version
+ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-pilot --version
 ```
 
 - 主机密钥未知或认证失败：停止并修复 `known_hosts` 或密钥，不要关闭

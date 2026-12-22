@@ -8,6 +8,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0-rc.1] - 2026-12-22
+
+### Changed
+
+- **Independent Nvim Pilot identity**: the repository, Cargo package, binary,
+  CLI, Nix package, Lua module (`nvim-pilot`), plugin socket prefix
+  (`/tmp/nvim-pilot.<project>.<pid>.sock`), environment variables
+  (`NVIM_PILOT_*`), macOS service label (`com.github.pittcat.nvim-pilot`),
+  debug commands (`:NvimPilotDebug*`) and runtime state identifiers now use
+  the new name. MCP tool names, parameters, permissions and resource semantics
+  are unchanged; no old command, Lua module, environment variable, socket,
+  service or skill alias is provided.
+- **Main skill rename**: `nvim-mcp` is now `nvim-pilot`; the nine functional
+  skills keep their names. Offline install updates same-named skills with
+  `--force` and leaves an old main skill directory untouched for manual
+  migration.
+- **Vendored vt100**: `vendor/vt100` is now the internal module `src/vt100/`
+  with its MIT licence and upstream attribution preserved, so published crates
+  keep the grapheme-cluster patches.
+- **Migration and release docs**: added `docs/migration.md` (manual backup,
+  service stop, plugin/command/env/skill switch, verification and rollback) and
+  `docs/release.md` (licence review blocker, release gates and desktop status).
+  CI now separates desktop acceptance, adds the compatibility matrix and
+  nightly workflow, and replaces `CD.yaml` with `release.yaml`.
+- **Release gates**: added `scripts/check-release.sh`, `tests/release_checks.sh`,
+  `tests/install_migration.sh` and `tests/workflow_checks.sh`.
+
+### Known blockers
+
+- `Cargo.toml` declares `MIT` while the repository `LICENSE` is Apache-2.0;
+  publishing is intentionally blocked until the rights holder records a
+  resolution (see `docs/release.md`).
+
 ## [Unreleased]
 
 ### Added

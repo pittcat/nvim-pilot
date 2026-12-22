@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://nvim-mcp.local/schemas/reduction-record-v1.json",
-  "title": "nvim-mcp reduction record v1",
+  "$id": "https://nvim-pilot.local/schemas/reduction-record-v1.json",
+  "title": "nvim-pilot reduction record v1",
   "description": "Versioned manifest emitted by debug_reduce_repro export for offline review and plan 03 trace import. The wrapper binds the manifest through manifest_digest (SHA-256 of compact sorted-key JSON of manifest).",
   "type": "object",
   "required": ["manifest_digest", "manifest"],

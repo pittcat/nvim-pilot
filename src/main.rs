@@ -18,8 +18,8 @@ use rmcp::{
 };
 use tracing::{error, info, warn};
 
-use nvim_mcp::{
-    NeovimMcpServer, SelectionCriteria, SelectionResolution, TargetKind,
+use nvim_pilot::{
+    NvimPilotServer, SelectionCriteria, SelectionResolution, TargetKind,
     auto_connect_current_project_targets, auto_connect_single_target, buffer_summary,
     classify_target, http_transport, list_instances,
     logging::init_logging,
@@ -102,7 +102,7 @@ impl FromStr for ConnectBehavior {
 }
 
 #[derive(Parser)]
-#[command(version, long_version=long_version(), about = "MCP server for Neovim", long_about = TOP_LEVEL_LONG_HELP)]
+#[command(version, long_version=long_version(), about = "Nvim Pilot: MCP server for Neovim", long_about = TOP_LEVEL_LONG_HELP)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -130,7 +130,7 @@ struct Cli {
     /// Locally allow guarded automatic dismissal of confirmed hit-enter prompts
     /// (still requires the opt-in interaction=auto_dismiss request and a local
     /// target plugin grant; disabled by default). Also read from
-    /// NVIM_MCP_PROMPT_AUTO_DISMISS=1.
+    /// NVIM_PILOT_PROMPT_AUTO_DISMISS=1.
     #[arg(long)]
     allow_prompt_auto_dismiss: bool,
 
@@ -356,7 +356,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
-    info!("Starting nvim-mcp v{}", long_version());
+    info!("Starting nvim-pilot v{}", long_version());
 
     let result = run_server(cli).await;
     if let Err(error) = &result {
@@ -597,7 +597,7 @@ async fn run_instances_watch(args: InstancesWatchArgs) -> Result<(), Box<dyn std
         project_root: if args.all {
             None
         } else {
-            Some(nvim_mcp::current_project_root())
+            Some(nvim_pilot::current_project_root())
         },
         ..Default::default()
     };
@@ -644,8 +644,8 @@ fn render_monitor_event(event: &MonitorEvent) {
                     instance.target,
                     instance.project_root.as_deref().unwrap_or("-"),
                     match instance.status {
-                        nvim_mcp::monitor::SnapshotStatus::Alive => "alive",
-                        nvim_mcp::monitor::SnapshotStatus::Unresponsive => "unresponsive",
+                        nvim_pilot::monitor::SnapshotStatus::Alive => "alive",
+                        nvim_pilot::monitor::SnapshotStatus::Unresponsive => "unresponsive",
                     }
                 );
             }
@@ -676,8 +676,8 @@ fn render_monitor_event(event: &MonitorEvent) {
                 pid.map(|pid| pid.to_string())
                     .unwrap_or_else(|| "-".to_string()),
                 match reason {
-                    nvim_mcp::monitor::DepartReason::Gone => "gone",
-                    nvim_mcp::monitor::DepartReason::Replaced => "replaced",
+                    nvim_pilot::monitor::DepartReason::Gone => "gone",
+                    nvim_pilot::monitor::DepartReason::Replaced => "replaced",
                 }
             );
         }
@@ -705,7 +705,7 @@ fn render_monitor_event(event: &MonitorEvent) {
     }
 }
 
-fn render_instance_list(list: &nvim_mcp::InstanceList) {
+fn render_instance_list(list: &nvim_pilot::InstanceList) {
     if list.instances.is_empty() {
         println!("No Neovim instances found.");
         return;
@@ -730,13 +730,13 @@ fn render_instance_list(list: &nvim_mcp::InstanceList) {
 async fn run_server(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     let connect = cli.connect.unwrap_or(ConnectBehavior::Manual);
     let prompt_grant = cli.allow_prompt_auto_dismiss
-        || std::env::var("NVIM_MCP_PROMPT_AUTO_DISMISS").as_deref() == Ok("1");
+        || std::env::var("NVIM_PILOT_PROMPT_AUTO_DISMISS").as_deref() == Ok("1");
     for group in &cli.tool_group {
         if group != "diagnostics" {
             return Err(format!("unknown tool group '{group}'; supported: diagnostics").into());
         }
     }
-    let mut server = NeovimMcpServer::with_connect_mode(Some(connect.to_string()))
+    let mut server = NvimPilotServer::with_connect_mode(Some(connect.to_string()))
         .with_prompt_recovery(prompt_grant)
         .with_tool_groups(cli.tool_group.clone());
 
@@ -874,7 +874,7 @@ mod tests {
     use super::{Cli, Commands, ConnectBehavior, SkillsCommand};
 
     fn parse(args: &[&str]) -> Cli {
-        let mut full = vec!["nvim-mcp"];
+        let mut full = vec!["nvim-pilot"];
         full.extend_from_slice(args);
         Cli::try_parse_from(full).expect("parse arguments")
     }

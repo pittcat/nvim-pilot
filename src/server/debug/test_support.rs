@@ -66,9 +66,9 @@ pub async fn mcp_service() -> Mcp {
     let command = Command::new(get_compiled_binary()).configure(|cmd| {
         cmd.args(["--connect", "manual"]);
     });
-    ().serve(TokioChildProcess::new(command).expect("spawn nvim-mcp"))
+    ().serve(TokioChildProcess::new(command).expect("spawn nvim-pilot"))
         .await
-        .expect("serve nvim-mcp")
+        .expect("serve nvim-pilot")
 }
 
 /// Call a tool and parse its JSON answer.
@@ -180,7 +180,7 @@ pub fn private_dirs() -> Result<usize, String> {
     let mut count = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("nvim-mcp-dbg-") && !name.starts_with("nvim-mcp-dbg-test-") {
+        if name.starts_with("nvim-pilot-dbg-") && !name.starts_with("nvim-pilot-dbg-test-") {
             count += 1;
         }
     }
@@ -201,7 +201,7 @@ pub const BUSY_INIT: &str = "local t = vim.uv.hrtime() while vim.uv.hrtime() - t
 /// A temporary directory whose name carries a unique token.
 pub fn token_dir(token: &str) -> tempfile::TempDir {
     tempfile::Builder::new()
-        .prefix(&format!("nvim-mcp-dbg-test-{token}-"))
+        .prefix(&format!("nvim-pilot-dbg-test-{token}-"))
         .tempdir()
         .expect("temp dir")
 }

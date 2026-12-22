@@ -159,7 +159,7 @@ pub struct PublishFindingsRequest {
     /// List title
     #[serde(default)]
     pub title: Option<String>,
-    /// Source recorded in the list context; defaults to `nvim-mcp`
+    /// Source recorded in the list context; defaults to `nvim-pilot`
     #[serde(default)]
     pub source: Option<String>,
     /// Also create review marks for loaded finding buffers (default false)

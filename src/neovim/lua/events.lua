@@ -17,7 +17,7 @@ local function sanitize(value)
 end
 local params = sanitize(vim.json.decode(params_raw))
 local uv = vim.uv or vim.loop
-local STATE_KEY = "nvim_mcp.events_state"
+local STATE_KEY = "nvim_pilot.events_state"
 local MAX_ITEMS = 200
 local MAX_MESSAGE_BYTES = 300
 
@@ -330,7 +330,7 @@ local function notify_kind(chan, cs, kind)
     end
     cs.last_notified[kind] = sig
     local payload = encode({ channel = chan, kind = kind, signature = sig })
-    local notify_ok = pcall(vim.rpcnotify, chan, "nvim_mcp_event", payload)
+    local notify_ok = pcall(vim.rpcnotify, chan, "nvim_pilot_event", payload)
     if not notify_ok then
         cleanup_channel(chan)
     end
@@ -367,7 +367,7 @@ local function ensure_channel(chan)
         group = nil,
         timer = nil,
     }
-    local group = vim.api.nvim_create_augroup("NvimMcpEvents" .. tostring(chan), { clear = true })
+    local group = vim.api.nvim_create_augroup("NvimPilotEvents" .. tostring(chan), { clear = true })
     cs.group = group
     for event_name in pairs(EVENT_KINDS) do
         pcall(vim.api.nvim_create_autocmd, event_name, {

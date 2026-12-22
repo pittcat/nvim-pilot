@@ -3,8 +3,8 @@
 -- callbacks (start/update/finish) drive a line-delimited JSON event file; the
 -- process stdout stays diagnostic only.
 
-local params = vim.json.decode(table.concat(vim.fn.readfile(vim.env.NVIM_MCP_MINI_PARAMS), "\n"))
-local events_path = vim.env.NVIM_MCP_MINI_EVENTS
+local params = vim.json.decode(table.concat(vim.fn.readfile(vim.env.NVIM_PILOT_MINI_PARAMS), "\n"))
+local events_path = vim.env.NVIM_PILOT_MINI_EVENTS
 local run_id = params.run_id
 
 local event_file, open_error = io.open(events_path, "w")
@@ -62,8 +62,8 @@ local function fail_exit(stage, message, extra)
 end
 
 local scope = params.scope or "file"
-local verified_source = vim.env.NVIM_MCP_MINI_VERIFIED_SOURCE
-local selected_source = vim.env.NVIM_MCP_MINI_SELECTED_SOURCE
+local verified_source = vim.env.NVIM_PILOT_MINI_VERIFIED_SOURCE
+local selected_source = vim.env.NVIM_PILOT_MINI_SELECTED_SOURCE
 local function verify_verified_copy()
     if not verified_source or verified_source == "" then
         return

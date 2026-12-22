@@ -249,7 +249,7 @@ local function sync_file(path, options)
     local content_matches = lines_equal(refreshed_lines, disk_lines)
     local spec = nil
     if modified_after == false and options.marks == true then
-        local lib = rawget(_G, "__nvim_mcp_review_lib")
+        local lib = rawget(_G, "__nvim_pilot_review_lib")
         if lib ~= nil then
             local attribution = lib.verify_attribution(options.verification, buffer_lines, disk_lines)
             spec = {
@@ -308,7 +308,7 @@ if params.op == "sync" then
         end
     end
     if marks_enabled and #specs > 0 then
-        local lib = rawget(_G, "__nvim_mcp_review_lib")
+        local lib = rawget(_G, "__nvim_pilot_review_lib")
         if lib ~= nil then
             local mark_results = lib.create_diff_marks_batch(specs, "hook")
             for index, result_index in ipairs(spec_indices) do

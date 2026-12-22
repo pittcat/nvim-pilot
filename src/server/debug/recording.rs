@@ -24,7 +24,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::time::timeout;
 
 use crate::neovim::ui::UiRuntime;
-use crate::server::core::{NeovimMcpServer, SharedNeovimClient, identity_scope_for};
+use crate::server::core::{NvimPilotServer, SharedNeovimClient, identity_scope_for};
 
 use super::breakpoint::{BreakpointStore, stored_source_changed};
 use super::live::{
@@ -1034,7 +1034,7 @@ fn capability_enabled(capabilities: &Value, scope: CaptureScope) -> bool {
 }
 
 pub(crate) fn session_by_id(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session_id: &str,
 ) -> Result<Arc<RecordingSession>, McpError> {
     server.debug_session.recording(session_id).ok_or_else(|| {
@@ -1048,7 +1048,7 @@ pub(crate) fn session_by_id(
 
 /// Refresh a session against target state and require it to be recording.
 pub(crate) async fn prepare_recording(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
 ) -> Result<(), McpError> {
     let mut inner = session.inner.lock().await;
@@ -1070,7 +1070,7 @@ pub(crate) async fn prepare_recording(
 /// Refresh a session before a frozen-stack read; active, frozen and closed
 /// states are distinguished and revocation refuses cached evidence.
 pub(crate) async fn prepare_stack_read(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
 ) -> Result<(), McpError> {
     let mut inner = session.inner.lock().await;
@@ -1107,7 +1107,7 @@ pub(crate) async fn prepare_stack_read(
 
 /// Handle one `debug_session` call.
 pub async fn handle_debug_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     server.debug_session.reap_idle().await;
@@ -1124,7 +1124,7 @@ pub async fn handle_debug_session(
 }
 
 async fn start_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let resolved = resolve_target(server, req.connection_id.as_deref(), req.target.as_deref())
@@ -1228,7 +1228,7 @@ async fn start_session(
             let code = error.code;
             let message = match code {
                 "plugin_incompatible" => {
-                    "the target nvim-mcp plugin does not support debug sessions; update lua/nvim-mcp on the target".to_string()
+                    "the target nvim-pilot plugin does not support debug sessions; update lua/nvim-pilot on the target".to_string()
                 }
                 _ => error.message,
             };
@@ -1243,7 +1243,7 @@ async fn start_session(
         let _ = dedicated.disconnect().await;
         return Err(denied(
             "plugin_incompatible",
-            "the target nvim-mcp plugin does not declare capture session support",
+            "the target nvim-pilot plugin does not declare capture session support",
             json!({ "connection_id": resolved.connection_id }),
         ));
     }
@@ -1256,7 +1256,7 @@ async fn start_session(
         let _ = dedicated.disconnect().await;
         return Err(denied(
             "plugin_incompatible",
-            "the target nvim-mcp plugin is too old to guarantee filtered error and frame evidence; update lua/nvim-mcp on the target before starting a capture",
+            "the target nvim-pilot plugin is too old to guarantee filtered error and frame evidence; update lua/nvim-pilot on the target before starting a capture",
             json!({
                 "connection_id": resolved.connection_id,
                 "target_protocol": capabilities.get("protocol").cloned().unwrap_or(Value::Null),
@@ -1327,7 +1327,7 @@ async fn start_session(
         };
         let message = match code {
             "plugin_incompatible" => {
-                "the target nvim-mcp plugin does not support capture reservations; update lua/nvim-mcp on the target".to_string()
+                "the target nvim-pilot plugin does not support capture reservations; update lua/nvim-pilot on the target".to_string()
             }
             _ => error.message,
         };
@@ -1911,7 +1911,7 @@ async fn start_session(
 }
 
 fn require_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<Arc<RecordingSession>, McpError> {
     let session_id = req.session_id.clone().ok_or_else(|| {
@@ -2281,7 +2281,7 @@ async fn apply_pull_result(
 /// the background dedicated monitor during rapid scripted interactions and
 /// keeps the short target queue from overflowing.
 pub async fn drain_for_exec_lua(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     client: &SharedNeovimClient,
 ) {
@@ -2312,7 +2312,7 @@ pub async fn drain_for_exec_lua_session(
 /// collector channel is closed, check that lightweight tombstone over the
 /// normal pinned connection before serving any read.
 async fn check_frozen_revocation(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
     inner: &mut RecordingInner,
 ) -> Result<(), McpError> {
@@ -2382,7 +2382,7 @@ async fn check_frozen_revocation(
             close_monitor_session(inner, "plugin missing during frozen read".into());
             Err(denied(
                 "plugin_incompatible",
-                "the nvim-mcp capture plugin is no longer available on the target",
+                "the nvim-pilot capture plugin is no longer available on the target",
                 json!({ "session_id": session.id }),
             ))
         }
@@ -2410,7 +2410,7 @@ async fn check_frozen_revocation(
 /// Refresh a session against local revocations, connection replacement,
 /// capture/read deadlines and target-side local stop/revoke state.
 async fn refresh_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
     inner: &mut RecordingInner,
 ) -> Result<(), McpError> {
@@ -2587,7 +2587,7 @@ async fn refresh_session(
                     }
                     Err(denied(
                         "plugin_incompatible",
-                        "the nvim-mcp capture plugin is no longer available on the target",
+                        "the nvim-pilot capture plugin is no longer available on the target",
                         json!({ "session_id": session.id }),
                     ))
                 }
@@ -2632,7 +2632,7 @@ async fn refresh_session(
     }
 }
 
-async fn monitor_loop(server: NeovimMcpServer, weak: Weak<RecordingSession>) {
+async fn monitor_loop(server: NvimPilotServer, weak: Weak<RecordingSession>) {
     let mut tick = 1u64;
     loop {
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -2659,7 +2659,7 @@ fn close_monitor_session(inner: &mut RecordingInner, reason: String) {
 }
 
 async fn monitor_tick(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
     inner: &mut RecordingInner,
     tick: u64,
@@ -2928,7 +2928,7 @@ async fn monitor_tick(
 }
 
 async fn status_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -2969,7 +2969,7 @@ async fn status_session(
 }
 
 async fn stop_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -3069,7 +3069,7 @@ async fn stop_session(
 }
 
 async fn clear_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -3165,7 +3165,7 @@ fn wall_clock_ms() -> u64 {
 }
 
 async fn mark_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -3243,7 +3243,7 @@ async fn mark_session(
 }
 
 async fn wait_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -3353,7 +3353,7 @@ async fn wait_session(
 }
 
 async fn draft_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;
@@ -3557,7 +3557,7 @@ async fn draft_session(
 }
 
 async fn read_session(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     req: &DebugSessionRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = require_session(server, req)?;

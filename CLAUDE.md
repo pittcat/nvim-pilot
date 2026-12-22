@@ -5,6 +5,10 @@ code in this repository.
 
 ## Project Overview
 
+Nvim Pilot (package, binary, CLI and Lua module `nvim-pilot`) is an independent
+fork derived from `linw1995/nvim-mcp`. Live interfaces must use the new name
+only; old names remain in migration/historical records and negative tests.
+
 This is a Rust-based MCP (Model Context Protocol) server that provides
 seamless integration with Neovim instances. The server acts as a bridge between
 AI assistants and Neovim editors, enabling operations like LSP integration,
@@ -23,7 +27,7 @@ and overwrite the previously installed skills with the updated bundled copies:
 
 ```bash
 cargo install --path . --force --locked
-nvim-mcp skills install --dir "$HOME/.agents/skills" --force
+nvim-pilot skills install --dir "$HOME/.agents/skills" --force
 ```
 
 Reinstall skills to every directory the user has them installed in (for example
@@ -85,6 +89,12 @@ cargo build --release
 
 # Run tests with coverage
 ./scripts/run-cov.sh -- --show-output
+
+# Packaging and release gate checks
+bash scripts/check-skills-package.sh
+bash tests/install_migration.sh
+bash tests/release_checks.sh
+bash tests/workflow_checks.sh
 ```
 
 ### Linting and Formatting
@@ -113,7 +123,7 @@ pre-commit run --all-files
 
 **Connection Management:**
 - Connection IDs are 7-character BLAKE3 hashes with collision detection
-- Auto-discovery finds Neovim sockets matching `/tmp/nvim-mcp.{escaped_project}.*.sock`
+- Auto-discovery finds Neovim sockets matching `/tmp/nvim-pilot.{escaped_project}.*.sock`
 - Multiple concurrent connections supported via `DashMap<String, Box<dyn NeovimClientTrait>>`
 
 **Tool Routing:**

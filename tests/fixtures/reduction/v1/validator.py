@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent validator for nvim-mcp reduction record v1 JSON.
+"""Independent validator for nvim-pilot reduction record v1 JSON.
 
 Usage:
   python3 tests/fixtures/reduction/v1/validator.py FILE [FILE...]

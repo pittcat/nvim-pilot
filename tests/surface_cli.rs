@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 struct Sandbox {
     temp: tempfile::TempDir,
@@ -39,8 +39,8 @@ impl Sandbox {
         let mut command = Command::new(BIN);
         command
             .current_dir(cwd)
-            .env("NVIM_MCP_RUNTIME_DIR", &self.runtime)
-            .env("NVIM_MCP_PLUGIN_DIR", &self.plugin)
+            .env("NVIM_PILOT_RUNTIME_DIR", &self.runtime)
+            .env("NVIM_PILOT_PLUGIN_DIR", &self.plugin)
             .env_remove("NVIM");
         command
     }
@@ -179,7 +179,7 @@ impl Nvim {
     fn extmark_count(&self, path: &Path) -> u64 {
         let path_json = serde_json::to_string(&path.to_string_lossy()).unwrap();
         self.remote(&format!(
-            "local ns = vim.api.nvim_get_namespaces()['nvim-mcp-review']; if not ns then return vim.json.encode(0) end; local buf = vim.fn.bufnr({path_json}); if buf < 1 then return vim.json.encode(0) end; return vim.json.encode(#vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {{}}))"
+            "local ns = vim.api.nvim_get_namespaces()['nvim-pilot-review']; if not ns then return vim.json.encode(0) end; local buf = vim.fn.bufnr({path_json}); if buf < 1 then return vim.json.encode(0) end; return vim.json.encode(#vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {{}}))"
         ))
         .as_u64()
         .unwrap()
@@ -416,7 +416,7 @@ fn ambiguous_missing_and_guarded_events_do_not_touch_other_instances() {
     std::fs::write(&outside, "outside-old\n").unwrap();
     let symlink = guarded.join("link.txt");
     std::os::unix::fs::symlink(&outside, &symlink).unwrap();
-    let temp_artifact = guarded.join(".nvim-mcp-tmp-session.txt");
+    let temp_artifact = guarded.join(".nvim-pilot-tmp-session.txt");
     std::fs::write(&temp_artifact, "temp\n").unwrap();
     let directory = guarded.join("subdir");
     std::fs::create_dir_all(&directory).unwrap();

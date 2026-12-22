@@ -4,6 +4,7 @@ pub mod logging;
 mod neovim;
 mod server;
 pub mod surface;
+pub(crate) mod vt100;
 
 #[cfg(test)]
 pub mod test_utils;
@@ -20,7 +21,7 @@ pub use neovim::selection::{
     buffer_summary, list_instances, resolve_instances,
 };
 pub use server::{
-    NeovimMcpServer,
+    NvimPilotServer,
     core::{
         ConnectionRecord, TargetKind, auto_connect_current_project_targets,
         auto_connect_single_target, classify_target,

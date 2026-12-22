@@ -6,7 +6,7 @@ use rmcp::{
 };
 use tracing::{debug, info, instrument, warn};
 
-use super::core::NeovimMcpServer;
+use super::core::NvimPilotServer;
 use super::hybrid_router::DynamicTool;
 use crate::neovim::{NeovimClientTrait, NeovimError};
 
@@ -100,7 +100,7 @@ impl DynamicTool for LuaToolConfig {
         arguments: serde_json::Value,
     ) -> Result<CallToolResult, McpError> {
         let code = &format!(
-            "return require('nvim-mcp').execute_tool('{}', vim.json.decode({:?}))",
+            "return require('nvim-pilot').execute_tool('{}', vim.json.decode({:?}))",
             self.name,
             serde_json::to_string(&arguments).unwrap_or_default()
         );
@@ -178,11 +178,11 @@ impl LuaToolValidator {
     }
 }
 
-// Helper function to check if nvim-mcp plugin is available
+// Helper function to check if nvim-pilot plugin is available
 #[instrument(skip(client))]
 async fn check_plugin_availability(client: &dyn NeovimClientTrait) -> Result<bool, NeovimError> {
     let lua_code = r#"
-        local success, _ = pcall(require, 'nvim-mcp')
+        local success, _ = pcall(require, 'nvim-pilot')
         return success
     "#;
 
@@ -201,17 +201,17 @@ pub async fn discover_lua_tools(
 ) -> Result<HashMap<String, LuaToolConfig>, NeovimError> {
     debug!("Discovering Lua tools from Neovim instance");
 
-    // Check if nvim-mcp plugin is available before attempting discovery
+    // Check if nvim-pilot plugin is available before attempting discovery
     let plugin_available = check_plugin_availability(client).await?;
 
     if !plugin_available {
-        warn!("nvim-mcp Lua plugin is not installed, skipping dynamic tool discovery");
+        warn!("nvim-pilot Lua plugin is not installed, skipping dynamic tool discovery");
         return Ok(HashMap::new());
     }
 
     let lua_code = r#"
-        local nvim_mcp = require('nvim-mcp')
-        return nvim_mcp.get_registered_tools()
+        local nvim_pilot = require('nvim-pilot')
+        return nvim_pilot.get_registered_tools()
     "#;
 
     let result = client.execute_lua(lua_code).await?;
@@ -333,7 +333,7 @@ fn convert_lua_response_to_mcp(lua_result: serde_json::Value) -> Result<CallTool
 // Helper function to register discovered Lua tools as dynamic tools
 #[instrument(skip(server, client))]
 pub async fn discover_and_register_lua_tools(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     client: &dyn NeovimClientTrait,
 ) -> Result<(), McpError> {

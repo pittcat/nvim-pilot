@@ -405,11 +405,11 @@ local files = vim.api.nvim_get_runtime_file(path, false)
 return { data = { available = #files > 0, path = path, files = files } }
 "#;
 
-const PLENARY_LAUNCH: &str = "lua local ok, err = pcall(function() local loaded, loaderr = pcall(require, 'plenary.busted'); if not loaded then error('require plenary.busted failed: ' .. tostring(loaderr)) end; vim.cmd('PlenaryBustedFile ' .. vim.fn.fnameescape(vim.env.NVIM_MCP_TEST_FILE)) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
+const PLENARY_LAUNCH: &str = "lua local ok, err = pcall(function() local loaded, loaderr = pcall(require, 'plenary.busted'); if not loaded then error('require plenary.busted failed: ' .. tostring(loaderr)) end; vim.cmd('PlenaryBustedFile ' .. vim.fn.fnameescape(vim.env.NVIM_PILOT_TEST_FILE)) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
 
-const MINI_LAUNCH: &str = "lua local ok, err = pcall(function() local mt = require('mini.test'); if type(mt.run_file) ~= 'function' then error('mini.test has no run_file') end; if _G.MiniTest == nil then mt.setup({}) end; return mt.run_file(vim.env.NVIM_MCP_TEST_FILE) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
+const MINI_LAUNCH: &str = "lua local ok, err = pcall(function() local mt = require('mini.test'); if type(mt.run_file) ~= 'function' then error('mini.test has no run_file') end; if _G.MiniTest == nil then mt.setup({}) end; return mt.run_file(vim.env.NVIM_PILOT_TEST_FILE) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
 
-const LUA_LAUNCH: &str = "lua local ok, err = pcall(dofile, vim.env.NVIM_MCP_TEST_FILE); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
+const LUA_LAUNCH: &str = "lua local ok, err = pcall(dofile, vim.env.NVIM_PILOT_TEST_FILE); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
 
 fn parse_number_after(line: &str, marker: &str) -> Option<usize> {
     let rest = line.trim().strip_prefix(marker)?;
@@ -1364,13 +1364,13 @@ fn next_run_id() -> String {
     )
 }
 
-const MINI_EVENT_LAUNCH: &str = "lua local ok, err = pcall(dofile, vim.env.NVIM_MCP_MINI_RUNNER); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end";
+const MINI_EVENT_LAUNCH: &str = "lua local ok, err = pcall(dofile, vim.env.NVIM_PILOT_MINI_RUNNER); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end";
 
 /// Executed by `--cmd` before project configuration starts. It re-checks that
 /// the runtimepath still selects the verified path, that the selected file's
 /// bytes still equal the verified snapshot, and preloads `mini.test` from the
 /// snapshot so plugin init cannot intercept `require` with another copy.
-const MINI_PRELOAD_CMD: &str = "lua local ok, err = pcall(function() local source = vim.env.NVIM_MCP_MINI_VERIFIED_SOURCE; local expected = vim.env.NVIM_MCP_MINI_SELECTED_SOURCE; local files = vim.api.nvim_get_runtime_file('lua/mini/test.lua', false); if not files[1] then error('runner_invalid: mini.test module is not available on runtimepath') end; local function resolve(p) return vim.fn.resolve(vim.fn.fnamemodify(p, ':p')) end; if expected and expected ~= '' and resolve(files[1]) ~= resolve(expected) then error('runner_invalid: runtimepath now selects ' .. files[1] .. ' instead of verified ' .. expected) end; local function read(p) local f = io.open(p, 'rb'); if not f then return nil end; local d = f:read('*a'); f:close(); return d end; if read(files[1]) ~= read(source) then error('runner_invalid: selected mini.test changed after verification') end; local chunk, loaderr = loadfile(source, 't'); if not chunk then error('runner_invalid: cannot load verified mini.test: ' .. tostring(loaderr)) end; local mod = chunk(); if type(mod) ~= 'table' then error('runner_invalid: verified mini.test did not return a module') end; package.loaded['mini.test'] = mod; package.preload['mini.test'] = function() return mod end end); if not ok then io.stderr:write('mini runner verify: ' .. tostring(err) .. '\\n'); vim.cmd('cquit 2') end";
+const MINI_PRELOAD_CMD: &str = "lua local ok, err = pcall(function() local source = vim.env.NVIM_PILOT_MINI_VERIFIED_SOURCE; local expected = vim.env.NVIM_PILOT_MINI_SELECTED_SOURCE; local files = vim.api.nvim_get_runtime_file('lua/mini/test.lua', false); if not files[1] then error('runner_invalid: mini.test module is not available on runtimepath') end; local function resolve(p) return vim.fn.resolve(vim.fn.fnamemodify(p, ':p')) end; if expected and expected ~= '' and resolve(files[1]) ~= resolve(expected) then error('runner_invalid: runtimepath now selects ' .. files[1] .. ' instead of verified ' .. expected) end; local function read(p) local f = io.open(p, 'rb'); if not f then return nil end; local d = f:read('*a'); f:close(); return d end; if read(files[1]) ~= read(source) then error('runner_invalid: selected mini.test changed after verification') end; local chunk, loaderr = loadfile(source, 't'); if not chunk then error('runner_invalid: cannot load verified mini.test: ' .. tostring(loaderr)) end; local mod = chunk(); if type(mod) ~= 'table' then error('runner_invalid: verified mini.test did not return a module') end; package.loaded['mini.test'] = mod; package.preload['mini.test'] = function() return mod end end); if not ok then io.stderr:write('mini runner verify: ' .. tostring(err) .. '\\n'); vim.cmd('cquit 2') end";
 
 /// Descendants of a test process collected before killing it (Linux /proc).
 fn process_descendants(pid: u32) -> Vec<u32> {
@@ -1896,16 +1896,16 @@ pub async fn run_tests(
             .arg(MINI_PRELOAD_CMD)
             .arg("-c")
             .arg(MINI_EVENT_LAUNCH)
-            .env("NVIM_MCP_MINI_RUNNER", runner_path.display().to_string())
-            .env("NVIM_MCP_MINI_PARAMS", params_path.display().to_string())
-            .env("NVIM_MCP_MINI_EVENTS", events_path.display().to_string())
-            .env("NVIM_MCP_MINI_RUN_ID", &run_id)
+            .env("NVIM_PILOT_MINI_RUNNER", runner_path.display().to_string())
+            .env("NVIM_PILOT_MINI_PARAMS", params_path.display().to_string())
+            .env("NVIM_PILOT_MINI_EVENTS", events_path.display().to_string())
+            .env("NVIM_PILOT_MINI_RUN_ID", &run_id)
             .env(
-                "NVIM_MCP_MINI_VERIFIED_SOURCE",
+                "NVIM_PILOT_MINI_VERIFIED_SOURCE",
                 verified_path.display().to_string(),
             )
             .env(
-                "NVIM_MCP_MINI_SELECTED_SOURCE",
+                "NVIM_PILOT_MINI_SELECTED_SOURCE",
                 verified.path.display().to_string(),
             );
     } else {
@@ -1915,7 +1915,7 @@ pub async fn run_tests(
             TestRunner::Mini => MINI_LAUNCH,
         };
         command.arg("-c").arg(launch_command).env(
-            "NVIM_MCP_TEST_FILE",
+            "NVIM_PILOT_TEST_FILE",
             resolved_file
                 .as_ref()
                 .map(|path| path.display().to_string())

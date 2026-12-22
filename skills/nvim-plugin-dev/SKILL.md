@@ -22,7 +22,7 @@ breakpoint evidence read `references/live-debug.md` and
 
 The sandbox is a separate Neovim process owned by the server, not the editor
 the user is working in. Sandbox instances are excluded from connection
-discovery (`NVIM_MCP_DISABLE`), so `list_instances` never returns them; a
+discovery (`NVIM_PILOT_DISABLE`), so `list_instances` never returns them; a
 sandboxed probe is reached through its `experiment_id`, never through a
 discovered `connection_id`. When a probe's target is unclear, compare
 `debug_get_environment` PID with the experiment PID instead of assuming the
@@ -422,7 +422,7 @@ frames rather than a fixed delay:
    arguments working; do not make new fields mandatory. Do not attach a UI to
    the working instance for verification. Only if live diagnosis is explicitly
    requested should `debug_ui` be used, and only after the user confirms the
-   exact target, permissions and finite TTL through the local `nvim-mcp.ui`
+   exact target, permissions and finite TTL through the local `nvim-pilot.ui`
    prompt. A revoked/expired/disconnected grant stops input immediately; never
    use `exec_lua` to work around an authorization refusal.
 3. For terminal/font/color behavior or blocked RPC, use a separate PTY or

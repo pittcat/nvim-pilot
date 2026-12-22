@@ -251,7 +251,7 @@ pub struct StaleConnectionInfo {
 }
 
 #[derive(Clone)]
-pub struct NeovimMcpServer {
+pub struct NvimPilotServer {
     pub nvim_clients: Arc<DashMap<String, ConnectionRecord>>,
     pub hybrid_router: HybridToolRouter,
     pub connect_mode: Option<String>,
@@ -283,13 +283,13 @@ pub struct NeovimMcpServer {
     prompt_recovery_grant: bool,
 }
 
-impl NeovimMcpServer {
+impl NvimPilotServer {
     pub fn new() -> Self {
         Self::with_connect_mode(None)
     }
 
     pub fn with_connect_mode(connect_mode: Option<String>) -> Self {
-        debug!("Creating new NeovimMcpServer instance");
+        debug!("Creating new NvimPilotServer instance");
         let static_router = crate::server::tools::build_tool_router();
         let static_tool_descriptions = Self::tool_descriptions();
         let debug_session = DebugSession::new();
@@ -951,7 +951,7 @@ impl NeovimMcpServer {
             .as_ref()
             .map(|startup| startup.targets.clone())
             .unwrap_or_else(|| self.startup_targets());
-        let mut server = NeovimMcpServer::with_connect_mode(self.connect_mode.clone())
+        let mut server = NvimPilotServer::with_connect_mode(self.connect_mode.clone())
             .with_prompt_recovery(self.prompt_recovery_grant);
         server.tool_groups = self.tool_groups.clone();
         if !targets.is_empty() {
@@ -1563,7 +1563,7 @@ impl NeovimMcpServer {
     }
 }
 
-impl Default for NeovimMcpServer {
+impl Default for NvimPilotServer {
     fn default() -> Self {
         Self::new()
     }
@@ -1703,13 +1703,15 @@ fn escape_path(path: &str) -> String {
 
 /// Split a plugin socket filename stem into its escaped project root and PID.
 ///
-/// The plugin names sockets `nvim-mcp.<escaped_root>.<pid>.sock`. The PID is
+/// The plugin names sockets `nvim-pilot.<escaped_root>.<pid>.sock`. The PID is
 /// the trailing all-digit component; the escaped root is everything before it
 /// (and may itself contain dots and digits, e.g. `/a/b.c` → `%a%b.c`).
 /// Returns `None` when the filename does not end in a numeric PID.
 #[cfg(test)]
 fn split_plugin_socket_name(file_name: &str) -> Option<(&str, &str)> {
-    let stem = file_name.strip_prefix("nvim-mcp.")?.strip_suffix(".sock")?;
+    let stem = file_name
+        .strip_prefix("nvim-pilot.")?
+        .strip_suffix(".sock")?;
     let (escaped_root, pid) = stem.rsplit_once('.')?;
     if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -1727,7 +1729,7 @@ fn socket_belongs_to_project(file_name: &str, escaped_project_root: &str) -> boo
         .is_some_and(|(escaped_root, _pid)| escaped_root == escaped_project_root)
 }
 
-/// Find nvim-mcp socket targets for the current project only.
+/// Find nvim-pilot socket targets for the current project only.
 ///
 /// Globs every plugin socket and keeps only the ones whose escaped root is
 /// exactly the current project root. This deliberately avoids embedding the
@@ -1739,7 +1741,7 @@ fn find_targets_for_current_project_in(temp_dir: &Path) -> Vec<String> {
     let escaped_project_root = escape_path(&current_project_root);
 
     let temp_dir = temp_dir.to_string_lossy();
-    let pattern = format!("{temp_dir}/nvim-mcp.*.sock");
+    let pattern = format!("{temp_dir}/nvim-pilot.*.sock");
 
     match glob::glob(&pattern) {
         Ok(paths) => paths
@@ -1780,7 +1782,7 @@ async fn instance_working_directory(client: &dyn NeovimClientTrait) -> Option<St
 /// Connect to a single target and return the connection ID
 /// Reusable for both auto-connect and specific target modes
 pub async fn auto_connect_single_target(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     target: &str,
 ) -> Result<String, NeovimError> {
     auto_connect_single_target_with(server, target, None).await
@@ -1793,7 +1795,7 @@ pub async fn auto_connect_single_target(
 /// collisions: `/a/b` and `/a%b` both escape to `%a%b`, so the filename alone
 /// cannot disambiguate them.
 pub async fn auto_connect_single_target_with(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     target: &str,
     expected_working_dir: Option<&str>,
 ) -> Result<String, NeovimError> {
@@ -1869,7 +1871,7 @@ pub async fn auto_connect_single_target_with(
 /// verified over a bounded read-only probe and filtered by the instance's live
 /// working directory, so a stale or unrelated socket is never attached.
 pub async fn auto_connect_current_project_targets(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
 ) -> Result<Vec<String>, Vec<(String, String)>> {
     let current_project = get_current_project_root();
     auto_connect_project_with(
@@ -1887,7 +1889,7 @@ pub async fn auto_connect_current_project_targets(
 /// The caller must set `options.project_root`; tests use the directory seams
 /// to keep discovery away from the developer's real editor sockets.
 async fn auto_connect_project_with(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     options: &DiscoveryOptions,
 ) -> Result<Vec<String>, Vec<(String, String)>> {
     let current_project = options
@@ -1980,48 +1982,48 @@ mod tests {
     #[test]
     fn test_split_plugin_socket_name_parses_escaped_root_and_pid() {
         assert_eq!(
-            split_plugin_socket_name("nvim-mcp.%home%me.12345.sock"),
+            split_plugin_socket_name("nvim-pilot.%home%me.12345.sock"),
             Some(("%home%me", "12345"))
         );
         // The escaped root may contain dots and digits; only the trailing
         // all-digit component is the PID.
         assert_eq!(
-            split_plugin_socket_name("nvim-mcp.%a%b.c.d1.42.sock"),
+            split_plugin_socket_name("nvim-pilot.%a%b.c.d1.42.sock"),
             Some(("%a%b.c.d1", "42"))
         );
         // Brackets in a project path stay in the escaped root.
         assert_eq!(
-            split_plugin_socket_name("nvim-mcp.%home%[x].7.sock"),
+            split_plugin_socket_name("nvim-pilot.%home%[x].7.sock"),
             Some(("%home%[x]", "7"))
         );
         // A trailing component that is not a pure number is not a PID.
-        assert_eq!(split_plugin_socket_name("nvim-mcp.%a%b.live.sock"), None);
+        assert_eq!(split_plugin_socket_name("nvim-pilot.%a%b.live.sock"), None);
         assert_eq!(split_plugin_socket_name("other.sock"), None);
     }
 
     #[test]
     fn test_socket_belongs_to_project_matches_exact_escaped_root() {
         // `/a` must not match `/a.other`.
-        assert!(socket_belongs_to_project("nvim-mcp.%a.123.sock", "%a"));
+        assert!(socket_belongs_to_project("nvim-pilot.%a.123.sock", "%a"));
         assert!(!socket_belongs_to_project(
-            "nvim-mcp.%a.other.123.sock",
+            "nvim-pilot.%a.other.123.sock",
             "%a"
         ));
         assert!(!socket_belongs_to_project(
-            "nvim-mcp.%a.other.123.sock",
+            "nvim-pilot.%a.other.123.sock",
             "%a.other.123"
         ));
         // `/a/b` must not match `/a/other/b` via the old trailing `*` glob.
-        assert!(socket_belongs_to_project("nvim-mcp.%a%b.9.sock", "%a%b"));
+        assert!(socket_belongs_to_project("nvim-pilot.%a%b.9.sock", "%a%b"));
         assert!(!socket_belongs_to_project(
-            "nvim-mcp.%a%other%b.9.sock",
+            "nvim-pilot.%a%other%b.9.sock",
             "%a%b"
         ));
         // Escaped-root collision: `/a/b` and `/a%b` both escape to `%a%b`.
         // The filename alone cannot disambiguate; auto-connect verifies live.
         assert_eq!(escape_path("/a/b"), "%a%b");
         assert_eq!(escape_path("/a%b"), "%a%b");
-        assert!(socket_belongs_to_project("nvim-mcp.%a%b.9.sock", "%a%b"));
+        assert!(socket_belongs_to_project("nvim-pilot.%a%b.9.sock", "%a%b"));
     }
 
     struct StubClient {
@@ -2299,7 +2301,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_liveness_prunes_confirmed_dead_connection() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client(
             "dead-conn",
             Arc::new(LivenessClient::new("/tmp/dead.sock", ProbeOutcome::Dead)),
@@ -2316,7 +2318,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_liveness_marks_timeout_unresponsive_and_keeps_id() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client(
             "busy-conn",
             Arc::new(LivenessClient::new("/tmp/busy.sock", ProbeOutcome::Timeout)),
@@ -2336,7 +2338,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_liveness_recovers_same_id_after_timeout() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let outcome = Arc::new(std::sync::Mutex::new(ProbeOutcome::Timeout));
         let client = LivenessClient {
             target: "/tmp/busy.sock".to_string(),
@@ -2364,7 +2366,7 @@ mod tests {
 
     #[test]
     fn test_http_session_starts_without_shared_connections() {
-        let server = NeovimMcpServer::with_connect_mode(Some("auto".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("auto".to_string()));
         server.install_client(
             "abc1234",
             Arc::new(StubClient {
@@ -2390,7 +2392,7 @@ mod tests {
 
     #[test]
     fn test_http_stale_connection_is_pruned_from_registry() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         let dead_connection_id = "dead123";
 
         // Insert a dead connection
@@ -2439,7 +2441,7 @@ mod tests {
         let live_socket = temp
             .path()
             .join(format!(
-                "nvim-mcp.{escaped_project_root}.{}.sock",
+                "nvim-pilot.{escaped_project_root}.{}.sock",
                 next_test_pid()
             ))
             .to_string_lossy()
@@ -2447,20 +2449,20 @@ mod tests {
         let stale_socket = temp
             .path()
             .join(format!(
-                "nvim-mcp.{escaped_project_root}.{}.sock",
+                "nvim-pilot.{escaped_project_root}.{}.sock",
                 next_test_pid()
             ))
             .to_string_lossy()
             .into_owned();
         let other_project_socket = temp
             .path()
-            .join(format!("nvim-mcp.{other_root}.{}.sock", next_test_pid()))
+            .join(format!("nvim-pilot.{other_root}.{}.sock", next_test_pid()))
             .to_string_lossy()
             .into_owned();
         let regular_file = temp
             .path()
             .join(format!(
-                "nvim-mcp.{escaped_project_root}.{}.sock",
+                "nvim-pilot.{escaped_project_root}.{}.sock",
                 next_test_pid()
             ))
             .to_string_lossy()
@@ -2468,7 +2470,7 @@ mod tests {
         let symlink_socket = temp
             .path()
             .join(format!(
-                "nvim-mcp.{escaped_project_root}.{}.sock",
+                "nvim-pilot.{escaped_project_root}.{}.sock",
                 next_test_pid()
             ))
             .to_string_lossy()
@@ -2539,17 +2541,17 @@ mod tests {
         let other_root = format!("{escaped_project_root}.other");
         let exact_a = temp
             .path()
-            .join(format!("nvim-mcp.{escaped_project_root}.{pid_a}.sock"))
+            .join(format!("nvim-pilot.{escaped_project_root}.{pid_a}.sock"))
             .to_string_lossy()
             .into_owned();
         let exact_b = temp
             .path()
-            .join(format!("nvim-mcp.{escaped_project_root}.{pid_b}.sock"))
+            .join(format!("nvim-pilot.{escaped_project_root}.{pid_b}.sock"))
             .to_string_lossy()
             .into_owned();
         let other = temp
             .path()
-            .join(format!("nvim-mcp.{other_root}.{pid_a}.sock"))
+            .join(format!("nvim-pilot.{other_root}.{pid_a}.sock"))
             .to_string_lossy()
             .into_owned();
 
@@ -2585,11 +2587,11 @@ mod tests {
 
         let plugin = short_tempdir();
         let runtime = short_tempdir();
-        let live_socket = plugin.path().join("nvim-mcp.project.1.sock");
-        let other_project_socket = plugin.path().join("nvim-mcp.other.2.sock");
-        let stale_socket = plugin.path().join("nvim-mcp.project.3.sock");
-        let regular_file = plugin.path().join("nvim-mcp.project.4.sock");
-        let symlink_socket = plugin.path().join("nvim-mcp.project.5.sock");
+        let live_socket = plugin.path().join("nvim-pilot.project.1.sock");
+        let other_project_socket = plugin.path().join("nvim-pilot.other.2.sock");
+        let stale_socket = plugin.path().join("nvim-pilot.project.3.sock");
+        let regular_file = plugin.path().join("nvim-pilot.project.4.sock");
+        let symlink_socket = plugin.path().join("nvim-pilot.project.5.sock");
         let native_socket = runtime.path().join("nvim.42.0");
 
         let live_listener = UnixListener::bind(&live_socket).expect("bind live");
@@ -2660,27 +2662,27 @@ mod tests {
         let other_pid = next_test_pid();
         let live_socket = temp
             .path()
-            .join(format!("nvim-mcp.isolated.{live_pid}.sock"))
+            .join(format!("nvim-pilot.isolated.{live_pid}.sock"))
             .to_string_lossy()
             .into_owned();
         let stale_socket = temp
             .path()
-            .join(format!("nvim-mcp.isolated.{stale_pid}.sock"))
+            .join(format!("nvim-pilot.isolated.{stale_pid}.sock"))
             .to_string_lossy()
             .into_owned();
         let other_project_socket = temp
             .path()
-            .join(format!("nvim-mcp.other.{other_pid}.sock"))
+            .join(format!("nvim-pilot.other.{other_pid}.sock"))
             .to_string_lossy()
             .into_owned();
         let regular_file = temp
             .path()
-            .join(format!("nvim-mcp.isolated.{}.sock", next_test_pid()))
+            .join(format!("nvim-pilot.isolated.{}.sock", next_test_pid()))
             .to_string_lossy()
             .into_owned();
         let symlink_socket = temp
             .path()
-            .join(format!("nvim-mcp.isolated.{}.sock", next_test_pid()))
+            .join(format!("nvim-pilot.isolated.{}.sock", next_test_pid()))
             .to_string_lossy()
             .into_owned();
 
@@ -2720,7 +2722,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
 
-        let server = NeovimMcpServer::with_connect_mode(Some("auto".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("auto".to_string()));
 
         auto_connect_project_with(
             &server,
@@ -2855,7 +2857,7 @@ mod tests {
             }
         }
 
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let connection_id = "test-dead-conn";
 
         // Insert a dead connection
@@ -2882,7 +2884,7 @@ mod tests {
     }
     #[test]
     fn test_connection_record_is_replaced_atomically_and_removed_by_generation() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let first = server.install_client(
             "conn",
             Arc::new(StubClient {
@@ -2911,7 +2913,7 @@ mod tests {
     fn test_disconnect_detaches_only_this_session_traces() {
         use crate::server::debug::session::{ConnectionRef, TraceHandle, TraceState};
 
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let other = server.server_for_http_session();
         let make_trace = |id: &str| TraceHandle {
             id: id.to_string(),
@@ -2955,7 +2957,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_manual_mode_does_not_auto_refresh_or_recover() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client_with_identity(
             "conn",
             Arc::new(LivenessClient::new("/tmp/x.sock", ProbeOutcome::Dead)),
@@ -2972,7 +2974,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_auto_refresh_prunes_dead_binding_without_identity() {
-        let server = NeovimMcpServer::with_connect_mode(Some("auto".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("auto".to_string()));
         server.install_client(
             "conn",
             Arc::new(LivenessClient::new("/tmp/x.sock", ProbeOutcome::Dead)),
@@ -2988,7 +2990,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_auto_refresh_keeps_unresponsive_binding_and_recovers() {
-        let server = NeovimMcpServer::with_connect_mode(Some("auto".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("auto".to_string()));
         let outcome = Arc::new(std::sync::Mutex::new(ProbeOutcome::Timeout));
         let client = LivenessClient {
             target: "/tmp/busy.sock".to_string(),
@@ -3025,7 +3027,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_reconnect_reports_already_active_for_a_live_binding() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client_with_identity(
             "conn",
             Arc::new(LivenessClient::new("/tmp/x.sock", ProbeOutcome::Respond)),
@@ -3041,7 +3043,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_reconnect_keeps_the_binding_when_the_probe_times_out() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client_with_identity(
             "conn",
             Arc::new(LivenessClient::new("/tmp/x.sock", ProbeOutcome::Timeout)),
@@ -3059,7 +3061,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_reconnect_refuses_a_binding_without_identity() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client(
             "conn",
             Arc::new(LivenessClient::new("/tmp/x.sock", ProbeOutcome::Dead)),
@@ -3075,7 +3077,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_recovery_never_revives_a_replaced_binding() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client_with_identity(
             "conn",
             Arc::new(LivenessClient::new("/tmp/old.sock", ProbeOutcome::Dead)),
@@ -3118,7 +3120,7 @@ mod tests {
 
     #[test]
     fn test_removed_stale_connection_is_remembered_for_repeat_and_unknown_is_distinct() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client(
             "dead-conn",
             Arc::new(DeadStubClient {
@@ -3174,7 +3176,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_liveness_refresh_records_stale_before_repeat_access() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client(
             "dead-conn",
             Arc::new(LivenessClient::new("/tmp/dead.sock", ProbeOutcome::Dead)),
@@ -3199,7 +3201,7 @@ mod tests {
 
     #[test]
     fn test_stale_records_expire_and_are_bounded() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let base = 1_000_000u64;
         server.record_stale_connection_at("old", &stale_record_fixture("/tmp/old.sock", 1), base);
         assert!(
@@ -3239,7 +3241,7 @@ mod tests {
 
     #[test]
     fn test_stale_generation_prevents_old_callbacks_overwriting_new_binding() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client_with_identity(
             "conn",
             Arc::new(DeadStubClient {
@@ -3286,7 +3288,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_recover_stale_refuses_a_newer_generation() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let now = now_millis();
         server.record_stale_connection_at("conn", &stale_record_fixture("/tmp/old.sock", 1), now);
         let stale = server
@@ -3319,7 +3321,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_reconnect_stale_without_identity_is_rejected() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let mut record = stale_record_fixture("/tmp/old.sock", 1);
         record.identity = None;
         server.record_stale_connection_at("conn", &record, now_millis());

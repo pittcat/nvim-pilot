@@ -76,7 +76,7 @@ async fn set_allow(
             "exec_lua",
             json!({
                 "connection_id": connection_id,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true"
             }),
         )
         .await?;
@@ -142,7 +142,7 @@ async fn setup_user_baseline(
     exec_lua(
         driver,
         connection_id,
-        "vim.api.nvim_buf_set_lines(0, 0, -1, false, {'BASELINE', 'KEEP'}); vim.bo.modified = true; local group = vim.api.nvim_create_augroup('user_keep', { clear = true }); vim.api.nvim_create_autocmd('User', { group = group, pattern = 'UserKeep', callback = function() vim.g.user_keep_hits = (vim.g.user_keep_hits or 0) + 1 end }); vim.g.user_keep_hits = 0; _G.__nvim_mcp_user_hook = function() end; debug.sethook(_G.__nvim_mcp_user_hook, 'r', 0); return true",
+        "vim.api.nvim_buf_set_lines(0, 0, -1, false, {'BASELINE', 'KEEP'}); vim.bo.modified = true; local group = vim.api.nvim_create_augroup('user_keep', { clear = true }); vim.api.nvim_create_autocmd('User', { group = group, pattern = 'UserKeep', callback = function() vim.g.user_keep_hits = (vim.g.user_keep_hits or 0) + 1 end }); vim.g.user_keep_hits = 0; _G.__nvim_pilot_user_hook = function() end; debug.sethook(_G.__nvim_pilot_user_hook, 'r', 0); return true",
     )
     .await?;
     Ok(())
@@ -158,8 +158,8 @@ async fn resource_probe(
         connection_id,
         &format!(
             r#"
-            local ok_ui, ui = pcall(require, 'nvim-mcp.ui')
-            local ok_rec, rec = pcall(require, 'nvim-mcp.recorder')
+            local ok_ui, ui = pcall(require, 'nvim-pilot.ui')
+            local ok_rec, rec = pcall(require, 'nvim-pilot.recorder')
             local snap = {{ state = 'absent', entries = {{}} }}
             if ok_rec and type(rec) == 'table' then
                 snap = rec.snapshot('{handle_id}')
@@ -171,12 +171,12 @@ async fn resource_probe(
             end
             local group_exists = false
             if '{handle_id}' ~= '' then
-                group_exists = pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_mcp_capture_{handle_id}' }})
+                group_exists = pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_pilot_capture_{handle_id}' }})
             end
             local hook_user = false
-            if _G.__nvim_mcp_user_hook ~= nil then
+            if _G.__nvim_pilot_user_hook ~= nil then
                 local hook = debug.gethook()
-                hook_user = rawequal(hook, _G.__nvim_mcp_user_hook)
+                hook_user = rawequal(hook, _G.__nvim_pilot_user_hook)
             end
             return {{
                 capture_active = ok_ui and ui._capture_owner ~= nil or false,
@@ -232,7 +232,7 @@ async fn l01_revocation_during_wait_and_frozen_reads_returns_no_evidence()
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.cmd('NvimMcpDebugMark secret-before-revoke'); return true",
+        "vim.cmd('NvimPilotDebugMark secret-before-revoke'); return true",
     )
     .await?;
     tokio::time::sleep(Duration::from_millis(120)).await;
@@ -254,7 +254,7 @@ async fn l01_revocation_during_wait_and_frozen_reads_returns_no_evidence()
             "exec_lua",
             json!({
                 "connection_id": driver_conn,
-                "code": "vim.cmd('NvimMcpDebugRevoke'); return true"
+                "code": "vim.cmd('NvimPilotDebugRevoke'); return true"
             }),
         )
         .await?;
@@ -297,7 +297,7 @@ async fn l01_revocation_during_wait_and_frozen_reads_returns_no_evidence()
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.cmd('NvimMcpDebugMark frozen-secret-label'); return true",
+        "vim.cmd('NvimPilotDebugMark frozen-secret-label'); return true",
     )
     .await?;
     tokio::time::sleep(Duration::from_millis(140)).await;
@@ -319,7 +319,7 @@ async fn l01_revocation_during_wait_and_frozen_reads_returns_no_evidence()
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.cmd('NvimMcpDebugRevoke'); return true",
+        "vim.cmd('NvimPilotDebugRevoke'); return true",
     )
     .await?;
     let started = Instant::now();
@@ -591,7 +591,7 @@ async fn l04_delayed_cleanup_is_pending_and_late_receipt_does_not_change_new_ses
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.g.nvim_mcp_capture_delay_release_ms = 1300; return true",
+        "vim.g.nvim_pilot_capture_delay_release_ms = 1300; return true",
     )
     .await?;
     let started = Instant::now();
@@ -623,7 +623,7 @@ async fn l04_delayed_cleanup_is_pending_and_late_receipt_does_not_change_new_ses
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.g.nvim_mcp_capture_delay_release_ms = nil; return true",
+        "vim.g.nvim_pilot_capture_delay_release_ms = nil; return true",
     )
     .await?;
     let (second_session, second_handle) =
@@ -640,7 +640,7 @@ async fn l04_delayed_cleanup_is_pending_and_late_receipt_does_not_change_new_ses
         &mut driver,
         &driver_conn,
         &format!(
-            "local ui = require('nvim-mcp.ui'); local s = ui.capture_status('{second_handle}'); return {{ state = s.state, handle = s.owner and s.owner.handle_id or vim.NIL, found = s.found }}"
+            "local ui = require('nvim-pilot.ui'); local s = ui.capture_status('{second_handle}'); return {{ state = s.state, handle = s.owner and s.owner.handle_id or vim.NIL, found = s.found }}"
         ),
     )
     .await?;
@@ -693,14 +693,14 @@ async fn l05_local_stop_after_lost_mcp_destroys_target_queue_by_read_deadline()
     let marked = exec_lua(
         &mut observer,
         &observer_conn,
-        "local ui = require('nvim-mcp.ui'); return ui.capture_mark('l05-marker').marked",
+        "local ui = require('nvim-pilot.ui'); return ui.capture_mark('l05-marker').marked",
     )
     .await?;
     assert_eq!(marked, json!(true));
     let stopped = exec_lua(
         &mut observer,
         &observer_conn,
-        "local ui = require('nvim-mcp.ui'); return ui.capture_local_stop().stopped",
+        "local ui = require('nvim-pilot.ui'); return ui.capture_local_stop().stopped",
     )
     .await?;
     assert_eq!(stopped, json!(true));

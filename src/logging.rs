@@ -46,7 +46,7 @@ pub fn init_logging(
             let file_appender = tracing_appender::rolling::never(
                 parent.unwrap_or_else(|| Path::new(".")),
                 path.file_name()
-                    .unwrap_or_else(|| std::ffi::OsStr::new("nvim-mcp.log")),
+                    .unwrap_or_else(|| std::ffi::OsStr::new("nvim-pilot.log")),
             );
             let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 

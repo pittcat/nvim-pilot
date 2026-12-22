@@ -75,7 +75,7 @@ async fn set_allow(
     exec_lua(
         session,
         connection_id,
-        "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true",
+        "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true",
     )
     .await?;
     Ok(())
@@ -1211,7 +1211,7 @@ return M
     exec_lua(
         &mut session,
         &conn,
-        "vim.cmd('NvimMcpDebugRevoke'); return vim.g.nvim_mcp_debug_status_text",
+        "vim.cmd('NvimPilotDebugRevoke'); return vim.g.nvim_pilot_debug_status_text",
     )
     .await?;
     let revoked_stack = stack_call_raw(
@@ -1695,7 +1695,7 @@ return M
     let raw_dump = exec_lua(
         &mut session,
         &conn,
-        &format!("return require('nvim-mcp.runtime').hit_dump('{handle_id}')"),
+        &format!("return require('nvim-pilot.runtime').hit_dump('{handle_id}')"),
     )
     .await?;
     let raw_text = serde_json::to_string(&raw_dump)?;

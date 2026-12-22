@@ -1,6 +1,6 @@
 use std::{collections::HashSet, fs, path::PathBuf, process::Command};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 fn source_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills")
@@ -200,7 +200,7 @@ fn ui_automation_reference_is_distributed_to_the_role_skills() {
         );
     }
     for name in [
-        "nvim-mcp",
+        "nvim-pilot",
         "nvim-debug",
         "nvim-plugin-dev",
         "nvim-theme-dev",
@@ -236,7 +236,7 @@ fn live_debug_and_lua_runtime_references_are_distributed_for_p1() {
         "capture_busy",
         "collector_install_failed",
         "unknown",
-        "NvimMcpDebugRevoke",
+        "NvimPilotDebugRevoke",
         "pending",
         "confirmed",
         "debug_breakpoint",
@@ -321,7 +321,7 @@ fn shared_safety_defines_old_server_fallbacks() {
     for needle in [
         "Live capture consent",
         "debug_session",
-        "NvimMcpDebugRevoke",
+        "NvimPilotDebugRevoke",
         "Remote hosts over SSH",
         "StrictHostKeyChecking=yes",
         "remote host",

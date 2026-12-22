@@ -182,7 +182,7 @@ async fn allow_auto_decision(
             json!({
                 "connection_id": connection_id,
                 "format": "json",
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true"
             }),
         )
         .await?;
@@ -1494,7 +1494,7 @@ async fn v07_frame_evidence_is_pinned_to_range_and_target_loss_blocks_replay()
     exec_lua(
         &mut overflow,
         &overflow_conn,
-        "local ui = require('nvim-mcp.ui'); for _ = 1, 800 do ui.capture_mark('x') end; return true",
+        "local ui = require('nvim-pilot.ui'); for _ = 1, 800 do ui.capture_mark('x') end; return true",
     )
     .await?;
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -1570,7 +1570,7 @@ async fn v07_frame_evidence_is_pinned_to_range_and_target_loss_blocks_replay()
         exec_lua(
             &mut overflow,
             &overflow_conn,
-            "local ui = require('nvim-mcp.ui'); for _ = 1, 800 do ui.capture_mark('y') end; return true",
+            "local ui = require('nvim-pilot.ui'); for _ = 1, 800 do ui.capture_mark('y') end; return true",
         )
         .await?;
         tokio::time::sleep(Duration::from_millis(450)).await;

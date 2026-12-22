@@ -1,21 +1,22 @@
 [package]
-name = "nvim-mcp"
-version = "0.7.2"
+name = "nvim-pilot"
+version = "0.8.0-rc.1"
 edition = "2024"
 rust-version = "1.88.0"
-description = "MCP server for Neovim"
-documentation = "https://docs.rs/nvim-mcp"
-homepage = "https://github.com/linw1995/nvim-mcp#readme"
-repository = "https://github.com/linw1995/nvim-mcp"
+description = "Nvim Pilot: MCP server, CLI, and Neovim plugin for AI-assisted editing"
+documentation = "https://docs.rs/nvim-pilot"
+homepage = "https://github.com/pittcat/nvim-pilot#readme"
+repository = "https://github.com/pittcat/nvim-pilot"
 readme = "README.md"
 keywords = ["automation", "mcp", "neovim"]
 categories = ["development-tools"]
 license = "MIT"
 include = [
   "/src",
-  "/vendor",
   "/build.rs",
+  "/docs/tools.md",
   "/docs/instructions.md",
+  "/docs/migration.md",
   "/docs/tools/",
   "/docs/skills/",
   "/skills/",
@@ -91,7 +92,10 @@ tempfile = "3.24"
 
 # Managed terminal and image evidence (P2)
 portable-pty = "0.9"
-vt100 = { version = "0.15.2", path = "vendor/vt100" }
+# Dependencies of the vendored vt100 module (src/vt100, MIT, see its UPSTREAM.md)
+vte = "0.11"
+itoa = "1.0"
+log = "0.4"
 png = "0.17"
 fontdb = "0.23"
 ab_glyph = "0.2"

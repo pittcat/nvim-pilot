@@ -16,7 +16,7 @@ use super::super::artifacts::{
     ArtifactError, MAX_IMAGE_PIXELS, checked_pixel_count, encode_png_rgba,
 };
 
-pub const RENDERER_VERSION: &str = "nvim-mcp-pty-render/1";
+pub const RENDERER_VERSION: &str = "nvim-pilot-pty-render/1";
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 pub const DEFAULT_CELL_WIDTH: u32 = 12;
 pub const DEFAULT_CELL_HEIGHT: u32 = 22;

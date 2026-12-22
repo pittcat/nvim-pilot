@@ -77,7 +77,7 @@ async fn set_allow(
             "exec_lua",
             json!({
                 "connection_id": connection_id,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true"
             }),
         )
         .await?;
@@ -131,7 +131,7 @@ async fn local_mark(
     exec_lua(
         driver,
         connection_id,
-        &format!("vim.cmd('NvimMcpDebugMark {label}'); return true"),
+        &format!("vim.cmd('NvimPilotDebugMark {label}'); return true"),
     )
     .await?;
     Ok(())
@@ -398,7 +398,7 @@ async fn t03_capacity_eviction_truncation_and_stale_cursor()
     let snapshot = exec_lua(
         &mut session,
         &conn,
-        &format!("return require('nvim-mcp.recorder').snapshot('{handle_id}')"),
+        &format!("return require('nvim-pilot.recorder').snapshot('{handle_id}')"),
     )
     .await?;
     assert_eq!(snapshot["queue"]["max_entries"], json!(512));
@@ -679,7 +679,7 @@ async fn t05_error_and_marker_use_receive_order_without_causal_edges()
     exec_lua(
         &mut driver,
         &driver_conn,
-        "vim.api.nvim_err_writeln('E301: simultaneous-error'); vim.cmd('NvimMcpDebugMark simultaneous-marker'); return true",
+        "vim.api.nvim_err_writeln('E301: simultaneous-error'); vim.cmd('NvimPilotDebugMark simultaneous-marker'); return true",
     )
     .await?;
     tokio::time::sleep(Duration::from_millis(180)).await;

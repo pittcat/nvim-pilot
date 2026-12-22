@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 pub struct McpSession {
     child: tokio::process::Child,
@@ -278,7 +278,7 @@ impl McpSession {
         let _ = self.child.wait().await;
     }
 
-    /// PID of the spawned `nvim-mcp` server process.
+    /// PID of the spawned `nvim-pilot` server process.
     pub fn pid(&self) -> Option<u32> {
         self.child.id()
     }

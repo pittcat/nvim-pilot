@@ -88,10 +88,10 @@ local function generate_pipe_path()
     local pid = vim.fn.getpid()
     local temp_dir = vim.fn.has("win32") == 1 and os.getenv("TEMP") or "/tmp"
 
-    return string.format("%s/nvim-mcp.%s.%d.sock", temp_dir, escaped_path, pid)
+    return string.format("%s/nvim-pilot.%s.%d.sock", temp_dir, escaped_path, pid)
 end
 
---- Setup nvim-mcp with custom tools and configuration
+--- Setup nvim-pilot with custom tools and configuration
 ---@param opts SetupOptions|nil Configuration options
 function M.setup(opts)
     if has_setup then
@@ -119,14 +119,14 @@ function M.setup(opts)
         end
     end
 
-    -- Experiments started by nvim-mcp set NVIM_MCP_DISABLE so they never join
+    -- Experiments started by nvim-pilot set NVIM_PILOT_DISABLE so they never join
     -- normal connection discovery.
-    if vim.env.NVIM_MCP_DISABLE == "1" then
+    if vim.env.NVIM_PILOT_DISABLE == "1" then
         return
     end
 
     -- Load the local consent surface and debug commands on normal instances.
-    local ui_loaded, ui = pcall(require, "nvim-mcp.ui")
+    local ui_loaded, ui = pcall(require, "nvim-pilot.ui")
     if ui_loaded and opts.prompt_recovery and type(ui.configure_prompt_recovery) == "function" then
         ui.configure_prompt_recovery(opts.prompt_recovery)
     end

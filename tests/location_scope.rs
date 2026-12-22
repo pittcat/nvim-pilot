@@ -372,14 +372,14 @@ fn case_01_unit_similar_path_not_in_authorized_set() {
         "local-host".to_string(),
         HostAuthorization {
             scope: HostScope::Local,
-            allowed_targets: vec!["/tmp/nvim-mcp-scope/approved.sock".to_string()],
-            allowed_projects: vec![PathBuf::from("/tmp/nvim-mcp-scope/project")],
+            allowed_targets: vec!["/tmp/nvim-pilot-scope/approved.sock".to_string()],
+            allowed_projects: vec![PathBuf::from("/tmp/nvim-pilot-scope/project")],
         },
     );
 
     let similar = event_json(
         "local-host",
-        "/tmp/nvim-mcp-scope/approved.sock.sibling",
+        "/tmp/nvim-pilot-scope/approved.sock.sibling",
         410,
     );
     assert_eq!(
@@ -390,17 +390,21 @@ fn case_01_unit_similar_path_not_in_authorized_set() {
         "a path-prefix lookalike must not match an approved target"
     );
 
-    let other_dir = event_json("local-host", "/tmp/nvim-mcp-scope-other/approved.sock", 410);
+    let other_dir = event_json(
+        "local-host",
+        "/tmp/nvim-pilot-scope-other/approved.sock",
+        410,
+    );
     assert!(matches!(
         preflight(&other_dir, &auth),
         ScopeVerdict::Denied { .. }
     ));
 
-    let exact = event_json("local-host", "/tmp/nvim-mcp-scope/approved.sock", 410);
+    let exact = event_json("local-host", "/tmp/nvim-pilot-scope/approved.sock", 410);
     assert_eq!(
         preflight(&exact, &auth),
         ScopeVerdict::Authorized {
-            target: "/tmp/nvim-mcp-scope/approved.sock".to_string()
+            target: "/tmp/nvim-pilot-scope/approved.sock".to_string()
         }
     );
 
@@ -409,10 +413,10 @@ fn case_01_unit_similar_path_not_in_authorized_set() {
         "event_id": "2a23a541-fb17-4cea-b44e-c24330ba8c03",
         "host_id": "local-host",
         "location": {"neovim": {
-            "server": "/tmp/nvim-mcp-scope/approved.sock",
+            "server": "/tmp/nvim-pilot-scope/approved.sock",
             "pid": 410,
             "buffer": 3,
-            "project": "/tmp/nvim-mcp-scope/project.other"
+            "project": "/tmp/nvim-pilot-scope/project.other"
         }}
     });
     let outside: LocationEvent =
@@ -426,12 +430,12 @@ fn case_01_unit_similar_path_not_in_authorized_set() {
 
     // Project containment uses path components, not string prefixes.
     assert!(path_within_root(
-        Path::new("/tmp/nvim-mcp-scope/project"),
-        Path::new("/tmp/nvim-mcp-scope/project/src")
+        Path::new("/tmp/nvim-pilot-scope/project"),
+        Path::new("/tmp/nvim-pilot-scope/project/src")
     ));
     assert!(!path_within_root(
-        Path::new("/tmp/nvim-mcp-scope/project"),
-        Path::new("/tmp/nvim-mcp-scope/project.other")
+        Path::new("/tmp/nvim-pilot-scope/project"),
+        Path::new("/tmp/nvim-pilot-scope/project.other")
     ));
 }
 
@@ -627,17 +631,17 @@ fn local_uid() -> String {
 }
 
 async fn start_mcp(runtime: &Path, plugin: &Path, project: &Path) -> Mcp {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nvim-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nvim-pilot"));
     command
         .args(["--connect", "manual"])
         .current_dir(project)
-        .env("NVIM_MCP_PLUGIN_DIR", plugin)
-        .env("NVIM_MCP_RUNTIME_DIR", runtime)
+        .env("NVIM_PILOT_PLUGIN_DIR", plugin)
+        .env("NVIM_PILOT_RUNTIME_DIR", runtime)
         .env("UID", local_uid())
         .env_remove("NVIM");
-    ().serve(TokioChildProcess::new(command).expect("spawn nvim-mcp"))
+    ().serve(TokioChildProcess::new(command).expect("spawn nvim-pilot"))
         .await
-        .expect("serve nvim-mcp")
+        .expect("serve nvim-pilot")
 }
 
 async fn call_tool(service: &Mcp, name: &str, arguments: Value) -> Result<Value, String> {

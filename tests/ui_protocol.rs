@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 async fn exchange(requests: &[(u64, serde_json::Value)]) -> Vec<serde_json::Value> {
     let mut child = tokio::process::Command::new(BIN)
@@ -16,7 +16,7 @@ async fn exchange(requests: &[(u64, serde_json::Value)]) -> Vec<serde_json::Valu
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn nvim-mcp");
+        .expect("spawn nvim-pilot");
     let mut stdin = child.stdin.take().expect("stdin");
     let stdout = child.stdout.take().expect("stdout");
     let mut lines = BufReader::new(stdout).lines();

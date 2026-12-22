@@ -9,7 +9,7 @@ exploration.
 ## Deterministic acceptance
 
 ```bash
-cargo build --bin nvim-mcp
+cargo build --bin nvim-pilot
 python3 tests/plugin_dev_eval.py
 python3 tests/plugin_dev_oracle.py
 cargo test --lib server::debug::experiment_tests::test_u1
@@ -25,8 +25,8 @@ cargo test --lib server::debug::experiment_tests::test_u5
 - `plugin_dev_oracle.py`: installs `nvim-plugin-dev` from the compiled binary
   into a clean directory, then runs the defect trigger/revert matrix, E01-E03,
   E06-E15 and scorer calibration using the installed templates; E04/E05 in CI
-  calibrate the scorer only. Set `NVIM_MCP_BIN` when the binary is not at
-  `target/debug/nvim-mcp`.
+  calibrate the scorer only. Set `NVIM_PILOT_BIN` when the binary is not at
+  `target/debug/nvim-pilot`.
 - The Rust experiment tests cover U1-U5: real mini.test M/P, sandbox S/X,
   PickerDemo V01-V30 and template old/fixed execution.
 - `check-skills-package.sh` verifies C01-C15 distribution for the Cargo
@@ -75,7 +75,7 @@ The evaluator prepares the combined and normal control variants outside the
 development repository:
 
 1. Provide only the target PickerDemo project, the installed
-   `nvim-plugin-dev` skill, the `nvim-mcp` binary and fixed offline
+   `nvim-plugin-dev` skill, the `nvim-pilot` binary and fixed offline
    dependencies (mini.test from a pinned local copy).
 2. Remove Git history, scoring scripts, the plan, defect markers, patches,
    answers and prior sessions from the evaluation environment. Keep the

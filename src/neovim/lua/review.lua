@@ -153,18 +153,18 @@ local function now_ms()
 end
 
 local function ensure_state()
-    local state = package.loaded["nvim_mcp.review_state"]
+    local state = package.loaded["nvim_pilot.review_state"]
     if state ~= nil then
         return state
     end
     state = {
-        namespace = vim.api.nvim_create_namespace("nvim-mcp-review"),
+        namespace = vim.api.nvim_create_namespace("nvim-pilot-review"),
         batches = {},
         order = {},
         next_id = 1,
         augroup_configured = false,
     }
-    package.loaded["nvim_mcp.review_state"] = state
+    package.loaded["nvim_pilot.review_state"] = state
     return state
 end
 
@@ -948,7 +948,7 @@ local function ensure_autocmds()
     if state.augroup_configured then
         return
     end
-    local group = vim.api.nvim_create_augroup("NvimMcpReview", { clear = false })
+    local group = vim.api.nvim_create_augroup("NvimPilotReview", { clear = false })
     vim.api.nvim_create_autocmd("BufWritePost", {
         group = group,
         callback = function(event)
@@ -965,7 +965,7 @@ local function ensure_autocmds()
 end
 
 ensure_autocmds()
-_G.__nvim_mcp_review_lib = {
+_G.__nvim_pilot_review_lib = {
     ensure_state = ensure_state,
     verify_attribution = verify_attribution,
     create_diff_batch = create_diff_batch,

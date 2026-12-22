@@ -1,0 +1,90 @@
+name: "Desktop Acceptance"
+
+# Real desktop checks require Screen Recording permission on macOS or a
+# Wayland portal approval. They are intentionally separated from pull_request
+# CI: maintainers run the ignored desktop tests locally in a controlled
+# environment and submit a redacted JSON result here for validation/display.
+# This workflow never registers or schedules a personal self-hosted runner.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-char main commit SHA the desktop run tested"
+        required: true
+        type: string
+      platform:
+        description: "Desktop platform"
+        required: true
+        type: choice
+        options:
+          - macos
+          - linux-wayland
+      result_json:
+        description: "Redacted result JSON: sha, platform, status, cases, passed, failed, skipped, blocked_reasons"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    environment: desktop-acceptance
+    steps:
+      - name: Check out the default branch to verify the SHA
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate SHA belongs to main and result matches the requested platform
+        env:
+          TARGET_SHA: ${{ inputs.sha }}
+          TARGET_PLATFORM: ${{ inputs.platform }}
+          RESULT_JSON: ${{ inputs.result_json }}
+        run: |
+          set -euo pipefail
+          case "$TARGET_SHA" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+            *) echo "input sha must be a full 40-character lowercase hex SHA" >&2; exit 1 ;;
+          esac
+          git cat-file -e "${TARGET_SHA}^{commit}"
+          git merge-base --is-ancestor "$TARGET_SHA" origin/main
+          printf '%s\n' "$RESULT_JSON" > desktop-result.json
+          python3 -I - "$TARGET_PLATFORM" desktop-result.json <<'PY'
+          import json, sys
+          platform, path = sys.argv[1], sys.argv[2]
+          with open(path, encoding="utf-8") as fh:
+              data = json.load(fh)
+          if data.get("platform") != platform:
+              raise SystemExit(f"result platform {data.get('platform')!r} does not match input {platform!r}")
+          PY
+
+      - name: Classify result (PASS / FAIL / BLOCKED)
+        run: |
+          set -euo pipefail
+          set +e
+          output="$(bash scripts/check-release.sh desktop-status --file desktop-result.json --sha "${{ inputs.sha }}")"
+          rc=$?
+          set -e
+          printf '%s\n' "$output"
+          {
+            echo "### Desktop acceptance validation"
+            echo ""
+            echo '```text'
+            printf '%s\n' "$output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -eq 0 ]; then
+            printf 'desktop_status=%s\n' "$(printf '%s\n' "$output" | head -n 1 | cut -d: -f1)" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+
+      - name: Upload submitted redacted result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-result-${{ inputs.sha }}
+          path: desktop-result.json
+          if-no-files-found: warn
+          retention-days: 90

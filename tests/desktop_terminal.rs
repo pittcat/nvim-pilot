@@ -34,7 +34,7 @@ async fn t078_missing_kitty_fails_with_cleanup_and_no_half_started_resources()
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the self-hosted desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment (see desktop-acceptance.yaml)"]
 async fn t076_t077_t079_t080_t081_kitty_control_ownership_input_resize_and_close()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
@@ -157,7 +157,7 @@ async fn t076_t077_t079_t080_t081_kitty_control_ownership_input_resize_and_close
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the self-hosted desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment (see desktop-acceptance.yaml)"]
 async fn a1_a4_a6b_kitty_screen_wait_assert_and_step_references()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;

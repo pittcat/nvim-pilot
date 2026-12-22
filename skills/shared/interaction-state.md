@@ -1,7 +1,7 @@
 # Waiting prompts, execution state and safe recovery
 
 This reference is distributed as `references/interaction-state.md` inside the
-skills that execute Lua or diagnose interactive behavior (`nvim-mcp`,
+skills that execute Lua or diagnose interactive behavior (`nvim-pilot`,
 `nvim-debug`, `nvim-plugin-dev`, `nvim-performance`). It defines how to
 observe a pending Lua call, how to continue waiting without rerunning code,
 and when automatic Enter is allowed.
@@ -18,7 +18,7 @@ Inspect the actual tool schema before using a newer capability.
 - `debug_sandbox` steps advertise `auto_dismiss` only when the server supports
   guarded experiment recovery. An older server rejects the field; do not
   emulate it with `keys` steps.
-- The target plugin must expose `nvim-mcp.ui` prompt capability
+- The target plugin must expose `nvim-pilot.ui` prompt capability
   (`guarded_consume_v1`). A missing or old plugin is a diagnosable stop
   condition, not a reason to send keys through another path.
 
@@ -138,13 +138,13 @@ All of these must hold; missing any one means observation or
 `manual_required`:
 
 1. **Server-local ceiling:** the user started the server with
-   `--allow-prompt-auto-dismiss` or `NVIM_MCP_PROMPT_AUTO_DISMISS=1`. Tool
+   `--allow-prompt-auto-dismiss` or `NVIM_PILOT_PROMPT_AUTO_DISMISS=1`. Tool
    parameters cannot raise this ceiling, and a local variable written by the
    Lua under test is not permission.
 2. **Target-local plugin grant:** the user configured the target's plugin
    locally, for example
-   `require("nvim-mcp.ui").configure_prompt_recovery({ auto_dismiss = true })`
-   or `require("nvim-mcp").setup({ prompt_recovery = { auto_dismiss = true } })`.
+   `require("nvim-pilot.ui").configure_prompt_recovery({ auto_dismiss = true })`
+   or `require("nvim-pilot").setup({ prompt_recovery = { auto_dismiss = true } })`.
    The grant is module-local and can be revoked at any time; revocation takes
    effect before the next action.
 3. **Per-request request:** `interaction: "auto_dismiss"` for `exec_lua`, or

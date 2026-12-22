@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Neovim MCP Server Installation Script
+# Nvim Pilot Installation Script
 # Supports both source build and existing binary installation methods
 # HTTP mode with auto-discovery of Neovim sockets
 #
@@ -8,15 +8,16 @@
 set -e
 
 # Configuration
-APP_NAME="nvim-mcp"
+APP_NAME="nvim-pilot"
+SERVICE_LABEL="com.github.pittcat.$APP_NAME"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
-DATA_DIR="${DATA_DIR:-$HOME/.local/share/nvim-mcp}"
+DATA_DIR="${DATA_DIR:-$HOME/.local/share/nvim-pilot}"
 LOG_DIR="${DATA_DIR}/logs"
 
 # Default HTTP configuration
-HTTP_PORT="${NVIM_MCP_HTTP_PORT:-8080}"
-HTTP_HOST="${NVIM_MCP_HTTP_HOST:-127.0.0.1}"
-CONNECT_MODE="${NVIM_MCP_CONNECT:-auto}"
+HTTP_PORT="${NVIM_PILOT_HTTP_PORT:-8080}"
+HTTP_HOST="${NVIM_PILOT_HTTP_HOST:-127.0.0.1}"
+CONNECT_MODE="${NVIM_PILOT_CONNECT:-auto}"
 
 # Colors
 RED='\033[0;31m'
@@ -51,7 +52,7 @@ Examples:
     ./install.sh
 
     # Use an existing binary
-    ./install.sh --binary ./target/release/nvim-mcp
+    ./install.sh --binary ./target/release/nvim-pilot
 
     # Binary already in ~/.local/bin/, configure service only
     ./install.sh --skip-build
@@ -121,6 +122,14 @@ check_dependencies() {
     fi
 }
 
+# Print the first whitespace-delimited token of --version (including
+# pre-release suffixes such as 0.8.0-rc.1).
+extract_version() {
+    local binary="$1"
+    "$binary" --version 2>/dev/null | head -n 1 \
+        | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' | head -n 1
+}
+
 # Check if a newer version exists in Cargo.toml
 check_version() {
     local installed_version=""
@@ -128,7 +137,8 @@ check_version() {
 
     # Get installed version
     if [ -x "$INSTALL_DIR/$APP_NAME" ]; then
-        installed_version=$("$INSTALL_DIR/$APP_NAME" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
+        installed_version=$(extract_version "$INSTALL_DIR/$APP_NAME" || true)
+        installed_version="${installed_version:-unknown}"
     fi
 
     # Get source version from Cargo.toml
@@ -212,56 +222,59 @@ install_binary() {
     success "Installed: $dst"
 }
 
-# Check and release port
+# Check the port. Only this project's own service may be stopped; unknown
+# processes are reported for manual handling and never killed.
 ensure_port_available() {
     info "Checking if port $HTTP_PORT is available..."
 
-    # Check port usage (get all PIDs)
     local pids
     pids=$(lsof -ti :"$HTTP_PORT" 2>/dev/null | tr '\n' ' ' || true)
 
-    if [ -n "$pids" ]; then
-        warn "Port $HTTP_PORT is in use by process: $pids"
-
-        # Check if it's our service
-        case "$SERVICE_TYPE" in
-            systemd)
-                if systemctl --user is-active --quiet "$APP_NAME.service" 2>/dev/null; then
-                    info "Stopping existing systemd service..."
-                    systemctl --user stop "$APP_NAME.service" 2>/dev/null || true
-                    systemctl --user disable "$APP_NAME.service" 2>/dev/null || true
-                    sleep 2
-                fi
-                ;;
-            launchd)
-                if launchctl list | grep -q "com.github.linw1995.$APP_NAME"; then
-                    info "Stopping existing launchd service..."
-                    launchctl stop "com.github.linw1995.$APP_NAME" 2>/dev/null || true
-                    launchctl unload "$HOME/Library/LaunchAgents/com.github.linw1995.$APP_NAME.plist" 2>/dev/null || true
-                    sleep 2
-                fi
-                ;;
-        esac
-
-        # Check again
-        pids=$(lsof -ti :"$HTTP_PORT" 2>/dev/null | tr '\n' ' ' || true)
-        if [ -n "$pids" ]; then
-            info "Force killing process: $pids..."
-            for pid in $pids; do
-                kill -9 "$pid" 2>/dev/null || true
-            done
-            sleep 2
-        fi
-
-        # Final check
-        if lsof -ti :"$HTTP_PORT" >/dev/null 2>&1; then
-            error "Cannot release port $HTTP_PORT, please check manually: lsof -i :$HTTP_PORT"
-            exit 1
-        fi
-
-        success "Port $HTTP_PORT released"
-    else
+    if [ -z "$pids" ]; then
         success "Port $HTTP_PORT is free"
+        return
+    fi
+
+    warn "Port $HTTP_PORT is in use by process: $pids"
+
+    # Stop only our own service if it is the registered listener.
+    local stopped="false"
+    case "$SERVICE_TYPE" in
+        systemd)
+            if systemctl --user is-active --quiet "$APP_NAME.service" 2>/dev/null; then
+                info "Stopping existing systemd service: $APP_NAME.service"
+                systemctl --user stop "$APP_NAME.service" 2>/dev/null || true
+                systemctl --user disable "$APP_NAME.service" 2>/dev/null || true
+                stopped="true"
+                sleep 2
+            fi
+            ;;
+        launchd)
+            if launchctl list 2>/dev/null | grep -q "$SERVICE_LABEL"; then
+                info "Stopping existing launchd service: $SERVICE_LABEL"
+                launchctl stop "$SERVICE_LABEL" 2>/dev/null || true
+                launchctl unload "$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist" 2>/dev/null || true
+                stopped="true"
+                sleep 2
+            fi
+            ;;
+    esac
+
+    pids=$(lsof -ti :"$HTTP_PORT" 2>/dev/null | tr '\n' ' ' || true)
+    if [ -n "$pids" ]; then
+        error "Port $HTTP_PORT is still in use by PID(s): $pids"
+        echo "  This installer does not stop unknown processes." >&2
+        echo "  Inspect the listener: lsof -nP -iTCP:$HTTP_PORT -sTCP:LISTEN" >&2
+        echo "  (or: ss -ltnp 'sport = :$HTTP_PORT')" >&2
+        echo "  If an old nvim-mcp service still owns the port, stop it manually as described in docs/migration.md." >&2
+        echo "  Otherwise stop that process yourself or choose another port with --port." >&2
+        exit 1
+    fi
+
+    if [ "$stopped" = "true" ]; then
+        success "Port $HTTP_PORT released after stopping $APP_NAME service"
+    else
+        success "Port $HTTP_PORT released"
     fi
 }
 
@@ -279,8 +292,8 @@ setup_systemd_service() {
 
     cat > "$service_file" << EOF
 [Unit]
-Description=Neovim MCP Server
-Documentation=https://github.com/linw1995/nvim-mcp
+Description=Nvim Pilot MCP server
+Documentation=https://github.com/pittcat/nvim-pilot
 After=network.target
 
 [Service]
@@ -289,9 +302,9 @@ ExecStart=$INSTALL_DIR/$APP_NAME --http-port $HTTP_PORT --http-host $HTTP_HOST -
 Restart=on-failure
 RestartSec=5
 Environment="RUST_LOG=info"
-Environment="NVIM_MCP_HTTP_PORT=$HTTP_PORT"
-Environment="NVIM_MCP_HTTP_HOST=$HTTP_HOST"
-Environment="NVIM_MCP_CONNECT=$CONNECT_MODE"
+Environment="NVIM_PILOT_HTTP_PORT=$HTTP_PORT"
+Environment="NVIM_PILOT_HTTP_HOST=$HTTP_HOST"
+Environment="NVIM_PILOT_CONNECT=$CONNECT_MODE"
 
 [Install]
 WantedBy=default.target
@@ -325,7 +338,7 @@ setup_launchd_service() {
     ensure_port_available
 
     local plist_dir="$HOME/Library/LaunchAgents"
-    local plist_file="$plist_dir/com.github.linw1995.$APP_NAME.plist"
+    local plist_file="$plist_dir/$SERVICE_LABEL.plist"
 
     ensure_dir "$plist_dir"
 
@@ -335,7 +348,7 @@ setup_launchd_service() {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.github.linw1995.$APP_NAME</string>
+    <string>$SERVICE_LABEL</string>
 
     <key>ProgramArguments</key>
     <array>
@@ -352,11 +365,11 @@ setup_launchd_service() {
     <dict>
         <key>RUST_LOG</key>
         <string>info</string>
-        <key>NVIM_MCP_HTTP_PORT</key>
+        <key>NVIM_PILOT_HTTP_PORT</key>
         <string>$HTTP_PORT</string>
-        <key>NVIM_MCP_HTTP_HOST</key>
+        <key>NVIM_PILOT_HTTP_HOST</key>
         <string>$HTTP_HOST</string>
-        <key>NVIM_MCP_CONNECT</key>
+        <key>NVIM_PILOT_CONNECT</key>
         <string>$CONNECT_MODE</string>
         <key>PATH</key>
         <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
@@ -385,13 +398,13 @@ EOF
     # Load and start service
     launchctl unload "$plist_file" 2>/dev/null || true
     launchctl load "$plist_file"
-    launchctl start "com.github.linw1995.$APP_NAME" 2>/dev/null || true
+    launchctl start "$SERVICE_LABEL" 2>/dev/null || true
 
     # Wait for service to start
     sleep 2
 
     # Check service status
-    if launchctl list | grep -q "com.github.linw1995.$APP_NAME"; then
+    if launchctl list | grep -q "$SERVICE_LABEL"; then
         success "Service started and enabled for auto-start"
     else
         warn "Service may not have started, please check manually: launchctl list | grep $APP_NAME"
@@ -426,9 +439,9 @@ uninstall() {
             systemctl --user daemon-reload
             ;;
         launchd)
-            launchctl stop "com.github.linw1995.$APP_NAME" 2>/dev/null || true
-            launchctl unload "$HOME/Library/LaunchAgents/com.github.linw1995.$APP_NAME.plist" 2>/dev/null || true
-            rm -f "$HOME/Library/LaunchAgents/com.github.linw1995.$APP_NAME.plist"
+            launchctl stop "$SERVICE_LABEL" 2>/dev/null || true
+            launchctl unload "$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist" 2>/dev/null || true
+            rm -f "$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
             ;;
     esac
 
@@ -461,7 +474,8 @@ verify_installation() {
 
     # Get installed version
     local version
-    version=$("$INSTALL_DIR/$APP_NAME" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
+    version=$(extract_version "$INSTALL_DIR/$APP_NAME" || true)
+    version="${version:-unknown}"
     info "Installed version: $version"
 
     # Wait for service to be ready
@@ -504,7 +518,7 @@ verify_installation() {
 print_info() {
     echo
     echo "========================================"
-    echo "  Neovim MCP Server Installation Complete!"
+    echo "  Nvim Pilot Installation Complete!"
     echo "========================================"
     echo
     echo "  Install path: $INSTALL_DIR/$APP_NAME"
@@ -523,8 +537,8 @@ print_info() {
         launchd)
             echo "    Check status: launchctl list | grep $APP_NAME"
             echo "    View logs: tail -f $LOG_DIR/server.log"
-            echo "    Restart service: launchctl stop com.github.linw1995.$APP_NAME; launchctl start com.github.linw1995.$APP_NAME"
-            echo "    Stop service: launchctl stop com.github.linw1995.$APP_NAME"
+            echo "    Restart service: launchctl stop $SERVICE_LABEL; launchctl start $SERVICE_LABEL"
+            echo "    Stop service: launchctl stop $SERVICE_LABEL"
             ;;
     esac
     echo
@@ -597,7 +611,7 @@ main() {
     fi
 
     echo "========================================"
-    echo "  Neovim MCP Server Installation Script"
+    echo "  Nvim Pilot Installation Script"
     echo "========================================"
     echo
 

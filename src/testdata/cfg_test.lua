@@ -3,7 +3,7 @@
 
 package.path = "./lua/?.lua;./lua/?/init.lua;" .. package.path
 
-local M = require("nvim-mcp")
+local M = require("nvim-pilot")
 local MCP = M.MCP
 M.setup({
     custom_tools = {

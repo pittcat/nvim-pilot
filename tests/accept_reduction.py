@@ -379,7 +379,7 @@ def async_extra_steps() -> list[dict]:
         wrap("type_zh", {"type": "keys", "keys": "/alpha"}),
         wrap("escape", {"type": "keys", "keys": "<Esc>"}),
         wrap("wait_done", {"type": "wait", "condition": WAIT_DONE, "timeout_ms": 3000}),
-        wrap("capture_signal", {"type": "lua", "code": "vim.g.nvim_mcp_signal = vim.g.reduction_picker_done"}),
+        wrap("capture_signal", {"type": "lua", "code": "vim.g.nvim_pilot_signal = vim.g.reduction_picker_done"}),
         wrap(
             "assert_no_async_error",
             {
@@ -421,13 +421,13 @@ def run_runner(
         env.pop(key, None)
     env["NVIM_PLUGIN_ROOT"] = str(project)
     env["NVIM_PLUGIN_DEPS"] = MINI_TEST.as_posix() if deps is None else deps
-    env["NVIM_MCP_RESULT_PATH"] = f"tests/{result_name}"
+    env["NVIM_PILOT_RESULT_PATH"] = f"tests/{result_name}"
     if test_file:
-        env["NVIM_MCP_TEST_FILE"] = test_file
+        env["NVIM_PILOT_TEST_FILE"] = test_file
     if assertion_id:
-        env["NVIM_MCP_ASSERTION_ID"] = assertion_id
+        env["NVIM_PILOT_ASSERTION_ID"] = assertion_id
     if case_id:
-        env["NVIM_MCP_CASE_ID"] = case_id
+        env["NVIM_PILOT_CASE_ID"] = case_id
     proc = subprocess.run(
         ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n", "-l", "tests/run_regression.lua"],
         cwd=project,
@@ -574,7 +574,7 @@ def case_r01(h: Harness) -> dict:
             alive = live.exec_lua(mcp, conn, "return 'alive'")
             require(alive == "alive", f"target unusable after stop: {alive}")
             status_text = str(
-                live.exec_lua(mcp, conn, "return require('nvim-mcp.ui').debug_status_text()")
+                live.exec_lua(mcp, conn, "return require('nvim-pilot.ui').debug_status_text()")
             )
             require("capture: none" in status_text, f"capture reservation retained: {status_text}")
             cleared = call_data(mcp, "debug_session", {"action": "clear", "session_id": session_id})
@@ -2184,10 +2184,10 @@ def case_r23(h: Harness) -> dict:
                 require(proc.returncode == 0, f"fixed async should pass: rc={proc.returncode} {report}")
                 require(report.get("status") == "passed", f"fixed async report: {report}")
                 notes = " ".join(note for case in report.get("cases", []) for note in case.get("notes", []))
-                require("NVIM_MCP_SIGNAL" in notes, f"fixed async lacks callback completion evidence: {report}")
+                require("NVIM_PILOT_SIGNAL" in notes, f"fixed async lacks callback completion evidence: {report}")
                 require('"callback_done":true' in notes, f"callback completion flag missing: {notes}")
                 full = (project / "tests" / f"async-{version}-{round_index}.json").read_text(encoding="utf-8")
-                require("NVIM_MCP_SIGNAL" in full, "signal evidence missing from raw report")
+                require("NVIM_PILOT_SIGNAL" in full, "signal evidence missing from raw report")
             else:
                 require(proc.returncode == 1, f"{version} async should fail: rc={proc.returncode} {report}")
                 require(report.get("reason") == "expected_assertion_failed", f"{version} reason: {report}")

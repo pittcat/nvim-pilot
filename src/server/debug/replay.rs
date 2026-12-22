@@ -3869,25 +3869,25 @@ async fn screen_assert_step(
     }
 }
 const EXPERIMENT_PROMPT_WATCH_LUA: &str = r#"
-local watch = package.loaded["nvim_mcp_prompt_watch"]
+local watch = package.loaded["nvim_pilot_prompt_watch"]
 if watch then
     return { data = { installed = true, reused = true } }
 end
 watch = { input_seq = 0, prompt_sequence = 0, consumed = 0 }
-package.loaded["nvim_mcp_prompt_watch"] = watch
-local ns = vim.api.nvim_create_namespace("nvim_mcp_prompt_watch")
+package.loaded["nvim_pilot_prompt_watch"] = watch
+local ns = vim.api.nvim_create_namespace("nvim_pilot_prompt_watch")
 local ok = pcall(vim.on_key, function()
     watch.input_seq = watch.input_seq + 1
 end, ns)
 if not ok then
-    package.loaded["nvim_mcp_prompt_watch"] = nil
+    package.loaded["nvim_pilot_prompt_watch"] = nil
     return { error = { code = "prompt_watch_unavailable", message = "prompt input watch is unavailable" } }
 end
 return { data = { installed = true, reused = false } }
 "#;
 
 const EXPERIMENT_PROMPT_IDENTITY_LUA: &str = r#"
-local watch = package.loaded["nvim_mcp_prompt_watch"] or {}
+local watch = package.loaded["nvim_pilot_prompt_watch"] or {}
 local mode = vim.api.nvim_get_mode()
 return {
     data = {
@@ -3907,7 +3907,7 @@ return {
 const EXPERIMENT_PROMPT_CONSUME_LUA: &str = r#"
 local params = vim.json.decode(...)
 local expected = params.expected
-local watch = package.loaded["nvim_mcp_prompt_watch"] or {}
+local watch = package.loaded["nvim_pilot_prompt_watch"] or {}
 local function read()
     local mode = vim.api.nvim_get_mode()
     return {
@@ -5149,8 +5149,8 @@ local function collect_extras()
         status = "deferred"
     end
     local load_errors = {}
-    if type(vim.g.nvim_mcp_debug_load_errors) == "table" then
-        load_errors = vim.g.nvim_mcp_debug_load_errors
+    if type(vim.g.nvim_pilot_debug_load_errors) == "table" then
+        load_errors = vim.g.nvim_pilot_debug_load_errors
     end
     return {
         startup_messages = startup_messages,

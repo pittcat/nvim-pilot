@@ -13,22 +13,22 @@ the server or write to the MCP standard output.
 
 Install the bundled agent skills into a directory the client discovers:
 
-  nvim-mcp skills list
-  nvim-mcp skills install --dir \"$HOME/.agents/skills\"
-  nvim-mcp skills install nvim-debug --dir \"$HOME/.claude/skills\" --dry-run
+  nvim-pilot skills list
+  nvim-pilot skills install --dir \"$HOME/.agents/skills\"
+  nvim-pilot skills install nvim-debug --dir \"$HOME/.claude/skills\" --dry-run
 
 Show files or run one opt-in client hook event:
 
-  nvim-mcp open --project . README.md
-  nvim-mcp hook --project .
+  nvim-pilot open --project . README.md
+  nvim-pilot hook --project .
 
 Register the server with a client (the program never runs these commands):
 
-  codex mcp add nvim -- nvim-mcp --connect auto
-  claude mcp add --transport stdio --scope local nvim -- nvim-mcp --connect auto
+  codex mcp add nvim -- nvim-pilot --connect auto
+  claude mcp add --transport stdio --scope local nvim -- nvim-pilot --connect auto
 
-See `nvim-mcp skills install --help` for file operations and
-`nvim-mcp setup --help` (or `nvim-mcp setup`) for the offline guide covering
+See `nvim-pilot skills install --help` for file operations and
+`nvim-pilot setup --help` (or `nvim-pilot setup`) for the offline guide covering
 Neovim, Codex, Claude Code, connection verification and troubleshooting.";
 
 pub const SKILLS_LONG_HELP: &str = "\
@@ -38,16 +38,16 @@ The same resources work offline: listing, previewing and installing do not
 need the source tree, the network, Python or Neovim. The two Lua skills
 include a Python preflight script that needs Python 3 when it is run.
 
-  nvim-mcp skills list
-  nvim-mcp skills install [NAME...] --dir DIR [--dry-run] [--force]";
+  nvim-pilot skills list
+  nvim-pilot skills install [NAME...] --dir DIR [--dry-run] [--force]";
 
 pub const INSTALL_AFTER_HELP: &str = "\
 Examples:
 
-  nvim-mcp skills install --dir \"$HOME/.agents/skills\"
-  nvim-mcp skills install nvim-debug --dir \"./my skills\"
-  nvim-mcp skills install nvim-debug nvim-context --dir ./skills --dry-run
-  nvim-mcp skills install nvim-debug --dir ./skills --force
+  nvim-pilot skills install --dir \"$HOME/.agents/skills\"
+  nvim-pilot skills install nvim-debug --dir \"./my skills\"
+  nvim-pilot skills install nvim-debug nvim-context --dir ./skills --dry-run
+  nvim-pilot skills install nvim-debug --dir ./skills --force
 
 Each entry is written as DIR/<name>/SKILL.md plus its references. Omit the
 names to install all ten. A preview writes nothing. Different content blocks

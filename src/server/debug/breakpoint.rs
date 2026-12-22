@@ -15,7 +15,7 @@ use rmcp::{ErrorData as McpError, model::CallToolResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::server::core::NeovimMcpServer;
+use crate::server::core::NvimPilotServer;
 
 use super::live::plugin_call;
 use super::recording::{CaptureScope, RecordingSession, denied, session_by_id};
@@ -306,7 +306,7 @@ fn runtime_error(
 }
 
 pub async fn handle_debug_breakpoint(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: DebugBreakpointRequest,
 ) -> Result<CallToolResult, McpError> {
     let session = session_by_id(server, &request.session_id)?;
@@ -319,7 +319,7 @@ pub async fn handle_debug_breakpoint(
 }
 
 async fn set_breakpoint(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
     request: DebugBreakpointRequest,
 ) -> Result<CallToolResult, McpError> {
@@ -570,7 +570,7 @@ async fn set_breakpoint(
 }
 
 async fn list_breakpoints(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
 ) -> Result<CallToolResult, McpError> {
     super::recording::prepare_recording(server, session).await?;
@@ -680,7 +680,7 @@ async fn list_breakpoints(
 }
 
 async fn remove_breakpoint(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
     request: DebugBreakpointRequest,
 ) -> Result<CallToolResult, McpError> {
@@ -733,7 +733,7 @@ async fn remove_breakpoint(
 }
 
 async fn clear_breakpoints(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     session: &Arc<RecordingSession>,
 ) -> Result<CallToolResult, McpError> {
     super::recording::prepare_recording(server, session).await?;

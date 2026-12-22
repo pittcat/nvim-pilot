@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{McpSession, ui_scenarios};
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 #[tokio::test]
 async fn scenario_matrix_persistent_and_pty() -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +59,7 @@ async fn a7_and_async_loading_repeat_twenty_rounds() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn a7_and_async_loading_repeat_twenty_rounds_kitty() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut session = McpSession::start().await?;
@@ -155,7 +155,7 @@ async fn async_loading_pty_window_exit_reports_source_loss()
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn scenario_matrix_kitty_with_native_capture() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
     for scenario in ui_scenarios::SCENARIOS {
@@ -186,7 +186,7 @@ async fn scenario_matrix_kitty_with_native_capture() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn scenario_matrix_kitty_visible_text() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
     for scenario in ui_scenarios::SCENARIOS {

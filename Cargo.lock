@@ -1350,8 +1350,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "nvim-mcp"
-version = "0.7.2"
+name = "nvim-pilot"
+version = "0.8.0-rc.1"
 dependencies = [
  "ab_glyph",
  "async-trait",
@@ -1367,8 +1367,10 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "itoa",
  "jsonschema",
  "libc",
+ "log",
  "nvim-rs",
  "png",
  "portable-pty",
@@ -1389,8 +1391,8 @@ dependencies = [
  "tracing-subscriber",
  "tracing-test",
  "unicode-segmentation",
- "unicode-width 0.2.3",
- "vt100",
+ "unicode-width",
+ "vte",
 ]
 
 [[package]]
@@ -2440,12 +2442,6 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-width"
-version = "0.1.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
-
-[[package]]
-name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
@@ -2518,17 +2514,6 @@ name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
-
-[[package]]
-name = "vt100"
-version = "0.15.2"
-dependencies = [
- "itoa",
- "log",
- "unicode-segmentation",
- "unicode-width 0.1.14",
- "vte",
-]
 
 [[package]]
 name = "vte"

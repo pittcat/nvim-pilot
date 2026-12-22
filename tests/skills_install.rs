@@ -5,10 +5,10 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 const NEW_SKILLS: [&str; 10] = [
-    "nvim-mcp",
+    "nvim-pilot",
     "nvim-context",
     "nvim-debug",
     "nvim-plugin-dev",
@@ -42,7 +42,7 @@ fn run(args: &[&str], cwd: &Path) -> Output {
         .current_dir(cwd)
         .env("HOME", cwd)
         .output()
-        .expect("run nvim-mcp")
+        .expect("run nvim-pilot")
 }
 
 fn install(dir: &Path, extra: &[&str]) -> Output {
@@ -105,7 +105,7 @@ fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
         ));
     }
     if [
-        "nvim-mcp",
+        "nvim-pilot",
         "nvim-debug",
         "nvim-plugin-dev",
         "nvim-performance",
@@ -117,13 +117,13 @@ fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
             source_root().join("shared").join("interaction-state.md"),
         ));
     }
-    if ["nvim-mcp", "nvim-debug", "nvim-config-fix"].contains(&skill) {
+    if ["nvim-pilot", "nvim-debug", "nvim-config-fix"].contains(&skill) {
         files.push((
             PathBuf::from("references/authorized-repair.md"),
             source_root().join("shared").join("authorized-repair.md"),
         ));
     }
-    if ["nvim-mcp", "nvim-debug"].contains(&skill) {
+    if ["nvim-pilot", "nvim-debug"].contains(&skill) {
         files.push((
             PathBuf::from("references/async-execution.md"),
             source_root().join("shared").join("async-execution.md"),
@@ -150,7 +150,7 @@ fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
         ));
     }
     if [
-        "nvim-mcp",
+        "nvim-pilot",
         "nvim-debug",
         "nvim-plugin-dev",
         "nvim-theme-dev",
@@ -197,7 +197,7 @@ fn full_install_is_byte_identical_in_a_directory_with_spaces_and_chinese() {
 
     let nvim_context = fs::read_to_string(target.join("nvim-context").join("SKILL.md")).unwrap();
     assert!(nvim_context.contains("references/connection-safety.md"));
-    assert!(target.join("nvim-mcp").join("references").is_dir());
+    assert!(target.join("nvim-pilot").join("references").is_dir());
     assert!(
         target
             .join("nvim-debug")
@@ -255,14 +255,14 @@ fn single_and_multiple_installs_keep_other_skills_absent() {
     );
     assert_ok(&output);
     assert!(only.join("nvim-context").join("SKILL.md").is_file());
-    assert!(!only.join("nvim-mcp").exists());
+    assert!(!only.join("nvim-pilot").exists());
 
     let partial = temp.path().join("partial");
     let output = run(
         &[
             "skills",
             "install",
-            "nvim-mcp",
+            "nvim-pilot",
             "generate-safe-nvim-lua",
             "--dir",
             partial.to_str().unwrap(),
@@ -272,7 +272,7 @@ fn single_and_multiple_installs_keep_other_skills_absent() {
     assert_ok(&output);
     assert!(
         partial
-            .join("nvim-mcp")
+            .join("nvim-pilot")
             .join("references")
             .join("connection-safety.md")
             .is_file()
@@ -294,7 +294,7 @@ fn conflict_blocks_every_write_and_force_preserves_user_files() {
 
     let modified = target.join("generate-safe-nvim-lua").join("lint_rules.py");
     fs::write(&modified, "user edit\n").unwrap();
-    let extra = target.join("nvim-mcp").join("notes.md");
+    let extra = target.join("nvim-pilot").join("notes.md");
     fs::write(&extra, "keep me\n").unwrap();
     let deleted = target.join("nvim-context").join("SKILL.md");
     fs::remove_file(&deleted).unwrap();
@@ -352,7 +352,7 @@ fn force_preview_lists_replacements_without_writing() {
     let temp = tempfile::TempDir::new().unwrap();
     let target = temp.path().join("skills");
     assert_ok(&install(&target, &[]));
-    let modified = target.join("nvim-mcp").join("SKILL.md");
+    let modified = target.join("nvim-pilot").join("SKILL.md");
     fs::write(&modified, "changed\n").unwrap();
     let before = fs::metadata(&modified).unwrap().modified().unwrap();
 
@@ -544,7 +544,7 @@ fn has_temporary_files(root: &Path) -> bool {
             let name = entry.file_name().to_string_lossy().into_owned();
             if entry.path().is_dir() {
                 stack.push(entry.path());
-            } else if name.contains(".nvim-mcp-tmp") {
+            } else if name.contains(".nvim-pilot-tmp") {
                 return true;
             }
         }
@@ -689,7 +689,7 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
             "{skill} lacks connection-operations reference"
         );
         if [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-debug",
             "nvim-plugin-dev",
             "nvim-performance",
@@ -712,7 +712,7 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
                 "{skill} should not install interaction-state"
             );
         }
-        if ["nvim-mcp", "nvim-debug", "nvim-config-fix"].contains(&skill) {
+        if ["nvim-pilot", "nvim-debug", "nvim-config-fix"].contains(&skill) {
             assert!(
                 skill_dir
                     .join("references")
@@ -729,7 +729,7 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
                 "{skill} should not install authorized-repair"
             );
         }
-        let has_async = ["nvim-mcp", "nvim-debug"].contains(&skill);
+        let has_async = ["nvim-pilot", "nvim-debug"].contains(&skill);
         assert_eq!(
             skill_dir
                 .join("references")
@@ -781,7 +781,7 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
         );
         let ui_automation = skill_dir.join("references").join("ui-automation.md");
         if [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-debug",
             "nvim-plugin-dev",
             "nvim-theme-dev",
@@ -810,6 +810,103 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
             .collect();
         assert_eq!(entries, vec![skill.to_string()]);
     }
+}
+
+#[test]
+fn legacy_nvim_mcp_install_reports_conflicts_and_is_not_auto_removed() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("legacy-skills");
+    let old_main = target.join("nvim-mcp");
+    fs::create_dir_all(&old_main).unwrap();
+    fs::write(old_main.join("SKILL.md"), "old main skill\n").unwrap();
+
+    // The nine unchanged functional skill names already exist with old content.
+    let unchanged = [
+        "nvim-context",
+        "nvim-debug",
+        "nvim-plugin-dev",
+        "nvim-theme-dev",
+        "nvim-config-fix",
+        "nvim-lsp-debug",
+        "nvim-performance",
+        "generate-safe-nvim-lua",
+        "rewrite-unsafe-nvim-lua",
+    ];
+    for skill in unchanged {
+        let dir = target.join(skill);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), format!("old {skill} skill\n")).unwrap();
+    }
+    let custom = target.join("nvim-debug").join("user-note.md");
+    fs::write(&custom, "personal note\n").unwrap();
+    let backup = temp.path().join("backup-user-note.md");
+    fs::copy(&custom, &backup).unwrap();
+
+    // Without --force the whole batch is blocked and nothing is modified.
+    let blocked = install(&target, &[]);
+    assert!(!blocked.status.success(), "legacy conflicts must block");
+    let output = stdout(&blocked);
+    assert!(output.contains("conflict"), "{output}");
+    assert!(output.contains("9 conflict"), "{output}");
+    for skill in unchanged {
+        assert_eq!(
+            fs::read_to_string(target.join(skill).join("SKILL.md")).unwrap(),
+            format!("old {skill} skill\n")
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(old_main.join("SKILL.md")).unwrap(),
+        "old main skill\n"
+    );
+    assert!(!target.join("nvim-pilot").exists());
+
+    // After backing up user files, --force replaces the nine same-named skills,
+    // creates the new main skill and keeps the old main directory untouched.
+    let forced = install(&target, &["--force"]);
+    assert_ok(&forced);
+    for skill in unchanged {
+        assert_eq!(
+            fs::read(target.join(skill).join("SKILL.md")).unwrap(),
+            fs::read(source_root().join(skill).join("SKILL.md")).unwrap(),
+            "{skill} was not updated by --force"
+        );
+    }
+    assert_eq!(
+        fs::read(target.join("nvim-pilot").join("SKILL.md")).unwrap(),
+        fs::read(source_root().join("nvim-pilot").join("SKILL.md")).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(old_main.join("SKILL.md")).unwrap(),
+        "old main skill\n",
+        "old main skill must not be removed automatically"
+    );
+    assert_eq!(
+        fs::read_to_string(&custom).unwrap(),
+        "personal note\n",
+        "--force must preserve extra user files"
+    );
+    assert_eq!(fs::read(backup).unwrap(), b"personal note\n");
+
+    // The old main skill name is gone from the catalog and rejected on install.
+    let list = run(&["skills", "list"], temp.path());
+    assert_ok(&list);
+    assert!(!stdout(&list).contains("nvim-mcp\t"), "{}", stdout(&list));
+    let old_name = run(
+        &[
+            "skills",
+            "install",
+            "nvim-mcp",
+            "--dir",
+            target.to_str().unwrap(),
+        ],
+        temp.path(),
+    );
+    assert!(!old_name.status.success());
+    assert!(
+        stderr(&old_name).contains("unknown skill"),
+        "{}",
+        stderr(&old_name)
+    );
 }
 
 fn reference_paths_in(text: &str) -> Vec<String> {

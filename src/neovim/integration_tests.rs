@@ -423,7 +423,7 @@ async fn test_pending_requests_end_when_peer_closes_and_other_connection_survive
     // test never depends on a fixed sleep to know the request was sent.
     let blocking_code = |tag: &str| {
         format!(
-            "vim.rpcnotify({client_channel}, 'nvim_mcp_event:rpc_started', '{tag}'); \
+            "vim.rpcnotify({client_channel}, 'nvim_pilot_event:rpc_started', '{tag}'); \
              vim.wait(60000, function() return false end); return {tag:?}"
         )
     };
@@ -443,7 +443,7 @@ async fn test_pending_requests_end_when_peer_closes_and_other_connection_survive
         timeout(Duration::from_secs(5), async {
             loop {
                 let event = events.recv().await.expect("event channel open");
-                if event.name == "nvim_mcp_event:rpc_started"
+                if event.name == "nvim_pilot_event:rpc_started"
                     && event.args.first().and_then(|arg| arg.as_str()) == Some(expected)
                 {
                     return;
@@ -496,7 +496,7 @@ async fn test_timed_out_side_effect_call_runs_at_most_once() {
     let (client, _guard) = setup_auto_connected_client_ipc(&ipc_path).await;
 
     client
-        .execute_lua("vim.g.nvim_mcp_side_effect_count = 0")
+        .execute_lua("vim.g.nvim_pilot_side_effect_count = 0")
         .await
         .unwrap();
     let client_channel = client.channel_id().expect("channel id");
@@ -506,9 +506,9 @@ async fn test_timed_out_side_effect_call_runs_at_most_once() {
         .execute_lua_bounded(
             &format!(
                 "vim.wait(200, function() return false end); \
-                 vim.g.nvim_mcp_side_effect_count = vim.g.nvim_mcp_side_effect_count + 1; \
-                 vim.rpcnotify({client_channel}, 'nvim_mcp_event:side_effect_done'); \
-                 return vim.g.nvim_mcp_side_effect_count"
+                 vim.g.nvim_pilot_side_effect_count = vim.g.nvim_pilot_side_effect_count + 1; \
+                 vim.rpcnotify({client_channel}, 'nvim_pilot_event:side_effect_done'); \
+                 return vim.g.nvim_pilot_side_effect_count"
             ),
             Vec::new(),
             Duration::from_millis(50),
@@ -524,7 +524,7 @@ async fn test_timed_out_side_effect_call_runs_at_most_once() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let event = events.recv().await.expect("event channel open");
-            if event.name == "nvim_mcp_event:side_effect_done" {
+            if event.name == "nvim_pilot_event:side_effect_done" {
                 return;
             }
         }
@@ -533,7 +533,7 @@ async fn test_timed_out_side_effect_call_runs_at_most_once() {
     .expect("side-effect Lua call must finish within a bounded wait");
 
     let count = client
-        .execute_lua("return vim.g.nvim_mcp_side_effect_count")
+        .execute_lua("return vim.g.nvim_pilot_side_effect_count")
         .await
         .expect("target remains usable after timeout");
     assert_eq!(
@@ -589,7 +589,7 @@ async fn test_disconnected_channel_reports_connection_lost_and_reconnect_is_fres
         .await
         .expect("connect to first instance");
     client
-        .execute_lua("vim.g.nvim_mcp_reconnect_marker = 'old'")
+        .execute_lua("vim.g.nvim_pilot_reconnect_marker = 'old'")
         .await
         .unwrap();
 
@@ -634,7 +634,7 @@ async fn test_disconnected_channel_reports_connection_lost_and_reconnect_is_fres
         .await
         .expect("reconnect to fresh instance");
     let marker = client
-        .execute_lua("return vim.g.nvim_mcp_reconnect_marker == nil and 'fresh' or 'stale'")
+        .execute_lua("return vim.g.nvim_pilot_reconnect_marker == nil and 'fresh' or 'stale'")
         .await
         .expect("fresh request succeeds");
     assert_eq!(
@@ -753,7 +753,7 @@ async fn test_discovery_deduplicates_plugin_and_native_addresses() {
         .expect("start nvim");
     // A second filesystem entry for the same socket inode: both addresses
     // reach the same process, so discovery must collapse them.
-    let aliased = plugin.join("nvim-mcp.alias.777.sock");
+    let aliased = plugin.join("nvim-pilot.alias.777.sock");
     std::fs::hard_link(&native, &aliased).expect("hard link a socket");
 
     let report = discover_instances(&DiscoveryOptions {
@@ -786,7 +786,7 @@ async fn test_discovery_excludes_sandbox_paths() {
     use crate::neovim::discovery::{DiscoveryOptions, discover_instances};
 
     let base = tempfile::tempdir().unwrap();
-    let sandbox = base.path().join("nvim-mcp-dbg-abc");
+    let sandbox = base.path().join("nvim-pilot-dbg-abc");
     std::fs::create_dir_all(&sandbox).unwrap();
     let socket = sandbox.join("rpc.sock");
     let _guard = setup_test_neovim_instance(&socket.to_string_lossy())
@@ -1342,7 +1342,7 @@ async fn test_events_lua_subscribe_notify_read_and_cleanup() {
         .await
         .expect("event arrives")
         .expect("event channel open");
-    assert_eq!(event.name, "nvim_mcp_event");
+    assert_eq!(event.name, "nvim_pilot_event");
     let payload = event.args.first().and_then(|arg| arg.as_str()).unwrap();
     let payload: serde_json::Value = serde_json::from_str(payload).unwrap();
     assert_eq!(payload["channel"], channel);
@@ -1437,7 +1437,7 @@ async fn test_events_lua_subscribe_notify_read_and_cleanup() {
     assert_eq!(unsubscribe["result"]["cleaned"], true);
     let cleaned = client
         .execute_lua(
-            "local state = package.loaded['nvim_mcp.events_state']; return vim.json.encode({ channels = state and vim.tbl_count(state.channels) or 0 })",
+            "local state = package.loaded['nvim_pilot.events_state']; return vim.json.encode({ channels = state and vim.tbl_count(state.channels) or 0 })",
         )
         .await
         .unwrap();
@@ -1818,7 +1818,7 @@ async fn test_quickfix_publish_keeps_source_and_focus_unchanged() {
     let params = serde_json::json!({
         "op": "publish",
         "title": "review",
-        "source": "nvim-mcp-test",
+        "source": "nvim-pilot-test",
         "findings": [{
             "document": {
                 "path": path.to_string_lossy(),
@@ -1853,7 +1853,7 @@ async fn test_quickfix_publish_keeps_source_and_focus_unchanged() {
     assert_eq!(listed["result"]["items"][0]["line"], 2);
     assert_eq!(listed["result"]["items"][0]["character"], 1);
     assert_eq!(listed["result"]["items"][0]["text"], "finding");
-    assert_eq!(listed["result"]["context"], "nvim-mcp-test");
+    assert_eq!(listed["result"]["context"], "nvim-pilot-test");
 
     // Publishing must not modify the source file, buffer text or focus.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
@@ -1971,7 +1971,7 @@ async fn test_read_document_unifies_line_ranges_across_identifiers() {
 
     let project_root = std::path::PathBuf::from(current_project_root());
     let base = tempfile::Builder::new()
-        .prefix("nvim-mcp-read-range-")
+        .prefix("nvim-pilot-read-range-")
         .tempdir_in(&project_root)
         .expect("project-root temp dir");
     let path = base.path().join("range.txt");
@@ -2073,7 +2073,7 @@ async fn test_read_document_empty_chinese_and_unsaved_buffers() {
 
     let project_root = std::path::PathBuf::from(current_project_root());
     let base = tempfile::Builder::new()
-        .prefix("nvim-mcp-read-special-")
+        .prefix("nvim-pilot-read-special-")
         .tempdir_in(&project_root)
         .expect("project-root temp dir");
 

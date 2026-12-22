@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 struct WorkNvim {
     child: std::process::Child,
@@ -23,7 +23,7 @@ impl Drop for WorkNvim {
 
 fn start_work_nvim(with_plugin: bool) -> Result<WorkNvim, Box<dyn std::error::Error>> {
     let dir = tempfile::Builder::new()
-        .prefix("nvim-mcp-contract-")
+        .prefix("nvim-pilot-contract-")
         .tempdir()?;
     let socket = dir.path().join("work.sock");
     let socket_text = socket.display().to_string();
@@ -651,7 +651,7 @@ async fn exercise_contract(
             "exec_lua",
             json!({
                 "connection_id": connection_id,
-                "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET'}); return true"
+                "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'TARGET'}); return true"
             }),
         )
         .await

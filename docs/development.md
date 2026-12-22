@@ -1,6 +1,8 @@
 # Development Guide
 
-This project uses Nix flakes for reproducible development environments.
+This project is Nvim Pilot (`nvim-pilot`), the independent derivative of
+`linw1995/nvim-mcp`. It uses Nix flakes for reproducible development
+environments.
 
 ## Setup
 
@@ -29,7 +31,7 @@ cargo run -- --connect 127.0.0.1:6666
 cargo run -- --connect /tmp/nvim.sock
 
 # With custom logging options
-cargo run -- --log-file ./nvim-mcp.log --log-level debug
+cargo run -- --log-file ./nvim-pilot.log --log-level debug
 
 # HTTP server mode with auto-connection
 cargo run -- --http-port 8080 --connect auto
@@ -84,7 +86,7 @@ For local development with `lazy.nvim`, create `.lazy.lua` in the project root:
 ```lua
 return {
     {
-        "linw1995/nvim-mcp",
+        "pittcat/nvim-pilot",
         dir = ".",
         opts = {},
     },
@@ -99,6 +101,13 @@ The flake provides:
 - Rust toolchain (stable) with clippy, rustfmt, rust-analyzer, and LLVM tools
 - grcov for code coverage analysis
 - Neovim 0.11.3+ for integration testing
+  - Minimum supported version: **0.11.3**. The support declaration in this
+    guide and the feature probe in `src/server/lua/debug/environment.lua`
+    (`vim.fn.has("nvim-0.11")`) set the 0.11 baseline; 0.11.3 is the first
+    patch release used by the CI compatibility matrix and integration tests.
+    The plugin and server use 0.11 APIs such as `vim.version`,
+    `vim.fs`/runtime loading and `vim.api.nvim_create_autocmd`; newer stable
+    releases are tested alongside the minimum in CI.
 - Pre-commit hooks for code quality
 
 Use `nix develop .` to enter the development shell (only if `IN_NIX_SHELL` is
@@ -120,10 +129,10 @@ To add a new connection-aware tool to the server:
    - **For connection-aware tools**: Include `connection_id: String` parameter
    - **For connection management**: Use existing parameter types or create new ones
 
-2. **Add tool method** to `NeovimMcpServer` impl in `src/server/tools.rs`
+2. **Add tool method** to `NvimPilotServer` impl in `src/server/tools.rs`
    - Use the `#[tool(description = "...")]` attribute with `#[instrument(skip(self))]`
    - Return `Result<CallToolResult, McpError>`
-   - Import `NeovimMcpServer` from `super::core`
+   - Import `NvimPilotServer` from `super::core`
 
 3. **Connection validation**: Use `self.get_connection(&connection_id)?` to validate
    and retrieve the specific Neovim connection (method available from core)
@@ -148,7 +157,7 @@ pub struct YourConnectionRequest {
     // Add other parameters as needed
 }
 
-// In the NeovimMcpServer impl block
+// In the NvimPilotServer impl block
 #[tool(description = "Your tool description")]
 #[instrument(skip(self))]
 pub async fn your_tool(

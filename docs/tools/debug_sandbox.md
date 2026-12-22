@@ -38,7 +38,7 @@ Ownership and restart recovery:
 
 - Experiment directories live in a user-private parent (`$TMPDIR/nmcp-<uid>`,
   mode `0700`). Each create atomically writes
-  `<private_root>/.nvim-mcp-ownership.json` (outside plugin copies) with
+  `<private_root>/.nvim-pilot-ownership.json` (outside plugin copies) with
   format version, random sandbox id, session id, service process identity and
   creation time, then adds the child process identity after spawn. The record
   contains no configuration bodies, tokens or trust digests. Normal destroy,

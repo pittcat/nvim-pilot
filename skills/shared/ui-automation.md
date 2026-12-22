@@ -1,7 +1,7 @@
 # Shared UI automation guidance
 
 This reference is distributed as `references/ui-automation.md` inside each
-role skill (`nvim-mcp`, `nvim-debug`, `nvim-plugin-dev`, `nvim-config-fix`).
+role skill (`nvim-pilot`, `nvim-debug`, `nvim-plugin-dev`, `nvim-config-fix`).
 It holds the common scenarios, parameters, error recovery and compatibility
 rules; each skill keeps its own scope and safety rules.
 
@@ -225,7 +225,7 @@ from buffer text alone:
    silently replaced.
 2. On the working instance, do not attach a grid UI without authorization.
    Use `debug_ui` only after the user explicitly approves the exact target and
-   `observe`/`input` scope through the local `nvim-mcp.ui` prompt; detect
+   `observe`/`input` scope through the local `nvim-pilot.ui` prompt; detect
    revocation/expiry/disconnect as authorization failure. Never bypass a
    refusal with `exec_lua`.
 3. For terminal/font/color faults or when RPC is blocked, use a separate
@@ -272,7 +272,7 @@ over fixed sleeps, manual pixel guesses or repeated `exec_lua` polling.
 Working-instance observation or input requires a separate explicit
 authorization through `debug_ui`. Ask the user for the exact target,
 permissions (`observe` and/or `input`), and a finite lifetime before calling
-`action: "request"`. The local `nvim-mcp.ui` plugin must be installed on the
+`action: "request"`. The local `nvim-pilot.ui` plugin must be installed on the
 target and must show the consent prompt; never inject, fake or auto-approve it
 in the user's working instance, and never pass caller-supplied approval fields
 to bypass it. A handle is bound to the MCP session, target PID/servername,

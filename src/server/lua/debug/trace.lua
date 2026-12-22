@@ -30,10 +30,10 @@ local function fail(code, message)
     return { error = { code = code, message = message } }
 end
 
-local store = rawget(_G, "__nvim_mcp_debug_traces")
+local store = rawget(_G, "__nvim_pilot_debug_traces")
 if type(store) ~= "table" then
     store = {}
-    _G.__nvim_mcp_debug_traces = store
+    _G.__nvim_pilot_debug_traces = store
 end
 
 local function close_timer(timer)
@@ -88,7 +88,7 @@ local function start(request)
         drop(store[id])
     end
 
-    local group_name = "nvim_mcp_debug_trace_" .. id
+    local group_name = "nvim_pilot_debug_trace_" .. id
     local group = vim.api.nvim_create_augroup(group_name, { clear = true })
     local trace = {
         id = id,

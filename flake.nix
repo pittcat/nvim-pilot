@@ -1,5 +1,5 @@
 {
-  description = "nvim-mcp - MCP server for Neovim";
+  description = "nvim-pilot - Nvim Pilot: MCP server, CLI, and Neovim plugin for AI-assisted editing";
 
   inputs = {
     utils.url = "github:numtide/flake-utils";
@@ -37,8 +37,8 @@
         git_last_modified = toString self.sourceInfo.lastModified or "unknown";
       in {
         packages = rec {
-          default = nvim-mcp;
-          nvim-mcp = let
+          default = nvim-pilot;
+          nvim-pilot = let
             toolchain = (pkgs.fenix.stable).minimalToolchain;
             rustPlatform = pkgs.makeRustPlatform {
               cargo = toolchain;
@@ -51,7 +51,7 @@
               pname = name;
               inherit version;
               meta = {
-                description = "MCP server for Neovim";
+                description = "Nvim Pilot: MCP server, CLI, and Neovim plugin for AI-assisted editing";
                 mainProgram = name;
               };
               src = ./.;
@@ -78,9 +78,9 @@
           default = {
             type = "app";
             meta = {
-              description = "MCP server for Neovim";
+              description = "Nvim Pilot: MCP server, CLI, and Neovim plugin for AI-assisted editing";
             };
-            program = lib.getExe self.packages.${system}.nvim-mcp;
+            program = lib.getExe self.packages.${system}.nvim-pilot;
           };
           test = {
             type = "app";

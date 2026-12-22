@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::instrument;
 
-use crate::server::core::NeovimMcpServer;
+use crate::server::core::NvimPilotServer;
 
 use super::artifacts::base64_encode;
 use super::bisect::{BisectJob, DEFAULT_BUDGET, SandboxTrialRunner, run_bisect};
@@ -484,7 +484,7 @@ pub struct BisectRequest {
     pub trust_digest: Option<String>,
 }
 
-impl NeovimMcpServer {
+impl NvimPilotServer {
     /// Run a read-only probe against a live connection.
     async fn live_probe(
         &self,
@@ -532,7 +532,7 @@ impl NeovimMcpServer {
 }
 
 #[tool_router(router = debug_tool_router, vis = "pub")]
-impl NeovimMcpServer {
+impl NvimPilotServer {
     #[tool(
         name = "debug_get_environment",
         description = "Read-only: identify the target Neovim process, version, configuration root, working directory, window, buffer and available capabilities",
@@ -2501,7 +2501,7 @@ impl NeovimMcpServer {
 
     #[tool(
         name = "debug_session",
-        description = "Runs configuration: start, check status, stop, clear, mark, wait, read or draft a consent-gated live capture session on a working Neovim instance. Start requires an explicit target (ambiguous targets are refused), capture scopes (events and errors by default; ui, keys, calls and variables must be requested explicitly), a finite duration (default 120000 ms, maximum 300000 ms) and local confirmation in Neovim through the nvim-mcp.ui plugin. The target reserves a single active capture owner atomically before confirmation and reports busy to a second owner; denial, timeout, missing or old plugin, forged fields and activation failure leave no half-created session. Stop is idempotent and freezes the already collected copy for at most 60000 ms of read-only access; clear is irreversible. Mark distinguishes Agent and local origin markers; wait wakes for marker/error/hit after a cursor and returns the last cursor on timeout without stopping capture; read pages events by a session/filter/upper-bound cursor or around_event with summary, gaps, eviction range and at most 2000 entries or 4 MiB retained. Revocation, expiration, disconnect, session destruction or connection replacement immediately refuse reads and release owned collectors while preserving the target process, buffers and windows. Capture protocol 3 is required: error evidence is redacted (code/class, safe positions, counts), target queue drops are explicit target_queue_overflow gaps, UI assertions use bounded frames pinned to the requested range, variable reads are limited per authorized frame and nested sensitive fields, and a local stop without a connected client destroys the target queue by the read deadline",
+        description = "Runs configuration: start, check status, stop, clear, mark, wait, read or draft a consent-gated live capture session on a working Neovim instance. Start requires an explicit target (ambiguous targets are refused), capture scopes (events and errors by default; ui, keys, calls and variables must be requested explicitly), a finite duration (default 120000 ms, maximum 300000 ms) and local confirmation in Neovim through the nvim-pilot.ui plugin. The target reserves a single active capture owner atomically before confirmation and reports busy to a second owner; denial, timeout, missing or old plugin, forged fields and activation failure leave no half-created session. Stop is idempotent and freezes the already collected copy for at most 60000 ms of read-only access; clear is irreversible. Mark distinguishes Agent and local origin markers; wait wakes for marker/error/hit after a cursor and returns the last cursor on timeout without stopping capture; read pages events by a session/filter/upper-bound cursor or around_event with summary, gaps, eviction range and at most 2000 entries or 4 MiB retained. Revocation, expiration, disconnect, session destruction or connection replacement immediately refuse reads and release owned collectors while preserving the target process, buffers and windows. Capture protocol 3 is required: error evidence is redacted (code/class, safe positions, counts), target queue drops are explicit target_queue_overflow gaps, UI assertions use bounded frames pinned to the requested range, variable reads are limited per authorized frame and nested sensitive fields, and a local stop without a connected client destroys the target queue by the read deadline",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Debug: live session", read_only_hint = false)
     )]
@@ -2543,7 +2543,7 @@ impl NeovimMcpServer {
 
     #[tool(
         name = "debug_ui",
-        description = "Runs configuration: request, attach, observe, wait, diff, assert, input and detach authorized live UI access to a working Neovim instance. Authorization requires an explicit target, permissions (observe and/or input), a finite TTL (default 300000 ms, no implicit renewal) and local confirmation in Neovim through the nvim-mcp.ui plugin; ambiguity, missing plugin, denial, timeout or forged confirmation fields are refused before attaching. Input requires explicit input permission, is never retried, and detach/revoke releases only this server's own UI while preserving the working process, buffers, window size and original UI",
+        description = "Runs configuration: request, attach, observe, wait, diff, assert, input and detach authorized live UI access to a working Neovim instance. Authorization requires an explicit target, permissions (observe and/or input), a finite TTL (default 300000 ms, no implicit renewal) and local confirmation in Neovim through the nvim-pilot.ui plugin; ambiguity, missing plugin, denial, timeout or forged confirmation fields are refused before attaching. Input requires explicit input permission, is never retried, and detach/revoke releases only this server's own UI while preserving the working process, buffers, window size and original UI",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Debug: live UI", read_only_hint = false)
     )]
@@ -2976,8 +2976,8 @@ impl NeovimMcpServer {
 }
 
 /// Tool router with every debug entry point.
-pub fn build_debug_tool_router() -> ToolRouter<NeovimMcpServer> {
-    NeovimMcpServer::debug_tool_router()
+pub fn build_debug_tool_router() -> ToolRouter<NvimPilotServer> {
+    NvimPilotServer::debug_tool_router()
 }
 
 #[cfg(test)]

@@ -466,7 +466,7 @@ where
 
     async fn handle_notify(&self, name: String, args: Vec<Value>, _neovim: Neovim<T>) {
         info!("handling notification: {name:?}");
-        if name == "nvim_mcp_event" || name.starts_with("nvim_mcp_event:") {
+        if name == "nvim_pilot_event" || name.starts_with("nvim_pilot_event:") {
             self.event_tracker.emit(name, args);
             return;
         }

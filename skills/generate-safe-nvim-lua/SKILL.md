@@ -223,7 +223,7 @@ return {
 ## set_extmark_virt_text
 
 ```lua
-local ns = vim.api.nvim_create_namespace("nvim-mcp")
+local ns = vim.api.nvim_create_namespace("nvim-pilot")
 return vim.api.nvim_buf_set_extmark(0, ns, 0, 0, {
   virt_text = {{"example", "Comment"}},
 })

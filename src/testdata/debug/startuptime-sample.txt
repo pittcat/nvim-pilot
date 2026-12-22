@@ -6,8 +6,8 @@ times in msec
 
 000.000  000.000: --- NVIM STARTING ---
 000.051  000.050: event init
-000.944  000.028  000.012: sourcing /workspace/nvim-mcp-profile/copy/plugin-0/plugin/startup.lua
-001.000  000.020  000.010: sourcing /workspace/nvim-mcp-profile/plugin-10/plugin/init.lua
-001.050  000.010  000.005: sourcing /workspace/nvim-mcp-profile/plugin-1/plugin/init.lua
+000.944  000.028  000.012: sourcing /workspace/nvim-pilot-profile/copy/plugin-0/plugin/startup.lua
+001.000  000.020  000.010: sourcing /workspace/nvim-pilot-profile/plugin-10/plugin/init.lua
+001.050  000.010  000.005: sourcing /workspace/nvim-pilot-profile/plugin-1/plugin/init.lua
 001.100  000.030  000.004: require('vim._core.options')
 001.500  000.200: --- NVIM STARTED ---

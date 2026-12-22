@@ -135,7 +135,7 @@ same instance.
   attachment failed after the fact.
 - Command availability is a local check; it does not prove that the server
   starts successfully.
-- A missing capability is not automatically a bug in nvim-mcp; it may be the
+- A missing capability is not automatically a bug in nvim-pilot; it may be the
   server's design.
 - Client-side behavior that cannot be reproduced through the MCP tools is
   reported as unverified.

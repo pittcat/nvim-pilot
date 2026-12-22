@@ -37,14 +37,14 @@ pub fn generate_random_id() -> String {
 #[cfg(unix)]
 pub fn generate_random_socket_path() -> String {
     let random_id = generate_random_id();
-    format!("/tmp/nvim-mcp-test-{random_id}.sock")
+    format!("/tmp/nvim-pilot-test-{random_id}.sock")
 }
 
 /// Generate a random Windows named pipe path for testing
 #[cfg(windows)]
 pub fn generate_random_pipe_path() -> String {
     let random_id = generate_random_id();
-    format!("\\\\.\\pipe\\nvim-mcp-test-{random_id}")
+    format!("\\\\.\\pipe\\nvim-pilot-test-{random_id}")
 }
 
 /// Cross-platform IPC path generation
@@ -457,7 +457,7 @@ pub async fn setup_auto_connected_client_ipc_advance(
 pub fn get_compiled_binary() -> PathBuf {
     let mut binary_path = get_target_dir();
     binary_path.push("debug");
-    binary_path.push("nvim-mcp");
+    binary_path.push("nvim-pilot");
     if !binary_path.exists() {
         panic!(
             "Compiled binary not found at {:?}. Please run `cargo build` first.",

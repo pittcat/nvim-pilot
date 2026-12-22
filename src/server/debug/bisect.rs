@@ -646,7 +646,7 @@ pub struct SandboxTrialRunner {
 }
 
 const LOAD_ERRORS_LUA: &str = r#"
-local errors = vim.g.nvim_mcp_debug_load_errors or {}
+local errors = vim.g.nvim_pilot_debug_load_errors or {}
 if #errors > 0 then
     local parts = {}
     for _, entry in ipairs(errors) do

@@ -918,7 +918,7 @@ async fn test_debug_trace_records_observed_events_only() -> TestResult {
 
     let group = lua(
         &live,
-        &format!("return pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_mcp_debug_trace_{trace_id}' }})"),
+        &format!("return pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_pilot_debug_trace_{trace_id}' }})"),
     )
     .await;
     // A chunk returns its first value only: the `false` of pcall.
@@ -1051,7 +1051,7 @@ async fn test_debug_trace_capacity_parallel_traces_and_expiry() -> TestResult {
     assert_eq!(expired["data"]["retained"], json!(false));
     let group = lua(
         &live,
-        &format!("return pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_mcp_debug_trace_{brief_id}' }})"),
+        &format!("return pcall(vim.api.nvim_get_autocmds, {{ group = 'nvim_pilot_debug_trace_{brief_id}' }})"),
     )
     .await;
     assert_eq!(group, json!(false));
@@ -1863,7 +1863,7 @@ async fn test_debug_trace_stop_retention_invalid_events_and_truncated_data() -> 
     assert!(array(&expired["data"]["events"]).is_empty());
     let store_empty = lua(
         &live,
-        &format!("return rawget(_G, '__nvim_mcp_debug_traces') and rawget(_G, '__nvim_mcp_debug_traces')['{trace_id}'] == nil"),
+        &format!("return rawget(_G, '__nvim_pilot_debug_traces') and rawget(_G, '__nvim_pilot_debug_traces')['{trace_id}'] == nil"),
     )
     .await;
     assert_eq!(store_empty, json!(true));
@@ -1901,7 +1901,7 @@ async fn test_debug_trace_is_cleared_on_disconnect_across_sessions() -> TestResu
         "exec_lua",
         json!({
             "connection_id": reconnected,
-            "code": format!("return rawget(_G, '__nvim_mcp_debug_traces') and rawget(_G, '__nvim_mcp_debug_traces')['{trace_id}'] == nil"),
+            "code": format!("return rawget(_G, '__nvim_pilot_debug_traces') and rawget(_G, '__nvim_pilot_debug_traces')['{trace_id}'] == nil"),
             "format": "json"
         }),
     )

@@ -19,7 +19,7 @@ use crate::neovim::{
 };
 
 /// Environment variable that marks an instance as debug-sandbox-only.
-pub const DISABLE_ENV: &str = "NVIM_MCP_DISABLE";
+pub const DISABLE_ENV: &str = "NVIM_PILOT_DISABLE";
 
 /// Default timeout for one candidate's connect + identity probe.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -129,7 +129,7 @@ pub fn is_sandbox_target(target: &str) -> bool {
         component
             .as_os_str()
             .to_string_lossy()
-            .starts_with("nvim-mcp-dbg-")
+            .starts_with("nvim-pilot-dbg-")
     })
 }
 
@@ -181,9 +181,9 @@ fn git_root(dir: &str) -> Option<String> {
 }
 
 /// Overrides the plugin socket directory (used by tests and embedders).
-pub const PLUGIN_DIR_ENV: &str = "NVIM_MCP_PLUGIN_DIR";
+pub const PLUGIN_DIR_ENV: &str = "NVIM_PILOT_PLUGIN_DIR";
 /// Overrides the Neovim runtime directory (used by tests and embedders).
-pub const RUNTIME_DIR_ENV: &str = "NVIM_MCP_RUNTIME_DIR";
+pub const RUNTIME_DIR_ENV: &str = "NVIM_PILOT_RUNTIME_DIR";
 
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var(name)
@@ -265,7 +265,7 @@ fn plugin_candidates(dirs: &[PathBuf]) -> Vec<String> {
         targets.extend(entries.filter_map(|entry| {
             let path = entry.ok()?.path();
             let name = path.file_name()?.to_str()?;
-            if !name.starts_with("nvim-mcp.") || !name.ends_with(".sock") {
+            if !name.starts_with("nvim-pilot.") || !name.ends_with(".sock") {
                 return None;
             }
             let metadata = std::fs::symlink_metadata(&path).ok()?;
@@ -397,7 +397,7 @@ pub(crate) async fn connect_candidate(
     }
 }
 
-/// Whether the process advertises `NVIM_MCP_DISABLE` in its environment.
+/// Whether the process advertises `NVIM_PILOT_DISABLE` in its environment.
 #[cfg(target_os = "linux")]
 pub(crate) fn sandbox_process(pid: u64) -> bool {
     let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
@@ -643,8 +643,8 @@ mod tests {
 
     #[test]
     fn sandbox_targets_are_detected_by_path_component() {
-        assert!(is_sandbox_target("/tmp/nvim-mcp-dbg-abc123/rpc.sock"));
-        assert!(!is_sandbox_target("/tmp/nvim-mcp.%a.1.sock"));
+        assert!(is_sandbox_target("/tmp/nvim-pilot-dbg-abc123/rpc.sock"));
+        assert!(!is_sandbox_target("/tmp/nvim-pilot.%a.1.sock"));
         assert!(!is_sandbox_target("/tmp/rpc.sock"));
     }
 
@@ -692,10 +692,10 @@ mod tests {
         let plugin_dir = tempfile::tempdir().unwrap();
         let runtime_dir = tempfile::tempdir().unwrap();
 
-        let plugin_socket = plugin_dir.path().join("nvim-mcp.test.1.sock");
+        let plugin_socket = plugin_dir.path().join("nvim-pilot.test.1.sock");
         let listener = UnixListener::bind(&plugin_socket).unwrap();
-        std::fs::write(plugin_dir.path().join("nvim-mcp.regular.2.sock"), "x").unwrap();
-        let link = plugin_dir.path().join("nvim-mcp.link.3.sock");
+        std::fs::write(plugin_dir.path().join("nvim-pilot.regular.2.sock"), "x").unwrap();
+        let link = plugin_dir.path().join("nvim-pilot.link.3.sock");
         std::os::unix::fs::symlink(&plugin_socket, &link).unwrap();
 
         let native_socket = runtime_dir.path().join("nvim.42.0");
@@ -725,7 +725,7 @@ mod tests {
             "native runtime sockets are leads"
         );
         assert!(
-            find(&plugin_dir.path().join("nvim-mcp.regular.2.sock")).is_none(),
+            find(&plugin_dir.path().join("nvim-pilot.regular.2.sock")).is_none(),
             "regular files are not candidates"
         );
         assert!(find(&link).is_none(), "symlinks are not trusted candidates");
@@ -735,12 +735,43 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn legacy_plugin_socket_prefix_is_not_enumerated() {
+        use std::os::unix::net::UnixListener;
+
+        let plugin_dir = tempfile::tempdir().unwrap();
+        let current_socket = plugin_dir.path().join("nvim-pilot.legacy.1.sock");
+        let legacy_socket = plugin_dir.path().join("nvim-mcp.legacy.2.sock");
+        let _current = UnixListener::bind(&current_socket).unwrap();
+        let _legacy = UnixListener::bind(&legacy_socket).unwrap();
+
+        let options = DiscoveryOptions {
+            plugin_dirs: Some(vec![plugin_dir.path().to_path_buf()]),
+            runtime_dirs: Some(Vec::new()),
+            ..Default::default()
+        };
+        let (candidates, _) = candidate_targets(&options);
+        assert!(
+            candidates
+                .iter()
+                .any(|candidate| Path::new(&candidate.target) == current_socket),
+            "new plugin sockets remain discoverable"
+        );
+        assert!(
+            !candidates
+                .iter()
+                .any(|candidate| Path::new(&candidate.target) == legacy_socket),
+            "legacy nvim-mcp sockets must never be adopted"
+        );
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn stale_socket_is_skipped_and_preserved() {
         use std::os::unix::net::UnixListener;
 
         let dir = tempfile::tempdir().unwrap();
-        let stale = dir.path().join("nvim-mcp.stale.7.sock");
+        let stale = dir.path().join("nvim-pilot.stale.7.sock");
         let listener = UnixListener::bind(&stale).unwrap();
         drop(listener);
 

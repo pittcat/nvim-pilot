@@ -1,3 +1,4 @@
+// Vendored from vt100 0.15.2 (MIT, see src/vt100/LICENSE and UPSTREAM.md).
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Represents a single terminal cell.
@@ -6,7 +7,7 @@ pub struct Cell {
     contents: String,
     wide: bool,
     wide_continuation: bool,
-    attrs: crate::attrs::Attrs,
+    attrs: crate::vt100::attrs::Attrs,
 }
 
 impl PartialEq<Self> for Cell {
@@ -19,7 +20,7 @@ impl PartialEq<Self> for Cell {
 }
 
 impl Cell {
-    pub(crate) fn set(&mut self, c: char, a: crate::attrs::Attrs) {
+    pub(crate) fn set(&mut self, c: char, a: crate::vt100::attrs::Attrs) {
         self.contents.clear();
         self.contents.push(c);
         self.wide_continuation = false;
@@ -35,8 +36,7 @@ impl Cell {
         self.wide = UnicodeWidthStr::width(self.contents.as_str()) > 1;
     }
 
-
-    pub(crate) fn clear(&mut self, attrs: crate::attrs::Attrs) {
+    pub(crate) fn clear(&mut self, attrs: crate::vt100::attrs::Attrs) {
         self.contents.clear();
         self.wide = false;
         self.wide_continuation = false;
@@ -71,19 +71,19 @@ impl Cell {
         self.wide_continuation = wide;
     }
 
-    pub(crate) fn attrs(&self) -> &crate::attrs::Attrs {
+    pub(crate) fn attrs(&self) -> &crate::vt100::attrs::Attrs {
         &self.attrs
     }
 
     /// Returns the foreground color of the cell.
     #[must_use]
-    pub fn fgcolor(&self) -> crate::attrs::Color {
+    pub fn fgcolor(&self) -> crate::vt100::attrs::Color {
         self.attrs.fgcolor
     }
 
     /// Returns the background color of the cell.
     #[must_use]
-    pub fn bgcolor(&self) -> crate::attrs::Color {
+    pub fn bgcolor(&self) -> crate::vt100::attrs::Color {
         self.attrs.bgcolor
     }
 

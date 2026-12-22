@@ -1,14 +1,22 @@
-# Neovim MCP Server
+# Nvim Pilot
 
-[![codecov](https://codecov.io/gh/linw1995/nvim-mcp/graph/badge.svg?token=OFWOKQQFSD)](https://codecov.io/gh/linw1995/nvim-mcp)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/linw1995/nvim-mcp/CI.yaml)
+[![codecov](https://codecov.io/gh/pittcat/nvim-pilot/graph/badge.svg)](https://codecov.io/gh/pittcat/nvim-pilot)
+![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/pittcat/nvim-pilot/CI.yaml)
 
-A Model Context Protocol (MCP) server that provides seamless integration with
-Neovim instances, enabling AI assistants to interact with your editor through
-connections and access buffer and connection information via structured resources.
-Supports both stdio and HTTP server transport modes for different integration
-scenarios.
+Nvim Pilot is an independent fork of `linw1995/nvim-mcp` that ships the
+Neovim plugin, MCP server, CLI and bundled agent skills under one identity:
+`nvim-pilot`. It provides seamless integration with Neovim instances, enabling
+AI assistants to interact with the editor through connections and access
+buffer and connection information via structured resources. Both stdio and
+HTTP server transport modes are supported.
 
+> **First release:** this tree is prepared for `0.8.0-rc.1` and `0.8.0`. The
+> crates.io, Nix flake and `lazy.nvim` installation entries below apply once
+> that release is published; until then build from the source checkout.
+> Upgrading from `nvim-mcp`? Follow the
+> [manual migration guide](docs/migration.md). Nvim Pilot provides no
+> compatibility commands, Lua modules, environment variables, sockets or
+> skill aliases for the old name.
 
 ## UI automation and terminal evidence
 
@@ -40,7 +48,7 @@ scenarios.
   Subscribe only to `.../screen`; notifications coalesce and re-reading gives
   the authoritative snapshot. Fixed frames stay immutable; truncation returns
   `frame_id` and `next_cursor` for fixed-frame pagination.
-- Authorized live UI access via `debug_ui` with local `nvim-mcp.ui` consent,
+- Authorized live UI access via `debug_ui` with local `nvim-pilot.ui` consent,
   scoped observe/input permissions, finite TTL, revocation and cleanup that
   preserves the working instance.
 - Health summaries (`debug_check_health` with `summary: true`) distinguishing
@@ -58,8 +66,19 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
   "experiment_id": "exp-0001",
   "steps": [
     {"type": "keys", "keys": "ihello<Esc>"},
-    {"type": "screen_wait", "condition": "text_present", "text": "hello", "timeout_ms": 2000},
-    {"type": "screen_assert", "frame_id": "step:1", "line": 0, "col": 0, "text_at": "hello"}
+    {
+      "type": "screen_wait",
+      "condition": "text_present",
+      "text": "hello",
+      "timeout_ms": 2000
+    },
+    {
+      "type": "screen_assert",
+      "frame_id": "step:1",
+      "line": 0,
+      "col": 0,
+      "text_at": "hello"
+    }
   ]
 }
 ```
@@ -107,7 +126,7 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
   server and every path/sandbox run on the remote host, host-key checking is
   never disabled, and failures never fall back to a local instance.
 - Ten bundled Skills document the live-capture, runtime-debug and remote
-  workflows; install them offline with `nvim-mcp skills install --dir ...`.
+  workflows; install them offline with `nvim-pilot skills install --dir ...`.
   Explicit interactive DAP pause/multi-language debugging remain P2 scope.
 
 ## Features
@@ -139,24 +158,38 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
 
 ## Installation
 
-### Use Cargo install from crates.io
+> The crates.io, Nix and Git clone entries below are the intended installation
+> routes for the first independent release (`0.8.0`). They are not available
+> before that release is published. Install from a local checkout for now.
+
+### Use Cargo install from crates.io (after first release)
 
 ```bash
-cargo install nvim-mcp
+cargo install nvim-pilot
 ```
 
-### Using Nix
+### Using Nix (after first release)
 
 ```bash
-nix profile install github:linw1995/nvim-mcp#nvim-mcp
+nix profile install github:pittcat/nvim-pilot#nvim-pilot
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/linw1995/nvim-mcp.git && cd nvim-mcp
+git clone https://github.com/pittcat/nvim-pilot.git && cd nvim-pilot
 cargo install --path .
 ```
+
+### Migrating from `nvim-mcp`
+
+The binary and plugin are installed separately: the MCP server/CLI is a Rust
+binary (`cargo install --path .`), and the Neovim plugin is the `lua/`
+directory loaded by your plugin manager. Back up the old configuration,
+services, skills and client entries first, then follow
+[docs/migration.md](docs/migration.md). Old `nvim-mcp` services, sockets,
+environment variables, recovery files and the old main skill are never
+adopted or removed automatically.
 
 ## Usage Cases Collection
 
@@ -171,9 +204,9 @@ cargo install --path .
   style="max-height:640px; min-height: 200px">
 </video>
 
-- Diagnostic Analysis and Code Fixes (From [#10](https://github.com/linw1995/nvim-mcp/discussions/10))
-- Smart Context Retrieval (From [#86](https://github.com/linw1995/nvim-mcp/discussions/86))
-- And more in [Discussions](https://github.com/linw1995/nvim-mcp/discussions)
+- Diagnostic Analysis and Code Fixes (upstream discussion [#10](https://github.com/linw1995/nvim-mcp/discussions/10))
+- Smart Context Retrieval (upstream discussion [#86](https://github.com/linw1995/nvim-mcp/discussions/86))
+- And more in the upstream [Discussions](https://github.com/linw1995/nvim-mcp/discussions)
 
 ## Quick Start
 
@@ -183,17 +216,22 @@ With a plugin manager like `lazy.nvim`:
 
 ```lua
 return {
-    "linw1995/nvim-mcp",
+    "pittcat/nvim-pilot",
     build = "cargo install --path .",
     opts = {},
 }
 ```
 
+`lazy.nvim` calls `require("nvim-pilot").setup(opts)` for you. The repository
+URL above becomes valid after the first public release; see
+[docs/migration.md](docs/migration.md) for replacing an existing
+`linw1995/nvim-mcp` plugin entry.
+
 ### 2. Configure `claude` or other MCP clients
 
 ```bash
 # Auto-connect to current project Neovim instances (recommended)
-claude mcp add -s local nvim -- nvim-mcp --log-file . \
+claude mcp add -s local nvim -- nvim-pilot --log-file . \
   --log-level debug --connect auto
 
 # List active connections
@@ -204,14 +242,13 @@ To inspect instances before connecting, use the CLI without starting the MCP
 server:
 
 ```bash
-nvim-mcp instances list --json
-nvim-mcp instances resolve --project . --json
-nvim-mcp instances watch --json
+nvim-pilot instances list --json
+nvim-pilot instances watch --json
 ```
 
 The plugin is optional for discovery: native sockets, `$NVIM` and explicit
 `--listen` addresses are also supported. Sandbox instances and anything marked
-`NVIM_MCP_DISABLE` are excluded.
+`NVIM_PILOT_DISABLE` are excluded.
 
 ### 3. Install the agent skills (optional)
 
@@ -220,13 +257,13 @@ or the network:
 
 ```bash
 # List the ten entries and their purpose
-nvim-mcp skills list
+nvim-pilot skills list
 
 # Install everything for Codex
-nvim-mcp skills install --dir "$HOME/.agents/skills"
+nvim-pilot skills install --dir "$HOME/.agents/skills"
 
 # Preview one entry for Claude Code
-nvim-mcp skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
+nvim-pilot skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
 ```
 
 Remove `--dry-run` to write. The [Offline setup guide](docs/skills/setup.md)
@@ -255,10 +292,35 @@ locally (the templates support an offline `NVIM_PLUGIN_DEPS` list).
   only runs when you call `list_instances`/`resolve_instance` or the
   `instances` CLI.
 
+## Verification and CI
+
+- **CI** (`.github/workflows/CI.yaml`): runs on pull requests, pushes to `main`,
+  manual dispatch, a weekly schedule and reusable `workflow_call`. It covers
+  lint, Nix build/check, coverage with independently reported Codecov upload
+  status, Rust/Skill packaging offline checks, deterministic plugin/live-debug
+  and diagnostics/reduction acceptance, Linux/macOS PTY checks, virtual X11
+  capture checks and a Neovim 0.11.3/stable compatibility matrix on Linux and
+  macOS. `core-summary` is the stable aggregate check; skipped or cancelled
+  jobs never turn green.
+- **Nightly** (`.github/workflows/nightly.yaml`): runs the full suite in the
+  pinned Nix environment plus isolated stress tests and records the actual
+  executable paths and versions.
+- **Desktop acceptance** (`.github/workflows/desktop-acceptance.yaml`):
+  manual workflow only. It validates that a submitted result SHA belongs to
+  `main` and classifies results as `PASS`, `FAIL` or `BLOCKED`; missing
+  permissions or zero target cases are `BLOCKED`, never a pass.
+- **Release** (`.github/workflows/release.yaml`): tags start verification;
+  publishing runs only in the protected `release` environment after core CI
+  succeeds on the tag SHA. Build jobs hold no publishing credentials. See
+  `docs/release.md` for the current licence blocker and channel recovery rules.
+
 ## Documentation
 
 For detailed information, see:
 
+- **[Migration Guide](docs/migration.md)**: Manual upgrade from `nvim-mcp`
+- **[Release Guide](docs/release.md)**: Release process, provenance and licence
+  review status
 - **[Usage Guide](docs/usage.md)**: Detailed usage workflows, CLI options,
   and transport modes
 - **[Tools Reference](docs/tools.md)**: Complete reference for the built-in MCP tools
@@ -285,3 +347,17 @@ cargo run -- --connect auto
 
 See [Development Guide](docs/development.md) for complete setup instructions,
 testing procedures, and contribution guidelines.
+
+## Acknowledgements and licence
+
+Nvim Pilot is derived from [linw1995/nvim-mcp](https://github.com/linw1995/nvim-mcp)
+with its Git history and author attribution preserved. Historical notes and
+plans under `docs/plans/` and `docs/reports/` retain the original project
+name.
+
+The repository-level licence text is the Apache License 2.0 in
+[LICENSE](LICENSE); the crate metadata declares `MIT`. This metadata mismatch
+is recorded as a public-release blocker in [docs/release.md](docs/release.md)
+until the rights holder records a resolution. The vendored `vt100` module
+under `src/vt100/` remains MIT-licensed; see `src/vt100/LICENSE` and
+`src/vt100/UPSTREAM.md`.

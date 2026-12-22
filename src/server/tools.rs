@@ -16,7 +16,7 @@ use super::collaboration::{
     ReviewMarksRequest, get_context, get_location_list, get_quickfix, publish_findings,
     review_marks,
 };
-use super::core::{ExpectedIdentity, NeovimMcpServer, connect_target, find_get_all_targets};
+use super::core::{ExpectedIdentity, NvimPilotServer, connect_target, find_get_all_targets};
 use super::execution::{
     ExecutionStatus, ExecutionTask, INITIAL_RETURN_BUDGET, InitialRequestGuard, InteractionMode,
     MAX_TIMEOUT_MS, PROBE_BUDGET, ResultFormat, execution_unavailable, format_result,
@@ -345,7 +345,7 @@ fn summarize_document(document: &DocumentIdentifier) -> String {
     }
 }
 
-impl NeovimMcpServer {
+impl NvimPilotServer {
     pub fn tool_descriptions() -> HashMap<&'static str, &'static str> {
         include_files! {
             get_targets,
@@ -369,7 +369,7 @@ impl NeovimMcpServer {
 }
 
 #[tool_router]
-impl NeovimMcpServer {
+impl NvimPilotServer {
     #[tool]
     #[instrument(skip_all)]
     pub async fn get_targets(&self) -> Result<CallToolResult, McpError> {
@@ -1618,9 +1618,9 @@ fn editor_window_clues(value: &rmpv::Value) -> Option<serde_json::Value> {
     }))
 }
 
-/// Build tool router for NeovimMcpServer
-pub fn build_tool_router() -> ToolRouter<NeovimMcpServer> {
-    let mut router = NeovimMcpServer::tool_router();
+/// Build tool router for NvimPilotServer
+pub fn build_tool_router() -> ToolRouter<NvimPilotServer> {
+    let mut router = NvimPilotServer::tool_router();
     router.merge(crate::server::debug::tools::build_debug_tool_router());
     router.merge(crate::server::diagnosis::build_diagnosis_tool_router());
     router.merge(crate::server::reduction::build_reduction_tool_router());
@@ -1871,7 +1871,7 @@ mod tests {
             "nvim-lsp-debug",
             "nvim-context",
             "nvim-debug",
-            "nvim-mcp",
+            "nvim-pilot",
             "generate-safe-nvim-lua",
             "rewrite-unsafe-nvim-lua",
             "nvim-connections://",
@@ -2101,7 +2101,7 @@ mod tests {
             "recover",
             "capture",
             "ui_backend",
-            "nvim-mcp.ui",
+            "nvim-pilot.ui",
             "floats",
             "observe",
             "input",
@@ -2184,7 +2184,7 @@ mod tests {
             "minimal_init.lua",
             "run_regression.lua",
             "regression_result.json",
-            "NVIM_MCP_RESULT_PATH",
+            "NVIM_PILOT_RESULT_PATH",
             "NVIM_PLUGIN_DEPS",
             "NVIM_PLUGIN_ROOT",
             "tool_group_denied",
@@ -2582,7 +2582,7 @@ mod tests {
             "get_editor_state must be registered as a static tool"
         );
 
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client(
             "observed",
             Arc::new(EditorStateStub::new(ModeBehavior::Mode(
@@ -2716,7 +2716,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_monitored_exec_preflight_refuses_existing_prompt_and_unavailable_baseline() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         let prompt_stub = EditorStateStub::new(ModeBehavior::Mode(
             EditorMode {
                 mode: "r".to_string(),
@@ -2908,9 +2908,9 @@ mod tests {
 
     #[test]
     fn theme_tools_are_registered_and_hidden_by_restricted_tool_groups() {
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_tool_groups(vec!["diagnostics".to_string()]);
-        let unrestricted = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let unrestricted = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         let router = build_tool_router();
         let tools = router.list_all();
         for name in [
@@ -2963,7 +2963,7 @@ mod tests {
     fn test_is_unix_socket_path() {
         // Unix socket paths should be detected
         assert!(is_unix_socket_path("/tmp/nvim.sock"));
-        assert!(is_unix_socket_path("/tmp/nvim-mcp.test.sock"));
+        assert!(is_unix_socket_path("/tmp/nvim-pilot.test.sock"));
         assert!(is_unix_socket_path("/var/run/nvim.sock"));
         assert!(is_unix_socket_path("/usr/local/bin/nvim.sock"));
 

@@ -339,19 +339,19 @@ def require(condition: bool, message: str) -> None:
 
 def find_binary() -> Path:
     candidates = []
-    if os.environ.get("NVIM_MCP_BIN"):
-        candidates.append(Path(os.environ["NVIM_MCP_BIN"]))
+    if os.environ.get("NVIM_PILOT_BIN"):
+        candidates.append(Path(os.environ["NVIM_PILOT_BIN"]))
     candidates.extend(
         [
-            ROOT / "target" / "debug" / "nvim-mcp",
-            ROOT / "target" / "coverage" / "debug" / "nvim-mcp",
+            ROOT / "target" / "debug" / "nvim-pilot",
+            ROOT / "target" / "coverage" / "debug" / "nvim-pilot",
         ]
     )
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
     raise AssertionError(
-        "nvim-mcp binary not found; run `cargo build --bin nvim-mcp` or set NVIM_MCP_BIN"
+        "nvim-pilot binary not found; run `cargo build --bin nvim-pilot` or set NVIM_PILOT_BIN"
     )
 
 

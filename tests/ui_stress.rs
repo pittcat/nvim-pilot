@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 mod common;
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 struct Session {
     child: tokio::process::Child,
@@ -509,17 +509,18 @@ fn count_private_dirs() -> usize {
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("nvim-mcp-sbx-") && entry.path().is_dir() {
+        if name.starts_with("nvim-pilot-sbx-") && entry.path().is_dir() {
             if let Ok(children) = std::fs::read_dir(entry.path()) {
                 count += children
                     .flatten()
                     .filter(|child| {
                         let name = child.file_name().to_string_lossy().to_string();
-                        name.starts_with("nvim-mcp-dbg-") && !name.starts_with("nvim-mcp-dbg-test-")
+                        name.starts_with("nvim-pilot-dbg-")
+                            && !name.starts_with("nvim-pilot-dbg-test-")
                     })
                     .count();
             }
-        } else if name.starts_with("nvim-mcp-dbg-") && !name.starts_with("nvim-mcp-dbg-test-") {
+        } else if name.starts_with("nvim-pilot-dbg-") && !name.starts_with("nvim-pilot-dbg-test-") {
             count += 1;
         }
     }

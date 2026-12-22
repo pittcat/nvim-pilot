@@ -171,9 +171,12 @@ async fn test_debug_sandbox_modes_are_isolated_and_recyclable() -> TestResult {
         let data = &environment["data"]["run"]["steps"][0]["result"];
         let root = data["config"]["root"].as_str().unwrap();
         let cwd = data["cwd"].as_str().unwrap();
-        assert!(root.contains("nvim-mcp-dbg-"), "private XDG config: {root}");
         assert!(
-            cwd.contains("nvim-mcp-dbg-"),
+            root.contains("nvim-pilot-dbg-"),
+            "private XDG config: {root}"
+        );
+        assert!(
+            cwd.contains("nvim-pilot-dbg-"),
             "private working directory: {cwd}"
         );
 
@@ -260,7 +263,7 @@ async fn test_debug_sandbox_modes_are_isolated_and_recyclable() -> TestResult {
     match call(&service, "get_targets", json!({})).await {
         Ok(targets) => {
             for target in array(&targets) {
-                assert!(!target.as_str().unwrap().contains("nvim-mcp-dbg-"));
+                assert!(!target.as_str().unwrap().contains("nvim-pilot-dbg-"));
             }
         }
         Err(e) => assert!(e.contains("No Neovim targets found")),
@@ -324,7 +327,7 @@ async fn test_debug_sandbox_start_failure_and_hang_leave_nothing_behind() -> Tes
     assert_eq!(data["cleanup"]["process_reaped"], json!(true));
     assert_eq!(data["cleanup"]["directory_removed"], json!(true));
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "the failed launch left an nvim process behind"
     );
 
@@ -352,7 +355,7 @@ async fn test_debug_sandbox_start_failure_and_hang_leave_nothing_behind() -> Tes
     assert_eq!(data["cleanup"]["process_reaped"], json!(true));
     assert_eq!(data["cleanup"]["directory_removed"], json!(true));
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "the hanging launch left an nvim process behind"
     );
 
@@ -385,7 +388,7 @@ async fn test_debug_sandbox_cancellation_reaps_the_child() -> TestResult {
     .await;
     assert!(cancelled.is_err(), "the launch must still be pending");
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "the cancelled launch left an nvim process behind"
     );
     // No directory was left behind; an earlier test may still be cleaning up.
@@ -422,7 +425,7 @@ async fn test_debug_sandbox_rejects_escaping_symlink() -> TestResult {
     assert_eq!(data["cleanup"]["directory_removed"], json!(true));
     assert_eq!(std::fs::read_to_string(&secret)?, "secret");
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "the refused launch left an nvim process behind"
     );
 
@@ -758,7 +761,7 @@ async fn test_debug_sandbox_confirmation_is_bound_to_plan_digest() -> TestResult
         );
     }
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "refusals must not start a child"
     );
     assert!(
@@ -1072,13 +1075,13 @@ async fn test_instrumentation_skips_when_another_hook_exists() -> TestResult {
             "-i",
             "NONE",
             "--cmd",
-            "lua _G.__nvim_mcp_debug_autocmd_wrapper = function() end",
+            "lua _G.__nvim_pilot_debug_autocmd_wrapper = function() end",
             "--cmd",
             &format!("luafile {}", lua_dir.join("instrument.lua").display()),
             "-l",
         ])
         .arg(&script)
-        .env("NVIM_MCP_DEBUG_PROFILE", "callbacks")
+        .env("NVIM_PILOT_DEBUG_PROFILE", "callbacks")
         .env("PROFILE_LUA", lua_dir.join("profile.lua"))
         .stdin(std::process::Stdio::null())
         .output()?;
@@ -1130,7 +1133,7 @@ async fn test_debug_profile_cancellation_reaps_processes() -> TestResult {
         tokio::time::timeout(Duration::from_secs(2), run_profile(&spec, &options)).await;
     assert!(cancelled.is_err(), "profiling must still be running");
     assert!(
-        processes_with("nvim-mcp-dbg-")?.is_empty(),
+        processes_with("nvim-pilot-dbg-")?.is_empty(),
         "the cancelled profile left an nvim process behind"
     );
     // No directory was left behind; an earlier test may still be cleaning up.
@@ -1310,7 +1313,7 @@ async fn test_debug_profile_rejects_invalid_samples_without_starting() -> TestRe
         .unwrap()
         .to_string();
     let dirs_after = private_dirs()?;
-    let pids_after = processes_with("nvim-mcp-dbg-")?;
+    let pids_after = processes_with("nvim-pilot-dbg-")?;
 
     for samples in [0usize, 11] {
         let error = call(
@@ -1332,7 +1335,7 @@ async fn test_debug_profile_rejects_invalid_samples_without_starting() -> TestRe
             private_dirs()? <= dirs_after,
             "invalid samples started an instance directory"
         );
-        let mut pids_now = processes_with("nvim-mcp-dbg-")?;
+        let mut pids_now = processes_with("nvim-pilot-dbg-")?;
         let mut pids_baseline = pids_after.clone();
         pids_now.sort();
         pids_baseline.sort();
@@ -1377,7 +1380,7 @@ async fn test_debug_bisect_rejects_invalid_budget_without_starting() -> TestResu
     let _serial = serial();
     let service = mcp_service().await;
     let dirs_before = private_dirs()?;
-    let pids_before = processes_with("nvim-mcp-dbg-")?;
+    let pids_before = processes_with("nvim-pilot-dbg-")?;
     let created = create(
         &service,
         json!({ "mode": "bisect", "plugins": plugin_list(), "confirm_trusted": true }),
@@ -1388,7 +1391,7 @@ async fn test_debug_bisect_rejects_invalid_budget_without_starting() -> TestResu
         .unwrap()
         .to_string();
     let dirs_after = private_dirs()?;
-    let pids_after = processes_with("nvim-mcp-dbg-")?;
+    let pids_after = processes_with("nvim-pilot-dbg-")?;
     let steps: Value = serde_json::from_str(BISECT_STEPS)?;
 
     for budget in [3usize, 513] {
@@ -1412,7 +1415,7 @@ async fn test_debug_bisect_rejects_invalid_budget_without_starting() -> TestResu
             private_dirs()? <= dirs_after,
             "invalid budget created a dir"
         );
-        let mut pids_now = processes_with("nvim-mcp-dbg-")?;
+        let mut pids_now = processes_with("nvim-pilot-dbg-")?;
         let mut pids_baseline = pids_after.clone();
         pids_now.sort();
         pids_baseline.sort();
@@ -1451,7 +1454,7 @@ async fn test_debug_bisect_rejects_invalid_budget_without_starting() -> TestResu
         private_dirs()? <= dirs_before,
         "bisect test leaked private directories"
     );
-    let mut pids_now = processes_with("nvim-mcp-dbg-")?;
+    let mut pids_now = processes_with("nvim-pilot-dbg-")?;
     let mut pids_baseline = pids_before;
     pids_now.sort();
     pids_baseline.sort();
@@ -1466,7 +1469,7 @@ async fn test_debug_bisect_cancel_reaps_trial_processes() -> TestResult {
     let _serial = serial();
     let service = mcp_service().await;
     let dirs_before = private_dirs()?;
-    let pids_before = processes_with("nvim-mcp-dbg-")?;
+    let pids_before = processes_with("nvim-pilot-dbg-")?;
     let created = create(
         &service,
         json!({ "mode": "bisect", "plugins": plugin_list(), "confirm_trusted": true }),
@@ -1476,7 +1479,7 @@ async fn test_debug_bisect_cancel_reaps_trial_processes() -> TestResult {
         .as_str()
         .unwrap()
         .to_string();
-    let pids_with_experiment = processes_with("nvim-mcp-dbg-")?;
+    let pids_with_experiment = processes_with("nvim-pilot-dbg-")?;
     let slow_steps = json!([
         { "type": "wait", "condition": "vim.g.never_true", "timeout_ms": 30000 },
         {
@@ -1503,7 +1506,7 @@ async fn test_debug_bisect_cancel_reaps_trial_processes() -> TestResult {
     // Wait until a trial sandbox is actually running before cancelling.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let pids = processes_with("nvim-mcp-dbg-")?;
+        let pids = processes_with("nvim-pilot-dbg-")?;
         if pids.len() > pids_with_experiment.len() {
             break;
         }
@@ -1527,7 +1530,7 @@ async fn test_debug_bisect_cancel_reaps_trial_processes() -> TestResult {
 
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let pids = processes_with("nvim-mcp-dbg-")?;
+        let pids = processes_with("nvim-pilot-dbg-")?;
         if pids.is_empty() || pids.len() <= pids_before.len() {
             break;
         }
@@ -2199,7 +2202,7 @@ async fn test_instrumentation_keeps_same_function_registrations_separate() -> Te
             "-l",
         ])
         .arg(&script)
-        .env("NVIM_MCP_DEBUG_PROFILE", "callbacks")
+        .env("NVIM_PILOT_DEBUG_PROFILE", "callbacks")
         .env("PROFILE_LUA", lua_dir.join("profile.lua"))
         .stdin(std::process::Stdio::null())
         .output()?;
@@ -2378,7 +2381,7 @@ async fn test_sandbox_seeds_host_data_and_reports_network_boundary() -> TestResu
         .as_str()
         .unwrap()
         .to_string();
-    assert!(data_path.contains("nvim-mcp-dbg-"), "{data_path}");
+    assert!(data_path.contains("nvim-pilot-dbg-"), "{data_path}");
     assert!(
         std::path::Path::new(&data_path)
             .join("lazy/fake-a")
@@ -2844,7 +2847,7 @@ fn copy_fixture_plugin(
     source: &str,
     token: &str,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    let keep = std::env::temp_dir().join(format!("nvim-mcp-dbg-test-{token}-plugin"));
+    let keep = std::env::temp_dir().join(format!("nvim-pilot-dbg-test-{token}-plugin"));
     if keep.exists() {
         std::fs::remove_dir_all(&keep)?;
     }
@@ -2879,7 +2882,7 @@ async fn test_custom_without_config_path_loads_only_declared_plugin() -> TestRes
         &service,
         &id,
         json!([
-            { "type": "lua", "code": "return vim.g.nvim_mcp_generated_custom_init" },
+            { "type": "lua", "code": "return vim.g.nvim_pilot_generated_custom_init" },
             { "type": "lua", "code": "return vim.g.plugin_dev_plugin_loaded" },
             { "type": "lua", "code": "return vim.g.plugin_dev_after_loaded" },
             { "type": "query", "probe": "environment" }
@@ -3480,8 +3483,8 @@ vim.cmd("cquit 3")
 local config = vim.fn.stdpath("config")
 local rtp = vim.o.runtimepath
 local plugin_ok = #vim.api.nvim_get_runtime_file("lua/plenary/busted.lua", false) > 0
-local ok = config:find("nvim-mcp-dbg-", 1, true) ~= nil
-    and rtp:find("nvim-mcp-dbg-", 1, true) ~= nil
+local ok = config:find("nvim-pilot-dbg-", 1, true) ~= nil
+    and rtp:find("nvim-pilot-dbg-", 1, true) ~= nil
     and plugin_ok
 if ok then
     print(vim.json.encode({ pass = 1, fail = 0 }))
@@ -4268,7 +4271,7 @@ async fn test_t035_t037_t038_t040_t042_live_ui_authorization_lifecycle() -> Test
         "exec_lua",
         json!({
             "connection_id": connection_id,
-            "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'LIVE-BASE'}); return true"
+            "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'LIVE-BASE'}); return true"
         }),
     )
     .await?;
@@ -4418,7 +4421,7 @@ async fn test_t035_t037_t038_t040_t042_live_ui_authorization_lifecycle() -> Test
                 let _ = client
                     .execute_lua_bounded(
                         &format!(
-                            "require('nvim-mcp.ui').revoke('{revoke_handle}', 'test revoke'); return true"
+                            "require('nvim-pilot.ui').revoke('{revoke_handle}', 'test revoke'); return true"
                         ),
                         Vec::new(),
                         Duration::from_secs(2),
@@ -4514,7 +4517,7 @@ async fn test_u3_ui_attach_partial_redraw_flush_and_detach_cleanup() -> TestResu
         "exec_lua",
         json!({
             "connection_id": connection_id,
-            "code": "vim.g.nvim_mcp_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'LIVE-A', 'SECOND'}); return true"
+            "code": "vim.g.nvim_pilot_ui_auto_decision = 'allow'; vim.api.nvim_buf_set_lines(0, 0, -1, false, {'LIVE-A', 'SECOND'}); return true"
         }),
     )
     .await?;
@@ -6179,7 +6182,7 @@ async fn test_u3_process_tree_deadlines_isolation_and_residuals() -> TestResult 
 T['private env'] = function()
   MiniTest.expect.equality(vim.env.NVIM, nil)
   MiniTest.expect.equality(vim.env.NVIM_LISTEN_ADDRESS, nil)
-  MiniTest.expect.equality(vim.fn.stdpath('config'):find('nvim-mcp-dbg-', 1, true) ~= nil, true)
+  MiniTest.expect.equality(vim.fn.stdpath('config'):find('nvim-pilot-dbg-', 1, true) ~= nil, true)
 end
 return T
 "#,
@@ -6629,7 +6632,7 @@ return T
     let init = init_dir.path().join("init.lua");
     std::fs::write(
         &init,
-        "if vim.env.NVIM_MCP_MINI_EVENTS then vim.fn.mkdir(vim.env.NVIM_MCP_MINI_EVENTS, 'p') end\n",
+        "if vim.env.NVIM_PILOT_MINI_EVENTS then vim.fn.mkdir(vim.env.NVIM_PILOT_MINI_EVENTS, 'p') end\n",
     )?;
     let unwritable_exp = create(
         &service,
@@ -8345,7 +8348,7 @@ async fn test_p2_u6_confirmation_refusals_leave_existing_resources_untouched() -
         .unwrap()
         .to_string();
     let dirs_with_existing = private_dirs()?;
-    let mut pids_with_existing = processes_with("nvim-mcp-dbg-")?;
+    let mut pids_with_existing = processes_with("nvim-pilot-dbg-")?;
     pids_with_existing.sort();
     assert!(pids_with_existing.contains(&existing_pid));
 
@@ -8421,7 +8424,7 @@ async fn test_p2_u6_confirmation_refusals_leave_existing_resources_untouched() -
         dirs_with_existing,
         "confirmation refusals created or removed directories"
     );
-    let mut pids_after = processes_with("nvim-mcp-dbg-")?;
+    let mut pids_after = processes_with("nvim-pilot-dbg-")?;
     pids_after.sort();
     assert_eq!(
         pids_after, pids_with_existing,
@@ -8967,7 +8970,7 @@ mod u4_prompt_tests {
 
     use rmcp::handler::server::wrapper::Parameters;
 
-    use crate::NeovimMcpServer;
+    use crate::NvimPilotServer;
     use crate::server::tools::{ExecuteLuaRequest, ExecutionStatusRequest};
 
     use super::*;
@@ -8986,7 +8989,7 @@ mod u4_prompt_tests {
         if plugin {
             let lua_path = format!("{}/?.lua;", lua_dir.display());
             init.push_str(&format!(
-                "package.path = {lua_path:?} .. package.path\nlocal ui = require('nvim-mcp.ui')\nui.configure_prompt_recovery({{ auto_dismiss = {} }})\n",
+                "package.path = {lua_path:?} .. package.path\nlocal ui = require('nvim-pilot.ui')\nui.configure_prompt_recovery({{ auto_dismiss = {} }})\n",
                 if plugin_grant { "true" } else { "false" }
             ));
         }
@@ -9015,7 +9018,7 @@ mod u4_prompt_tests {
     }
 
     async fn exec(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         code: &str,
         timeout_ms: u64,
         interaction: &str,
@@ -9024,7 +9027,7 @@ mod u4_prompt_tests {
     }
 
     async fn exec_with_format(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         code: &str,
         format: Option<&str>,
         timeout_ms: u64,
@@ -9043,7 +9046,7 @@ mod u4_prompt_tests {
     }
 
     async fn status(
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         execution_id: Option<String>,
         after_revision: Option<u64>,
         wait_ms: Option<u64>,
@@ -9063,7 +9066,7 @@ mod u4_prompt_tests {
     async fn plugin_consumed(sandbox: &Sandbox) -> u64 {
         sandbox
             .eval(
-                "local ok, ui = pcall(require, 'nvim-mcp.ui'); if not ok then return { consumed_total = -1 } end; local obs = ui.prompt_observe(); return { consumed_total = obs.consumed_total or 0 }",
+                "local ok, ui = pcall(require, 'nvim-pilot.ui'); if not ok then return { consumed_total = -1 } end; local obs = ui.prompt_observe(); return { consumed_total = obs.consumed_total or 0 }",
                 &json!({}),
                 Duration::from_secs(2),
             )
@@ -9090,7 +9093,7 @@ mod u4_prompt_tests {
     async fn test_u4_working_instance_plugin_guarded_consume_positive() -> TestResult {
         let _serial = serial();
         let sandbox = plugin_sandbox("u4-working-positive", true, true).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_prompt_recovery(true);
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let started = Instant::now();
@@ -9153,7 +9156,7 @@ mod u4_prompt_tests {
 
         // Server local grant missing: observe only, no input is sent.
         let sandbox = plugin_sandbox("u4-server-grant-missing", true, true).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()));
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()));
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let result = exec(
             &server,
@@ -9180,7 +9183,7 @@ mod u4_prompt_tests {
 
         // Target plugin local grant missing.
         let sandbox = plugin_sandbox("u4-plugin-grant-missing", true, false).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_prompt_recovery(true);
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let result = exec_with_format(
@@ -9203,7 +9206,7 @@ mod u4_prompt_tests {
 
         // Target plugin missing entirely.
         let sandbox = plugin_sandbox("u4-plugin-missing", false, false).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_prompt_recovery(true);
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let result = exec(
@@ -9220,7 +9223,7 @@ mod u4_prompt_tests {
 
         // Grant revoked between the two confirmation samples: no input sent.
         let sandbox = plugin_sandbox("u4-grant-revoked", true, true).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_prompt_recovery(true);
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let result = exec(
@@ -9245,7 +9248,7 @@ mod u4_prompt_tests {
         // Cancelling the initial MCP request revokes the automatic permission
         // before the prompt confirmation, so nothing is consumed.
         let sandbox = plugin_sandbox("u4-request-cancelled", true, true).await?;
-        let server = NeovimMcpServer::with_connect_mode(Some("manual".to_string()))
+        let server = NvimPilotServer::with_connect_mode(Some("manual".to_string()))
             .with_prompt_recovery(true);
         server.install_client("u4-conn", Arc::new(sandbox.client().clone()));
         let task_server = server.clone();

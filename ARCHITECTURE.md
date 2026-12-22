@@ -1,8 +1,8 @@
-# nvim-mcp 架构详解
+# nvim-pilot 架构详解
 
 ## 1. 项目概述
 
-nvim-mcp 是一个基于 Rust 的 MCP (Model Context Protocol) 服务器，作为 AI 助手与 Neovim 编辑器之间的桥梁。
+nvim-pilot 是一个基于 Rust 的 MCP (Model Context Protocol) 服务器，作为 AI 助手与 Neovim 编辑器之间的桥梁。
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -13,7 +13,7 @@ nvim-mcp 是一个基于 Rust 的 MCP (Model Context Protocol) 服务器，作�
                                  │ MCP Protocol (stdio / HTTP)
                                  │
 ┌────────────────────────────────▼────────────────────────────────────────────┐
-│                           nvim-mcp Server (Rust)                            │
+│                           nvim-pilot Server (Rust)                            │
 │  ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐  │
 │  │   Static Tools      │  │   Hybrid Router     │  │  Dynamic Tools      │  │
 │  │   (内置工具)         │  │   (tool routing)    │  │  (Lua-discovered)   │  │
@@ -30,7 +30,7 @@ nvim-mcp 是一个基于 Rust 的 MCP (Model Context Protocol) 服务器，作�
 │                              Neovim Instances                               │
 │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐          │
 │  │  Project A/tmux  │  │  Project B/tmux  │  │  Project C/tmux  │          │
-│  │  /tmp/nvim-mcp.  │  │  /tmp/nvim-mcp.  │  │  /tmp/nvim-mcp.  │          │
+│  │  /tmp/nvim-pilot.  │  │  /tmp/nvim-pilot.  │  │  /tmp/nvim-pilot.  │          │
 │  │  project-a.*.sock│  │  project-b.*.sock│  │  project-c.*.sock│          │
 │  └──────────────────┘  └──────────────────┘  └──────────────────┘          │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -45,7 +45,7 @@ nvim-mcp 是一个基于 Rust 的 MCP (Model Context Protocol) 服务器，作�
 ```mermaid
 sequenceDiagram
     participant User as 用户 / Agent
-    participant Srv as nvim-mcp (CLI 或 MCP)
+    participant Srv as nvim-pilot (CLI 或 MCP)
     participant Disc as Discovery
     participant Nvim as Neovim 实例
 
@@ -100,13 +100,13 @@ sequenceDiagram
 ### 3.2 Socket 文件命名规则
 
 ```rust
-// 插件入口: lua/nvim-mcp/init.lua
-// {temp_dir}/nvim-mcp.{escaped_project_path}.{pid}.sock
+// 插件入口: lua/nvim-pilot/init.lua
+// {temp_dir}/nvim-pilot.{escaped_project_path}.{pid}.sock
 
 // 实际示例:
-// /tmp/nvim-mcp.%home%user%projects%myapp.12345.sock
-// /tmp/nvim-mcp.%home%user%projects%myapp.12346.sock  ← 同项目多实例
-// /tmp/nvim-mcp.%home%user%work%other.23456.sock      ← 不同项目
+// /tmp/nvim-pilot.%home%user%projects%myapp.12345.sock
+// /tmp/nvim-pilot.%home%user%projects%myapp.12346.sock  ← 同项目多实例
+// /tmp/nvim-pilot.%home%user%work%other.23456.sock      ← 不同项目
 ```
 
 解析时按末尾数字段拆出 PID，并把转义根作为整体比较，不把项目路径拼进
@@ -116,11 +116,11 @@ glob。百分号转义存在碰撞，命中后用实时 cwd 与 git root 复核�
 
 ```mermaid
 flowchart TD
-    A[nvim-mcp 启动或 instances 查询] --> B{来源}
+    A[nvim-pilot 启动或 instances 查询] --> B{来源}
     B -->|插件 Socket| C[按 PID 与转义根筛选]
     B -->|原生 Socket| D[扫描受信任的运行目录]
     B -->|$NVIM / 显式地址| E[直接作为候选]
-    B -->|sandbox / NVIM_MCP_DISABLE| X[排除]
+    B -->|sandbox / NVIM_PILOT_DISABLE| X[排除]
 
     C --> F[限时最小探测]
     D --> F
@@ -179,7 +179,7 @@ flowchart TD
 
 ```mermaid
 classDiagram
-    class NeovimMcpServer {
+    class NvimPilotServer {
         +DashMap~String, ConnectionRecord~ nvim_clients
         +HybridToolRouter hybrid_router
         +Arc~DebugSession~ debug_session
@@ -246,12 +246,12 @@ classDiagram
         +String connection_id
     }
 
-    NeovimMcpServer --> ConnectionRecord : owns
+    NvimPilotServer --> ConnectionRecord : owns
     ConnectionRecord --> InstanceIdentity : carries
-    NeovimMcpServer ..> ConnectionSnapshot : produces
-    NeovimMcpServer ..> PinnedConnection : pins per call
-    NeovimMcpServer --> HybridToolRouter : uses
-    NeovimMcpServer --> SessionStartup : per HTTP session
+    NvimPilotServer ..> ConnectionSnapshot : produces
+    NvimPilotServer ..> PinnedConnection : pins per call
+    NvimPilotServer --> HybridToolRouter : uses
+    NvimPilotServer --> SessionStartup : per HTTP session
     HybridToolRouter --> DynamicToolsStorage : owns
 ```
 
@@ -375,8 +375,8 @@ graph TB
         MCP3[Resource Handler]
     end
 
-    subgraph "nvim-mcp Core"
-        CORE1[NeovimMcpServer]
+    subgraph "nvim-pilot Core"
+        CORE1[NvimPilotServer]
         CORE2[HybridToolRouter]
         CORE3[Connection Manager]
     end
@@ -479,12 +479,12 @@ pub nvim_clients: Arc<DashMap<String, Box<dyn NeovimClientTrait + Send>>>
 # ============ Terminal 1: Project A ============
 cd ~/projects/web-app
 nvim src/main.ts
-# 自动生成 socket: /tmp/nvim-mcp.%home%user%projects%web-app.12345.sock
+# 自动生成 socket: /tmp/nvim-pilot.%home%user%projects%web-app.12345.sock
 
 # ============ Terminal 2: Project B ============
 cd ~/projects/api-server
 nvim src/server.rs
-# 自动生成 socket: /tmp/nvim-mcp.%home%user%projects%api-server.67890.sock
+# 自动生成 socket: /tmp/nvim-pilot.%home%user%projects%api-server.67890.sock
 
 # ============ Terminal 3: MCP Server ============
 # 场景 1: 在 Project A 目录启动 → 只连接 web-app 的 Neovim
@@ -544,7 +544,7 @@ cargo run -- --connect manual
   普通连接发现。实现使用私有 Unix 套接字监听而非嵌入式 RPC 通道，以便
   直接复用现有 nvim-rs 连接与超时逻辑；隔离仍由私有目录和随机套接字保证。
 - 可执行文件固定为 `nvim`；清除继承的 `NVIM`、`NVIM_LISTEN_ADDRESS`、
-  `NVIM_APPNAME`；设置 `NVIM_MCP_DISABLE=1`，本项目插件不会在实验中启动
+  `NVIM_APPNAME`；设置 `NVIM_PILOT_DISABLE=1`，本项目插件不会在实验中启动
   自己的 RPC 服务。
 - 只清理本服务创建的子进程和私有目录，不使用调用方传入的 PID 或路径；
   销毁期间子进程句柄保持所有权，取消销毁不会遗留进程。
@@ -581,12 +581,12 @@ cargo run -- --connect manual
 | --- | --- |
 | `explicit` | 调用方给出的地址（`--connect`、`--listen`） |
 | `environment` | `$NVIM` 指向的原生地址 |
-| `plugin` | 插件在项目目录生成的 `nvim-mcp.{escaped}.{pid}.sock` |
+| `plugin` | 插件在项目目录生成的 `nvim-pilot.{escaped}.{pid}.sock` |
 | `native` | 当前用户运行目录中的原生 Socket（优先 `XDG_RUNTIME_DIR`，其次 `TMPDIR`/`/tmp`） |
 
 探测规则：并发上限 8，单目标 2 秒，整轮 5 秒；超预算时返回已确认结果并
 附不完整警告。探测只读，不加载插件、不切换窗口、不删除文件。无法确认
-属主的 Socket、链接和普通文件被跳过。`NVIM_MCP_DISABLE` 与沙箱私有路径
+属主的 Socket、链接和普通文件被跳过。`NVIM_PILOT_DISABLE` 与沙箱私有路径
 一律排除。
 
 ### 12.2 身份与工作区
@@ -621,7 +621,7 @@ cargo run -- --connect manual
 
 ### 12.5 CLI 与 MCP 一致性
 
-`nvim-mcp instances list|inspect|status|watch|resolve` 与 MCP 的
+`nvim-pilot instances list|inspect|status|watch|resolve` 与 MCP 的
 `list_instances`、`inspect_instance`、`connection_status`、
 `resolve_instance` 使用同一发现与选择实现，输出相同的进程集合。CLI
 不启动 stdio 服务，也不隐式注册连接。`watch` 先输出快照，随后每行一个

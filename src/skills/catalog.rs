@@ -31,12 +31,12 @@ const ASYNC_EXECUTION_PATH: &str = "references/async-execution.md";
 
 pub const SKILLS: &[Skill] = &[
     Skill {
-        name: "nvim-mcp",
+        name: "nvim-pilot",
         summary: "Connect to verified Neovim instances, read/subscribe to resources and configure opt-in edit hooks",
         files: &[
             SkillFile {
                 relative_path: "SKILL.md",
-                contents: include_str!("../../skills/nvim-mcp/SKILL.md"),
+                contents: include_str!("../../skills/nvim-pilot/SKILL.md"),
             },
             SkillFile {
                 relative_path: CONNECTION_SAFETY_PATH,
@@ -377,7 +377,7 @@ mod tests {
         assert_eq!(names.len(), 10);
         assert_eq!(unique.len(), names.len());
         for expected in [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-context",
             "nvim-debug",
             "nvim-plugin-dev",
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn interaction_state_reference_is_expanded_for_role_skills() {
         let role_skills = [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-debug",
             "nvim-plugin-dev",
             "nvim-performance",
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn repair_async_and_plugin_state_references_follow_role_matrix() {
-        for name in ["nvim-mcp", "nvim-debug", "nvim-config-fix"] {
+        for name in ["nvim-pilot", "nvim-debug", "nvim-config-fix"] {
             let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
             let repair = skill
                 .files
@@ -555,7 +555,7 @@ mod tests {
                 "{name} SKILL.md must point to authorized-repair"
             );
         }
-        for name in ["nvim-mcp", "nvim-debug"] {
+        for name in ["nvim-pilot", "nvim-debug"] {
             let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
             let async_guide = skill
                 .files
@@ -581,7 +581,7 @@ mod tests {
                 .any(|file| file.relative_path == "references/async-execution.md");
             assert_eq!(
                 has_async,
-                matches!(skill.name, "nvim-mcp" | "nvim-debug"),
+                matches!(skill.name, "nvim-pilot" | "nvim-debug"),
                 "{} async-execution distribution",
                 skill.name
             );
@@ -591,7 +591,7 @@ mod tests {
                 .any(|file| file.relative_path == "references/authorized-repair.md");
             assert_eq!(
                 has_repair,
-                matches!(skill.name, "nvim-mcp" | "nvim-debug" | "nvim-config-fix"),
+                matches!(skill.name, "nvim-pilot" | "nvim-debug" | "nvim-config-fix"),
                 "{} authorized-repair distribution",
                 skill.name
             );

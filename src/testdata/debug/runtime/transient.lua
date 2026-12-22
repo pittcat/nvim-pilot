@@ -8,7 +8,7 @@ function M.run_cycles(cycles, delay_ms)
     local state = { done = false, winids = {}, cycles = cycles }
     local function publish()
         state.completed_at_ms = state.done and math.floor(vim.uv.hrtime() / 1e6) or nil
-        vim.g.nvim_mcp_transient_state = vim.json.encode(state)
+        vim.g.nvim_pilot_transient_state = vim.json.encode(state)
     end
     publish()
     local function step(index)
@@ -48,8 +48,8 @@ end
 
 function M.state()
     local result = { done = false, winids = {} }
-    if type(vim.g.nvim_mcp_transient_state) == "string" and vim.g.nvim_mcp_transient_state ~= "" then
-        local ok, decoded = pcall(vim.json.decode, vim.g.nvim_mcp_transient_state)
+    if type(vim.g.nvim_pilot_transient_state) == "string" and vim.g.nvim_pilot_transient_state ~= "" then
+        local ok, decoded = pcall(vim.json.decode, vim.g.nvim_pilot_transient_state)
         if ok and type(decoded) == "table" then
             result = decoded
         end

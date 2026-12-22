@@ -17,7 +17,7 @@ use rmcp::{
 };
 use tokio::time::sleep;
 
-const BIN: &str = env!("CARGO_BIN_EXE_nvim-mcp");
+const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 #[derive(Clone)]
 struct TestClient {
@@ -425,7 +425,7 @@ async fn stdio_subscriptions_notify_read_reread_and_cleanup()
             "exec_lua",
             json!({
                 "connection_id": inspect_id,
-                "code": "local s=package.loaded['nvim_mcp.events_state']; return s and vim.tbl_count(s.channels) or 0",
+                "code": "local s=package.loaded['nvim_pilot.events_state']; return s and vim.tbl_count(s.channels) or 0",
                 "format": "json"
             }),
         ))
@@ -1464,7 +1464,7 @@ async fn c4_c6_c7_pty_screen_resource_read_fixed_frame_and_subscription()
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn c4_c6_c7_kitty_screen_resource_read_and_subscription()
 -> Result<(), Box<dyn std::error::Error>> {
     let (service, handler) = start_manual_service().await?;
@@ -1534,7 +1534,7 @@ async fn c4_c6_c7_kitty_screen_resource_read_and_subscription()
 }
 
 #[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop runners"]
+#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
 async fn c4_c6_c7_kitty_http_screen_resource_read_and_subscription()
 -> Result<(), Box<dyn std::error::Error>> {
     let port = free_port();

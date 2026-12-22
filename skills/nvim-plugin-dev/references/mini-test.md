@@ -94,14 +94,14 @@ paths and never require MCP, a live server or network access. The runner:
   baselines are refused with `exit 4` and a specific `reason`; baseline images
   are never created or refreshed;
 - executes the selected test file once, checks each case ran exactly once and
-  writes structured JSON to `NVIM_MCP_RESULT_PATH` (default
+  writes structured JSON to `NVIM_PILOT_RESULT_PATH` (default
   `tests/regression_result.json`) with `case_id`, `assertion_id`, `expected`,
   `actual`, messages, captured signal notes and cleanup state;
 - exits 0 for a pass, 1 for the expected assertion failure, 3 for BLOCKED
   environment problems and 4 for invalid test input.
 
 Environment knobs: `NVIM_PLUGIN_ROOT`, `NVIM_PLUGIN_DEPS`,
-`NVIM_MCP_TEST_FILE`, `NVIM_MCP_CASE_ID`, `NVIM_MCP_ASSERTION_ID`,
-`NVIM_MCP_PLUGIN_MODULE` and `NVIM_MCP_RESULT_PATH`. Wait for real completion
+`NVIM_PILOT_TEST_FILE`, `NVIM_PILOT_CASE_ID`, `NVIM_PILOT_ASSERTION_ID`,
+`NVIM_PILOT_PLUGIN_MODULE` and `NVIM_PILOT_RESULT_PATH`. Wait for real completion
 signals with bounded deadlines; never replace a wait with a fixed sleep or
 assert only main-grid text instead of floating-window state.

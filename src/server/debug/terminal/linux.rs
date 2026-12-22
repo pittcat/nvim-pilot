@@ -90,7 +90,7 @@ pub fn capture_x11_window(
         Ok(bytes) => Ok(bytes),
         Err(import_error) => {
             let dir = tempfile::Builder::new()
-                .prefix("nvim-mcp-xwc-")
+                .prefix("nvim-pilot-xwc-")
                 .tempdir()
                 .map_err(|error| {
                     ArtifactError::Unavailable(format!("cannot prepare xwd buffer: {error}"))

@@ -6,13 +6,13 @@
 
 > 在客户端侧修正 Lua 生成策略
 
-这条建议针对的不是 Rust 服务端本身的崩溃问题，而是**上游客户端/agent 在调用 `exec_lua` 时，经常生成错误、不兼容、或者缺少约束的 Lua 代码**，导致请求虽然成功到达 `nvim-mcp`，但在目标 Neovim 中执行时失败。
+这条建议针对的不是 Rust 服务端本身的崩溃问题，而是**上游客户端/agent 在调用 `exec_lua` 时，经常生成错误、不兼容、或者缺少约束的 Lua 代码**，导致请求虽然成功到达 `nvim-pilot`，但在目标 Neovim 中执行时失败。
 
 换句话说，问题不是：
 
-- `nvim-mcp` 不会转发请求
-- `nvim-mcp` 不能连接 Neovim
-- `nvim-mcp` 的 `exec_lua` 工具完全不可用
+- `nvim-pilot` 不会转发请求
+- `nvim-pilot` 不能连接 Neovim
+- `nvim-pilot` 的 `exec_lua` 工具完全不可用
 
 问题是：
 
@@ -32,9 +32,9 @@
 
 当前链路可以概括为：
 
-`Agent/客户端 -> MCP 调用 -> nvim-mcp -> exec_lua -> Neovim -> 返回结果`
+`Agent/客户端 -> MCP 调用 -> nvim-pilot -> exec_lua -> Neovim -> 返回结果`
 
-这里 `nvim-mcp` 的职责是：
+这里 `nvim-pilot` 的职责是：
 
 - 接收 `exec_lua` 请求
 - 把 `code` 原样转发给 Neovim 执行
@@ -42,9 +42,9 @@
 
 这意味着：
 
-**`nvim-mcp` 默认并不负责“理解这段 Lua 是否写对了”。**
+**`nvim-pilot` 默认并不负责“理解这段 Lua 是否写对了”。**
 
-如果客户端传入的是错误 Lua，`nvim-mcp` 也会照样执行，然后把 Neovim 返回的错误抛回去。
+如果客户端传入的是错误 Lua，`nvim-pilot` 也会照样执行，然后把 Neovim 返回的错误抛回去。
 
 ### 2.2 从日志里看到的具体现象
 
@@ -100,7 +100,7 @@ Vim:E6100: "runtime" is not a valid stdpath
 
 从职责边界看：
 
-- `nvim-mcp` 是执行器
+- `nvim-pilot` 是执行器
 - Neovim 是目标运行时
 - 客户端/agent 是代码生成者和策略制定者
 
@@ -192,7 +192,7 @@ return {
 例如虚拟文本，建议客户端统一使用固定模板：
 
 ```lua
-local ns = vim.api.nvim_create_namespace("nvim-mcp")
+local ns = vim.api.nvim_create_namespace("nvim-pilot")
 return vim.api.nvim_buf_set_extmark(0, ns, 0, 0, {
   virt_text = {{"example", "Comment"}},
 })
@@ -480,7 +480,7 @@ return vim.api.nvim_buf_set_extmark(0, ns, 0, 0, {
 
 这说明：
 
-- 不是 `nvim-mcp` 服务端自己拼错代码
+- 不是 `nvim-pilot` 服务端自己拼错代码
 - 不是 Rust 层把参数改坏了
 - 而是 agent 生成并发送了错误 Lua
 
@@ -550,4 +550,4 @@ return vim.api.nvim_buf_set_extmark(0, ns, 0, 0, {
 - 减少 `-32603`
 - 减少 session resume 失败
 - 减少 HTTP 500
-- 提升 agent 调用 `nvim-mcp` 的稳定性、可预测性和可维护性
+- 提升 agent 调用 `nvim-pilot` 的稳定性、可预测性和可维护性

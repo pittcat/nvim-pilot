@@ -41,7 +41,7 @@ async fn run_probe_suite() -> Result<Value, String> {
         .kill_on_drop(true)
         .current_dir(dir.path())
         .args(["--headless", "--clean", "-u", "NONE", "-l", FIXTURE])
-        .env("NVIM_MCP_PROBE_MODE", "suite")
+        .env("NVIM_PILOT_PROBE_MODE", "suite")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let output = tokio::time::timeout(Duration::from_secs(20), command.output())
@@ -259,7 +259,7 @@ fn spawn_target_with_osv(dir: &std::path::Path) -> Result<(TargetGuard, String),
             "--cmd",
             &rtp,
         ])
-        .env("NVIM_MCP_PROBE_MODE", "library")
+        .env("NVIM_PILOT_PROBE_MODE", "library")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

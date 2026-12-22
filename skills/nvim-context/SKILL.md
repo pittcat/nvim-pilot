@@ -1,6 +1,6 @@
 ---
 name: nvim-context
-description: Explain the current cursor, selection or unsaved buffer content in the connected Neovim instance with buffer IDs and exact line ranges. Use when the user asks what is under the cursor, what is selected, what changed but is not saved, or asks for a code explanation that must match the editor. Do not use for editor configuration faults (use nvim-debug) or connection setup (use nvim-mcp).
+description: Explain the current cursor, selection or unsaved buffer content in the connected Neovim instance with buffer IDs and exact line ranges. Use when the user asks what is under the cursor, what is selected, what changed but is not saved, or asks for a code explanation that must match the editor. Do not use for editor configuration faults (use nvim-debug) or connection setup (use nvim-pilot).
 ---
 
 # Read context from the editor

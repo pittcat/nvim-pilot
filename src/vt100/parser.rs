@@ -1,8 +1,9 @@
+// Vendored from vt100 0.15.2 (MIT, see src/vt100/LICENSE and UPSTREAM.md).
 /// A parser for terminal output which produces an in-memory representation of
 /// the terminal contents.
 pub struct Parser {
     parser: vte::Parser,
-    screen: crate::screen::Screen,
+    screen: crate::vt100::screen::Screen,
 }
 
 impl Parser {
@@ -12,8 +13,8 @@ impl Parser {
     pub fn new(rows: u16, cols: u16, scrollback_len: usize) -> Self {
         Self {
             parser: vte::Parser::new(),
-            screen: crate::screen::Screen::new(
-                crate::grid::Size { rows, cols },
+            screen: crate::vt100::screen::Screen::new(
+                crate::vt100::grid::Size { rows, cols },
                 scrollback_len,
             ),
         }
@@ -50,7 +51,7 @@ impl Parser {
     /// Returns a reference to a `Screen` object containing the terminal
     /// state.
     #[must_use]
-    pub fn screen(&self) -> &crate::screen::Screen {
+    pub fn screen(&self) -> &crate::vt100::screen::Screen {
         &self.screen
     }
 }

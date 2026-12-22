@@ -1,19 +1,19 @@
 {
   "mcpServers": {
-    "nvim-mcp-stdio": {
+    "nvim-pilot-stdio": {
       "type": "stdio",
-      "command": "/Users/pittcat/Dev/Rust/nvim-mcp/target/release/nvim-mcp",
+      "command": "/Users/pittcat/Dev/Rust/nvim-pilot/target/release/nvim-pilot",
       "args": [
         "--connect",
         "auto",
         "--log-file",
-        "./nvim-mcp.log",
+        "./nvim-pilot.log",
         "--log-level",
         "debug"
       ],
       "env": {}
     },
-    "nvim-mcp-http": {
+    "nvim-pilot-http": {
       "type": "http",
       "url": "http://127.0.0.1:8080/mcp"
     }

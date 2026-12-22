@@ -11,7 +11,7 @@ arbitrary code or add a callback attribution mechanism. Follow
 
 ## Before starting
 
-1. Identify and bind one instance through `nvim-mcp` evidence: verified pid,
+1. Identify and bind one instance through `nvim-pilot` evidence: verified pid,
    working directory, buffer and connection generation. A socket path alone is
    not proof. If two instances share the directory or project, stop and ask
    the user to choose an explicit connection; every candidate must report no
@@ -21,7 +21,7 @@ arbitrary code or add a callback attribution mechanism. Follow
    capability) must not be requested or promised as an available workflow.
    Capture requires capture protocol 3 (or explicit filtered-error capability);
    an older protocol-2 plugin is rejected with `plugin_incompatible` before a
-   reservation, so ask the user to update `lua/nvim-mcp` on the target instead
+   reservation, so ask the user to update `lua/nvim-pilot` on the target instead
    of downgrading the filtering boundary. The original standalone `debug_ui`
    grant remains a separate tool and does not replace capture consent.
 3. Choose the smallest scopes that answer the question:
@@ -37,8 +37,8 @@ arbitrary code or add a callback attribution mechanism. Follow
      missing capability and keep a callback's identity `unknown` instead of
      requesting an unsupported scope.
 4. Explain the requested target, scopes, duration and the read-only window
-   before starting. The target must show the local `nvim-mcp.ui` confirmation
-   prompt. Never set or simulate `nvim_mcp_ui_auto_decision`, inject approval
+   before starting. The target must show the local `nvim-pilot.ui` confirmation
+   prompt. Never set or simulate `nvim_pilot_ui_auto_decision`, inject approval
    fields, use `exec_lua` to answer the prompt or work around a denial.
 5. There is one capture owner per instance. A second client receives
    `capture_busy`; it must not stop, read or clear the first owner's session.
@@ -73,7 +73,7 @@ explicit new authorization only when the user requests a retry; never switch
 to `exec_lua`, `debug_ui` input or another tool as a silent substitute.
 
 Ask the user to reproduce the fault and, when useful, run a local mark on the
-target: `:NvimMcpDebugMark <label>`. A mark typed by the Agent is recorded with
+target: `:NvimPilotDebugMark <label>`. A mark typed by the Agent is recorded with
 origin `agent`; the target-side mark has origin `local`. Neither proves what
 the user intended by itself. Wait from the last cursor for a marker, error or
 event with `wait`; a timeout returns `timed_out: true` and the last cursor
@@ -153,9 +153,9 @@ the cleanup state exactly:
   command or reconnect check will resolve it;
 - `failed` names the failed step and leaves the warning visible.
 
-Local target commands are under the user's control: `:NvimMcpDebugStatus`
-shows the active authorization, `:NvimMcpDebugStop` stops capture locally and
-`:NvimMcpDebugRevoke` revokes local consent. Revocation, authorization expiry,
+Local target commands are under the user's control: `:NvimPilotDebugStatus`
+shows the active authorization, `:NvimPilotDebugStop` stops capture locally and
+`:NvimPilotDebugRevoke` revokes local consent. Revocation, authorization expiry,
 disconnect, MCP session destruction or a replaced connection generation makes
 later waits and reads fail with `authorization_revoked` or
 `authorization_invalidated`; return no cached evidence after such a response.

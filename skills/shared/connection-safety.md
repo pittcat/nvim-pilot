@@ -1,13 +1,13 @@
 # Connection and safety rules
 
-This file is shared by the nvim-mcp skills. Every skill installs its own copy
+This file is shared by the nvim-pilot skills. Every skill installs its own copy
 as `references/connection-safety.md`, so a skill stays usable when it is
 installed alone.
 
 ## Choose the most specific entry
 
 Match the request to the most specific skill. Connection recovery and instance
-identity belong to `nvim-mcp`; cursor, selection and unsaved content belong to
+identity belong to `nvim-pilot`; cursor, selection and unsaved content belong to
 `nvim-context`; general editor behavior belongs to `nvim-debug`; theme colors,
 palette usage and contrast belong to `nvim-theme-dev`; language server state
 belongs to `nvim-lsp-debug`; plugin changes belong to `nvim-plugin-dev`; timing
@@ -62,7 +62,7 @@ still the channel you validated.
   original identity; it never attaches a replacement process with the same
   address.
 - When the MCP server is unavailable, the standalone CLI answers the same
-  questions: `nvim-mcp instances list`, `inspect`, `status`, `watch` and
+  questions: `nvim-pilot instances list`, `inspect`, `status`, `watch` and
   `resolve`. Add `--json` for machine output. The CLI never registers a
   connection and never starts the service.
 

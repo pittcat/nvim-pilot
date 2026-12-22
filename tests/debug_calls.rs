@@ -75,7 +75,7 @@ async fn set_allow(
     exec_lua(
         session,
         connection_id,
-        "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true",
+        "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true",
     )
     .await?;
     Ok(())
@@ -865,7 +865,7 @@ async fn target_status(
     exec_lua(
         session,
         connection_id,
-        "vim.cmd('NvimMcpDebugStatus'); return vim.g.nvim_mcp_debug_status_text",
+        "vim.cmd('NvimPilotDebugStatus'); return vim.g.nvim_pilot_debug_status_text",
     )
     .await
     .map(|value| value.as_str().unwrap_or_default().to_string())

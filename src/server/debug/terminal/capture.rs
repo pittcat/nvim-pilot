@@ -130,12 +130,12 @@ pub fn capture_kitty_window(
     artifacts: &ArtifactStore,
     owner_id: &str,
 ) -> Result<CaptureOutcome, ArtifactError> {
-    if std::env::var("NVIM_MCP_DISABLE_NATIVE_CAPTURE")
+    if std::env::var("NVIM_PILOT_DISABLE_NATIVE_CAPTURE")
         .ok()
         .is_some_and(|value| value == "1")
     {
         return Err(ArtifactError::Unavailable(
-            "native capture is disabled by NVIM_MCP_DISABLE_NATIVE_CAPTURE; no simulated image is returned"
+            "native capture is disabled by NVIM_PILOT_DISABLE_NATIVE_CAPTURE; no simulated image is returned"
                 .to_string(),
         ));
     }

@@ -12,7 +12,7 @@ use tracing::{debug, instrument};
 
 use crate::logging::request_context_id;
 
-use super::core::NeovimMcpServer;
+use super::core::NvimPilotServer;
 
 /// Prefix added to static tool descriptions that require `connection_id`.
 pub(crate) const CONNECTION_ID_GUIDANCE: &str = "Requires connection_id: use the ID returned by connect after verifying the instance with list_instances, resolve_instance or inspect_instance, or reuse an active binding from connection_status or nvim-connections://.";
@@ -167,7 +167,7 @@ pub trait DynamicTool: Send + Sync {
 #[derive(Clone)]
 pub struct HybridToolRouter {
     /// Static tools from #[tool_router] macro
-    static_router: ToolRouter<NeovimMcpServer>,
+    static_router: ToolRouter<NvimPilotServer>,
 
     /// Static tools description overwrite (if any)
     static_tool_descriptions: HashMap<&'static str, &'static str>,
@@ -186,7 +186,7 @@ pub struct HybridToolRouter {
 impl HybridToolRouter {
     /// Create a new HybridToolRouter with the given static router
     pub fn new(
-        static_router: ToolRouter<NeovimMcpServer>,
+        static_router: ToolRouter<NvimPilotServer>,
         static_tool_descriptions: HashMap<&'static str, &'static str>,
     ) -> Self {
         let static_requires_connection_id = static_router
@@ -375,7 +375,7 @@ impl HybridToolRouter {
     #[instrument(skip(self, server, arguments, _context))]
     pub async fn call_tool(
         &self,
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         tool_name: &str,
         arguments: serde_json::Value,
         _context: RequestContext<RoleServer>,
@@ -442,7 +442,7 @@ impl HybridToolRouter {
     /// replacement channel.
     async fn dispatch_dynamic_tool(
         &self,
-        server: &NeovimMcpServer,
+        server: &NvimPilotServer,
         tool_name: &str,
         arguments: serde_json::Value,
         context_id: &str,
@@ -501,7 +501,7 @@ impl HybridToolRouter {
     }
 
     /// Get reference to static router (for compatibility)
-    pub fn static_router(&self) -> &ToolRouter<NeovimMcpServer> {
+    pub fn static_router(&self) -> &ToolRouter<NvimPilotServer> {
         &self.static_router
     }
 
@@ -536,7 +536,7 @@ impl HybridToolRouter {
 /// Refuse to run a tool looked up under `pinned_generation` when the
 /// connection has since been replaced.
 fn verify_generation(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     pinned_generation: u64,
 ) -> Result<(), McpError> {
@@ -893,7 +893,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_dynamic_tool_strips_connection_id_for_strict_schema() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         server.install_client("conn", Arc::new(RouterStubClient));
         let router = HybridToolRouter::new(
             crate::server::tools::build_tool_router(),
@@ -923,7 +923,7 @@ mod tests {
 
     #[test]
     fn test_dynamic_tool_refuses_replaced_generation() {
-        let server = NeovimMcpServer::new();
+        let server = NvimPilotServer::new();
         let generation = server.install_client("conn", Arc::new(RouterStubClient));
         verify_generation(&server, "conn", generation).expect("same generation passes");
 

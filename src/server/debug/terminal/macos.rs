@@ -21,7 +21,7 @@ pub fn capture_macos_window(
     forbidden: &[&Path],
 ) -> Result<Vec<u8>, ArtifactError> {
     let dir = tempfile::Builder::new()
-        .prefix("nvim-mcp-native-capture-")
+        .prefix("nvim-pilot-native-capture-")
         .tempdir()
         .map_err(|error| {
             ArtifactError::Unavailable(format!("cannot prepare capture buffer: {error}"))

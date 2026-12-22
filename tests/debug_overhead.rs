@@ -91,7 +91,7 @@ async fn set_allow(
     exec_lua(
         session,
         connection_id,
-        "vim.g.nvim_mcp_ui_auto_decision = 'allow'; return true",
+        "vim.g.nvim_pilot_ui_auto_decision = 'allow'; return true",
     )
     .await?;
     Ok(())

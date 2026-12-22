@@ -12,8 +12,8 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'USAGE'
-Usage: NVIM_MCP_SSH_HOST=<alias> NVIM_MCP_SSH_PROJECT=<remote-project> \
-       [NVIM_MCP_SSH_BIN=<remote-binary>] [NVIM_MCP_SSH_CONFIG=<ssh-config>] \
+Usage: NVIM_PILOT_SSH_HOST=<alias> NVIM_PILOT_SSH_PROJECT=<remote-project> \
+       [NVIM_PILOT_SSH_BIN=<remote-binary>] [NVIM_PILOT_SSH_CONFIG=<ssh-config>] \
        scripts/check-ssh-debug.sh
 
 The host alias must already have working non-interactive public-key SSH
@@ -24,8 +24,8 @@ USAGE
   exit 0
 fi
 
-if [[ -z "${NVIM_MCP_SSH_HOST:-}" || -z "${NVIM_MCP_SSH_PROJECT:-}" ]]; then
-  printf '%s\n' 'BLOCKED: set NVIM_MCP_SSH_HOST and NVIM_MCP_SSH_PROJECT to a preconfigured real SSH host and explicit remote project.' >&2
+if [[ -z "${NVIM_PILOT_SSH_HOST:-}" || -z "${NVIM_PILOT_SSH_PROJECT:-}" ]]; then
+  printf '%s\n' 'BLOCKED: set NVIM_PILOT_SSH_HOST and NVIM_PILOT_SSH_PROJECT to a preconfigured real SSH host and explicit remote project.' >&2
   exit 2
 fi
 
@@ -41,10 +41,10 @@ import sys
 import tempfile
 import time
 
-host = os.environ["NVIM_MCP_SSH_HOST"]
-project = os.environ["NVIM_MCP_SSH_PROJECT"]
-remote_bin = os.environ.get("NVIM_MCP_SSH_BIN", "nvim-mcp")
-ssh_config = os.environ.get("NVIM_MCP_SSH_CONFIG", "")
+host = os.environ["NVIM_PILOT_SSH_HOST"]
+project = os.environ["NVIM_PILOT_SSH_PROJECT"]
+remote_bin = os.environ.get("NVIM_PILOT_SSH_BIN", "nvim-pilot")
+ssh_config = os.environ.get("NVIM_PILOT_SSH_CONFIG", "")
 timeout = 20
 failures = []
 passes = []
@@ -169,7 +169,7 @@ def check_clean_stdout():
 def check_binary():
     result = remote(f"{sq(remote_bin)} --version")
     require(result.returncode == 0, f"remote binary failed rc={result.returncode}: {result.stderr.strip()}")
-    require("nvim-mcp" in result.stdout, f"unexpected version output: {result.stdout[:120]!r}")
+    require("nvim-pilot" in result.stdout, f"unexpected version output: {result.stdout[:120]!r}")
     return result.stdout.strip().splitlines()[0]
 
 # 3. Remote MCP stdio protocol in explicit project
@@ -189,7 +189,7 @@ def check_mcp_protocol():
 
 # 4. Missing binary must fail without protocol or local fallback
 def check_missing_binary():
-    command = f"sh -c 'exec /definitely/missing/nvim-mcp-ssh-check --connect manual'"
+    command = f"sh -c 'exec /definitely/missing/nvim-pilot-ssh-check --connect manual'"
     result = remote(command, data=INITIALIZE + "\n")
     require(result.returncode != 0, "missing remote binary unexpectedly succeeded")
     require("serverInfo" not in result.stdout, f"missing binary produced MCP output: {result.stdout[:120]!r}")

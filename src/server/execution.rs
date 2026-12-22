@@ -1046,7 +1046,7 @@ async fn run_execution(task: ExecutionTask) {
 }
 
 const PROMPT_OBSERVE_LUA: &str = r#"
-local ok, mod = pcall(require, "nvim-mcp.ui")
+local ok, mod = pcall(require, "nvim-pilot.ui")
 if not ok then
     return vim.json.encode({ plugin = "missing" })
 end
@@ -1062,7 +1062,7 @@ return vim.json.encode(result)
 
 const PROMPT_CONSUME_LUA: &str = r#"
 local params = vim.json.decode(...)
-local ok, mod = pcall(require, "nvim-mcp.ui")
+local ok, mod = pcall(require, "nvim-pilot.ui")
 if not ok then
     return vim.json.encode({ performed = false, reason = "plugin_missing" })
 end

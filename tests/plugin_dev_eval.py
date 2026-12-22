@@ -991,7 +991,7 @@ def check_g23() -> None:
         )
         require(
             all(key not in env for key in ("NVIM", "NVIM_LISTEN_ADDRESS", "NVIM_APPNAME"))
-            and not any(key.startswith("NVIM_MCP") for key in env),
+            and not any(key.startswith("NVIM_PILOT") for key in env),
             "G23 environment still exposes an MCP/Neovim connection",
         )
     finally:

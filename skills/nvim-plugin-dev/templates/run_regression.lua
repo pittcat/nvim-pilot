@@ -10,11 +10,11 @@ local DEFAULT_ASSERTION_ID = '@ASSERTION_ID@'
 local DEFAULT_PLUGIN_MODULE = '@PLUGIN_MODULE@'
 
 local root = vim.fn.fnamemodify((vim.env.NVIM_PLUGIN_ROOT or vim.fn.getcwd()), ':p'):gsub('/$', '')
-local test_file = vim.env.NVIM_MCP_TEST_FILE or DEFAULT_TEST_FILE
-local case_id = vim.env.NVIM_MCP_CASE_ID or DEFAULT_CASE_ID
-local assertion_id = vim.env.NVIM_MCP_ASSERTION_ID or DEFAULT_ASSERTION_ID
-local plugin_module = vim.env.NVIM_MCP_PLUGIN_MODULE or DEFAULT_PLUGIN_MODULE
-local result_path = vim.env.NVIM_MCP_RESULT_PATH or 'tests/regression_result.json'
+local test_file = vim.env.NVIM_PILOT_TEST_FILE or DEFAULT_TEST_FILE
+local case_id = vim.env.NVIM_PILOT_CASE_ID or DEFAULT_CASE_ID
+local assertion_id = vim.env.NVIM_PILOT_ASSERTION_ID or DEFAULT_ASSERTION_ID
+local plugin_module = vim.env.NVIM_PILOT_PLUGIN_MODULE or DEFAULT_PLUGIN_MODULE
+local result_path = vim.env.NVIM_PILOT_RESULT_PATH or 'tests/regression_result.json'
 
 local report = {
   status = 'blocked',
@@ -120,7 +120,7 @@ local function finish_run()
     if #fails > 0 then failed_cases = failed_cases + 1 end
     for _, fail in ipairs(fails) do
       local text = tostring(fail)
-      local payload = text:match('NVIM_MCP_ASSERT_FAIL (%b{})')
+      local payload = text:match('NVIM_PILOT_ASSERT_FAIL (%b{})')
       local matched = false
       if payload then
         local ok, decoded = pcall(vim.json.decode, payload)

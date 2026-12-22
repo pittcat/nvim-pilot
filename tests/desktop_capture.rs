@@ -1,5 +1,5 @@
 //! Native desktop capture gates: offline checks run here; real X11/Wayland/
-//! macOS window acceptance runs only on the controlled desktop runners
+//! macOS window acceptance runs only on the controlled desktop environment
 //! (see docs/reports/neovim-ui-terminal-verification.md).
 
 mod common;
@@ -57,7 +57,7 @@ async fn t083_t084_offline_capture_unit_gates_are_covered() {
     // Platform-specific window selection, permission and portal refusal logic
     // is covered by the offline unit tests:
     //   cargo test --lib server::debug::terminal::capture
-    // and real desktop evidence requires the self-hosted CI jobs.
+    // and real desktop evidence requires the desktop-acceptance workflow.
     assert!(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/server/debug/terminal/capture.rs")
@@ -66,7 +66,7 @@ async fn t083_t084_offline_capture_unit_gates_are_covered() {
 }
 
 #[tokio::test]
-#[ignore = "requires a real desktop session and native screen capture permission; run on the self-hosted desktop runners"]
+#[ignore = "requires a real desktop session and native screen capture permission; run on the controlled desktop environment (see desktop-acceptance.yaml)"]
 async fn t082_t086_t087_native_window_capture_is_verified_and_session_scoped()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;

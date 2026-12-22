@@ -29,7 +29,7 @@ local function now_ms()
 end
 
 local function call_recorder(method, ...)
-    local ok, mod = pcall(require, "nvim-mcp.recorder")
+    local ok, mod = pcall(require, "nvim-pilot.recorder")
     if not ok or type(mod) ~= "table" or type(mod[method]) ~= "function" then
         return nil
     end
@@ -220,7 +220,7 @@ function M.present(opts)
         if M._requests[challenge] == nil then
             return
         end
-        local hook = vim.g.nvim_mcp_ui_prompt
+        local hook = vim.g.nvim_pilot_ui_prompt
         if type(hook) == "function" then
             local ok, value = pcall(hook, vim.deepcopy(opts))
             if not ok then
@@ -234,7 +234,7 @@ function M.present(opts)
             end
             return
         end
-        local scripted = vim.g.nvim_mcp_ui_auto_decision
+        local scripted = vim.g.nvim_pilot_ui_auto_decision
         if type(scripted) == "string" then
             if scripted == "pending" then
                 -- Deterministic test automation: leave the prompt unanswered.
@@ -247,11 +247,11 @@ function M.present(opts)
             end
             return
         end
-        if vim.g.nvim_mcp_ui_auto_deny == true then
+        if vim.g.nvim_pilot_ui_auto_deny == true then
             answer("deny", "local auto-deny")
             return
         end
-        if vim.fn.has("gui_running") == 0 and vim.env.NVIM_MCP_UI_NONINTERACTIVE == "1" then
+        if vim.fn.has("gui_running") == 0 and vim.env.NVIM_PILOT_UI_NONINTERACTIVE == "1" then
             answer("deny", "non-interactive target")
             return
         end
@@ -266,7 +266,7 @@ function M.present(opts)
             )
         end
         local message = string.format(
-            "nvim-mcp session %s requests %s %s\n"
+            "nvim-pilot session %s requests %s %s\n"
                 .. "target: %s (pid %d)\n"
                 .. "connection: %s generation %s\n"
                 .. "size: %sx%s  expires: %d ms\n"
@@ -504,7 +504,7 @@ end
 --- publishes implemented capabilities; optional collectors report their own
 --- availability.
 local function call_runtime(method, ...)
-    local ok, mod = pcall(require, "nvim-mcp.runtime")
+    local ok, mod = pcall(require, "nvim-pilot.runtime")
     if not ok or type(mod) ~= "table" or type(mod[method]) ~= "function" then
         return {
             error = {
@@ -695,7 +695,7 @@ function M.capture_activate(handle_id)
         }
     end
     -- Controlled fault injection used by isolated tests to verify rollback.
-    if vim.g.nvim_mcp_capture_fail_stage == "activate" then
+    if vim.g.nvim_pilot_capture_fail_stage == "activate" then
         release_capture_owner(owner, "failed", "collector activation failed")
         return {
             error = {
@@ -704,13 +704,13 @@ function M.capture_activate(handle_id)
             },
         }
     end
-    local ok_module, recorder = pcall(require, "nvim-mcp.recorder")
+    local ok_module, recorder = pcall(require, "nvim-pilot.recorder")
     if not ok_module or type(recorder) ~= "table" or type(recorder.start) ~= "function" then
         release_capture_owner(owner, "failed", "collector module missing")
         return {
             error = {
                 code = "collector_module_missing",
-                message = "the nvim-mcp capture recorder module is unavailable",
+                message = "the nvim-pilot capture recorder module is unavailable",
             },
         }
     end
@@ -955,7 +955,7 @@ function M.capture_release(handle_id, reason)
     end
     -- Controlled fault injection: delay only the RPC response after the
     -- release has already been applied on the target.
-    local delay = tonumber(vim.g.nvim_mcp_capture_delay_release_ms) or 0
+    local delay = tonumber(vim.g.nvim_pilot_capture_delay_release_ms) or 0
     if delay > 0 then
         vim.wait(delay)
     end
@@ -1036,7 +1036,7 @@ function M.configure_prompt_recovery(opts)
     M._prompt_recovery = { enabled = opts.auto_dismiss == true }
     if M._prompt_recovery.enabled and not M._prompt_key_watch then
         M._prompt_key_watch = true
-        local ns = vim.api.nvim_create_namespace("nvim-mcp-prompt-recovery")
+        local ns = vim.api.nvim_create_namespace("nvim-pilot-prompt-recovery")
         pcall(vim.on_key, function()
             M._prompt_input_seq = (M._prompt_input_seq or 0) + 1
         end, ns)
@@ -1136,7 +1136,7 @@ end
 
 function M.print_debug_status()
     local text = M.debug_status_text()
-    vim.g.nvim_mcp_debug_status_text = text
+    vim.g.nvim_pilot_debug_status_text = text
     vim.api.nvim_echo({ { text, "None" } }, true, {})
     return text
 end
@@ -1147,39 +1147,39 @@ local function register_commands()
         return
     end
     commands_registered = true
-    pcall(vim.api.nvim_create_user_command, "NvimMcpDebugStatus", function()
+    pcall(vim.api.nvim_create_user_command, "NvimPilotDebugStatus", function()
         M.print_debug_status()
-    end, { desc = "Show active nvim-mcp debug capture and UI authorization" })
-    pcall(vim.api.nvim_create_user_command, "NvimMcpDebugStop", function()
+    end, { desc = "Show active nvim-pilot debug capture and UI authorization" })
+    pcall(vim.api.nvim_create_user_command, "NvimPilotDebugStop", function()
         local result = M.capture_local_stop()
         local owner = M._capture_owner
         local text = result
                 and result.stopped
-                and ("nvim-mcp capture stopped" .. (owner and (" (" .. owner.handle_id .. ")") or ""))
-            or "nvim-mcp capture: no active capture"
-        vim.g.nvim_mcp_debug_status_text = text
+                and ("nvim-pilot capture stopped" .. (owner and (" (" .. owner.handle_id .. ")") or ""))
+            or "nvim-pilot capture: no active capture"
+        vim.g.nvim_pilot_debug_status_text = text
         vim.api.nvim_echo({ { text, "None" } }, true, {})
-    end, { desc = "Stop the active nvim-mcp capture locally" })
-    pcall(vim.api.nvim_create_user_command, "NvimMcpDebugRevoke", function()
+    end, { desc = "Stop the active nvim-pilot capture locally" })
+    pcall(vim.api.nvim_create_user_command, "NvimPilotDebugRevoke", function()
         local owner = M._capture_owner
         local handle = owner and owner.handle_id or M._last_capture_handle
         local text
         if handle then
             M.revoke(handle, "revoked by local user command")
-            text = "nvim-mcp capture revoked (" .. handle .. ")"
+            text = "nvim-pilot capture revoked (" .. handle .. ")"
         else
             M.revoke_all("revoked by local user command")
-            text = "nvim-mcp authorizations revoked"
+            text = "nvim-pilot authorizations revoked"
         end
-        vim.g.nvim_mcp_debug_status_text = text
+        vim.g.nvim_pilot_debug_status_text = text
         vim.api.nvim_echo({ { text, "None" } }, true, {})
-    end, { desc = "Revoke active nvim-mcp debug authorization locally" })
-    pcall(vim.api.nvim_create_user_command, "NvimMcpDebugMark", function(opts)
+    end, { desc = "Revoke active nvim-pilot debug authorization locally" })
+    pcall(vim.api.nvim_create_user_command, "NvimPilotDebugMark", function(opts)
         local label = opts.args and opts.args ~= "" and opts.args or "local-marker"
         local result = M.capture_mark(label)
-        local text = result and result.marked and ("nvim-mcp marker: " .. tostring(label))
-            or "nvim-mcp marker: no active capture"
-        vim.g.nvim_mcp_debug_status_text = text
+        local text = result and result.marked and ("nvim-pilot marker: " .. tostring(label))
+            or "nvim-pilot marker: no active capture"
+        vim.g.nvim_pilot_debug_status_text = text
         vim.api.nvim_echo({ { text, "None" } }, true, {})
     end, { nargs = "*", desc = "Insert a local capture marker for the active session" })
 end

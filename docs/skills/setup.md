@@ -1,12 +1,17 @@
 # Offline setup guide
 
-This guide is embedded in the `nvim-mcp` binary and is readable without the
-source tree, the network, Python or a running Neovim. It covers installing the
+This Nvim Pilot guide is embedded in the `nvim-pilot` binary and is readable
+without the source tree, the network, Python or a running Neovim. It covers installing the
 bundled skills, enabling the Neovim plugin, registering an MCP client, and
 proving that the client found the intended instance.
 
-`nvim-mcp setup` prints this guide. `nvim-mcp --help` prints the shortest
-path. `nvim-mcp skills install --help` explains file operations.
+> **First independent release:** the `pittcat/nvim-pilot` repository URL,
+> crates.io package and Nix flake entry become available with release `0.8.0`
+> (candidate `0.8.0-rc.1`). Until then install from a local checkout and see
+> `docs/migration.md` when upgrading from `nvim-mcp`.
+
+`nvim-pilot setup` prints this guide. `nvim-pilot --help` prints the shortest
+path. `nvim-pilot skills install --help` explains file operations.
 
 ## 1. Install the skills
 
@@ -15,13 +20,13 @@ not need the source tree or the network.
 
 ```bash
 # List the ten entries and their purpose
-nvim-mcp skills list
+nvim-pilot skills list
 
 # Install everything for Codex
-nvim-mcp skills install --dir "$HOME/.agents/skills"
+nvim-pilot skills install --dir "$HOME/.agents/skills"
 
 # Preview one entry for Claude Code
-nvim-mcp skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
+nvim-pilot skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
 ```
 
 Remove `--dry-run` to write. Each entry is installed as
@@ -55,7 +60,7 @@ Rules:
 A custom directory works, but the client must be able to discover it:
 
 ```bash
-nvim-mcp skills install nvim-debug --dir "./my skills"
+nvim-pilot skills install nvim-debug --dir "./my skills"
 ```
 
 Check the Codex and Claude Code skill discovery rules for the directories they
@@ -67,17 +72,17 @@ With `lazy.nvim`, when the binary is not installed yet:
 
 ```lua
 return {
-    "linw1995/nvim-mcp",
+    "pittcat/nvim-pilot",
     build = "cargo install --path .",
     opts = {},
 }
 ```
 
-When `nvim-mcp` is already on `PATH`, avoid a second build:
+When `nvim-pilot` is already on `PATH`, avoid a second build:
 
 ```lua
 return {
-    "linw1995/nvim-mcp",
+    "pittcat/nvim-pilot",
     build = false,
     opts = {},
 }
@@ -86,13 +91,13 @@ return {
 Confirm the client can find the program before relying on `build = false`:
 
 ```bash
-command -v nvim-mcp
-nvim-mcp --version
+command -v nvim-pilot
+nvim-pilot --version
 ```
 
-The plugin entry point is `lua/nvim-mcp/init.lua`; `require("nvim-mcp")`
+The plugin entry point is `lua/nvim-pilot/init.lua`; `require("nvim-pilot")`
 exposes `setup(opts)`. `setup` starts an RPC server on a project-derived path
-such as `/tmp/nvim-mcp.<escaped-project-root>.<pid>.sock`, which is what
+such as `/tmp/nvim-pilot.<escaped-project-root>.<pid>.sock`, which is what
 `get_targets` finds.
 
 Without a plugin manager, start a listening instance manually:
@@ -104,7 +109,7 @@ nvim --listen 127.0.0.1:6666
 The plugin is not required to be found. Without it the server enumerates
 native Neovim sockets under the trusted per-user run directory, honours
 `$NVIM` and accepts explicit `--listen` addresses. Instances started by the
-server's own sandboxes and anything marked `NVIM_MCP_DISABLE` are excluded.
+server's own sandboxes and anything marked `NVIM_PILOT_DISABLE` are excluded.
 A native socket carries no project name, so its workspace is probed before it
 is offered as a candidate.
 
@@ -115,27 +120,26 @@ runs them.
 
 | Client | Command |
 | --- | --- |
-| Codex | `codex mcp add nvim -- nvim-mcp --connect auto` |
-| Claude Code | `claude mcp add --transport stdio --scope local nvim -- nvim-mcp --connect auto` |
+| Codex | `codex mcp add nvim -- nvim-pilot --connect auto` |
+| Claude Code | `claude mcp add --transport stdio --scope local nvim -- nvim-pilot --connect auto` |
 
 `--connect auto` attaches to every plugin socket of the current project.
 Without it the server starts in `manual` mode, and the client connects with
 `get_targets` and `connect`. A specific target skips discovery:
 
 ```bash
-nvim-mcp --connect 127.0.0.1:6666
-nvim-mcp --connect /tmp/nvim.sock
+nvim-pilot --connect 127.0.0.1:6666
+nvim-pilot --connect /tmp/nvim.sock
 ```
 
 Discovery and selection are also available from the CLI without starting the
 MCP server:
 
 ```bash
-nvim-mcp instances list --json
-nvim-mcp instances inspect --all --json
-nvim-mcp instances status --json
-nvim-mcp instances resolve --project . --json
-nvim-mcp instances watch --json
+nvim-pilot instances list --json
+nvim-pilot instances inspect --all --json
+nvim-pilot instances status --json
+nvim-pilot instances watch --json
 ```
 
 The CLI prints the same process set as the MCP tools. `watch` prints a snapshot
@@ -145,7 +149,7 @@ recovered instances.
 For an HTTP server instead of stdio:
 
 ```bash
-nvim-mcp --http-port 8080 --connect auto
+nvim-pilot --http-port 8080 --connect auto
 claude mcp add -s local --transport http nvim http://127.0.0.1:8080
 ```
 
@@ -157,18 +161,18 @@ inherited by another, and an expired session must be initialized again.
 
 When Neovim runs on another machine, install the same binary and plugin there
 and register a fixed SSH stdio command in the local MCP client. The local
-client starts `ssh`, and the remote host starts `nvim-mcp`; all paths, sockets
+client starts `ssh`, and the remote host starts `nvim-pilot`; all paths, sockets
 and sandboxes resolve on the remote host. Never send local socket paths or
 fall back to a local server when the remote command fails.
 
 ```bash
 # Remote installation checks (run from the local machine)
-ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-mcp --version
+ssh -T -o BatchMode=yes nvim-remote -- /home/alice/.local/bin/nvim-pilot --version
 ssh -T -o BatchMode=yes nvim-remote -- true   # stdout must be empty
 
 # Codex registration with a fixed remote command
 codex mcp add nvim-remote -- ssh -T -o BatchMode=yes nvim-remote \
-  -- /home/alice/.local/bin/nvim-mcp --connect manual
+  -- /home/alice/.local/bin/nvim-pilot --connect manual
 ```
 
 Use `--connect manual` and select the remote target through `get_targets`,
@@ -255,7 +259,7 @@ Claude Code (PostToolUse for Edit and Write):
         "hooks": [
           {
             "type": "command",
-            "command": "nvim-mcp hook --project \"$CLAUDE_PROJECT_DIR\""
+            "command": "nvim-pilot hook --project \"$CLAUDE_PROJECT_DIR\""
           }
         ]
       }
@@ -275,7 +279,7 @@ Codex (PostToolUse for apply_patch):
         "hooks": [
           {
             "type": "command",
-            "command": "nvim-mcp hook --project \"$PWD\""
+            "command": "nvim-pilot hook --project \"$PWD\""
           }
         ]
       }
@@ -299,7 +303,7 @@ batch. Remove the hook entry to disable automatic sync. The manual fallback
 works without any hook:
 
 ```bash
-nvim-mcp open --project "$PWD" src/main.rs
+nvim-pilot open --project "$PWD" src/main.rs
 ```
 
 It shows the file with the focus-preserving navigation mode and returns
@@ -320,7 +324,7 @@ list:
   no window. If `publish_findings` is unavailable, findings stay copyable
   text rather than Lua writes.
 - `review_marks` lists, jumps and clears opt-in marks created by
-  `publish_findings` or `nvim-mcp hook --marks`. Saving clears modification
+  `publish_findings` or `nvim-pilot hook --marks`. Saving clears modification
   marks; review marks clear by batch.
 - `nvim-session://{connection_id}` and the other four per-connection
   resources are readable on demand and subscribable when the host supports
@@ -356,7 +360,7 @@ be registered while its server cannot reach any Neovim socket.
 
 | Symptom | Check |
 | --- | --- |
-| Client lists no server | The registered command path; `nvim-mcp --version` |
+| Client lists no server | The registered command path; `nvim-pilot --version` |
 | Connection list is empty | Neovim running, plugin `setup` or a native socket; `list_instances` |
 | Several instances, wrong one used | `inspect_instance` PID/cwd/buffer, then `resolve_instance` |
 | Same project opened twice | Compare PID and `connection_status`; do not merge evidence |
@@ -368,6 +372,6 @@ be registered while its server cannot reach any Neovim socket.
 | Skills not discovered | The directory the client actually reads |
 | Install reports a conflict | Preview, then `--force` for the selected skill |
 
-The agent-facing skills contain the detailed workflows. Start with `nvim-mcp`
+The agent-facing skills contain the detailed workflows. Start with `nvim-pilot`
 for connections, `nvim-context` for buffer content and `nvim-debug` for editor
 behavior.

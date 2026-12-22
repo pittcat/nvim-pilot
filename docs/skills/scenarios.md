@@ -1,6 +1,6 @@
 # Skill scenarios and evidence
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-22.
 
 This file records how each bundled skill and the install path were checked.
 Status labels:
@@ -19,7 +19,7 @@ Status labels:
 | Help, dispatch and exit codes | `cargo test --test skills_cli` | verified: 12 passed |
 | Install, preview and conflicts | `cargo test --test skills_install` | verified: 8 passed |
 | Instance discovery, selection and CLI | `cargo test --test instances_cli` | verified: 14 passed |
-| Private manifest unit tests | `cargo test --bin nvim-mcp skills::` | verified: 23 passed (nine-entry catalog) |
+| Private manifest unit tests | `cargo test --bin nvim-pilot skills::` | verified: 23 passed (nine-entry catalog) |
 | Package and offline install | `scripts/check-skills-package.sh` | verified: nine catalog entries; the Cargo binary passed list/install checks with proxy variables pointed at a closed port and `CARGO_NET_OFFLINE=true`; the Nix binary was skipped |
 | Full regression suite | `./scripts/run-test.sh --no-fail-fast -- --show-output` with `NO_PROXY`/`no_proxy` set to `127.0.0.1,localhost` | verified: 301 passed, 0 failed (241 lib, 23 binary, 14 instances, 3 catalog, 12 CLI, 8 install) |
 
@@ -36,13 +36,70 @@ reinstall skips, a directory that is a file, path-like names and symlinked
 subpaths. The unit tests add an injected mid-write failure that keeps the
 completed files and leaves no temporary file.
 
+## Nvim Pilot 0.8.0-rc.1 migration verification (2026-12-22)
+
+The rename to Nvim Pilot was verified on the working tree against the
+`nvim-pilot` binary. Old `nvim-mcp` names survive only in migration/historical
+records and explicit negative tests (`tests/instances_cli.rs`,
+`tests/skills_install.rs`, `src/neovim/discovery.rs`,
+`src/server/debug/recovery.rs`, `scripts/check-skills-package.sh`).
+
+- **Formatting and Clippy**: `cargo fmt --all -- --check` and
+  `cargo clippy --all-targets --all-features -- -D warnings` passed.
+- **Skill catalog, CLI, install and legacy conflict**:
+  `cargo test --test skills_catalog --test skills_cli --test skills_install`
+  passed 9 + 12 + 16; legacy conflicts blocked writes, `--force` updated nine
+  same-named skills, kept `nvim-mcp`, and the old name was rejected.
+- **CLI, discovery and surface**:
+  `NO_PROXY=127.0.0.1,localhost cargo test --test server_cli --test
+  instances_cli --test surface_cli` passed 7 + 15 + 4; legacy
+  `NVIM_MCP_PLUGIN_DIR` and `require("nvim-mcp")` were rejected while
+  `nvim-pilot` worked.
+- **UI/PTY integration**: `terminal_pty` 4, `terminal_png` 1, `ui_regions` 7
+  (1 ignored Kitty), `ui_scenarios` 3 (3 ignored Kitty), `ui_contract` 2,
+  `ui_protocol` 4, `live_ui` 2 passed; one statusline timing case passed on
+  rerun.
+- **Offline package and install**: `scripts/check-skills-package.sh` passed the
+  Cargo crate and 71 unpacked lib terminal/UI tests, ten-entry offline install,
+  conflicts and old-name rejection; the Nix binary is **BLOCKED** because
+  `nix` is unavailable locally.
+- **Release and workflow gates**: `bash tests/release_checks.sh`,
+  `bash tests/workflow_checks.sh` and `bash tests/install_migration.sh` all
+  passed.
+- **Installed-skill behavior**: isolated
+  `nvim-pilot skills install --dir <tmp>` then `instances list/inspect` and
+  `python3 tests/skills_lua.py <tmp>` verified 10 entries; no-instance inspect
+  exited 1 with an explanation and did not connect or write; Lua checks
+  passed 12.
+- **Plugin and theme skill checks**: `python3 tests/plugin_dev_eval.py`
+  passed 25/25 checks; `cargo test --offline --lib theme` passed 21 theme
+  tests. `tests/live_debug_eval.py` passed 4/5 checks (A01 fixed to expect the
+  ten bundled skills); A04 real PTY prompt timed out on Neovim 0.13, matching
+  the baseline prompt-recovery timing limitation recorded below.
+- **Diagnostics and reduction acceptance**:
+  `tests/accept_diagnostics.py --suite deterministic --json` and
+  `tests/accept_reduction.py --suite deterministic --json` each passed 23/23
+  deterministic cases.
+- **Remaining integration targets**: `debug_*` (except baseline prompt cases),
+  `location_scope`, `resource_subscriptions`, `desktop_*`, `ssh_debug` and
+  `ui_stress` passed. `sandbox_lifecycle`'s changed-directory case fails on
+  this filesystem (inode reuse) and reproduces unchanged on baseline `4d29479`.
+
+The full `--lib` run (excluding `integration_tests`) produced 345 passed and
+9 failed. The same failures reproduce on an untouched baseline `4d29479`
+archive (prompt-recovery timing under Neovim 0.13, directory inode reuse in a
+recovery test, and a cursor forge test that depends on a random token
+containing `0`). They are pre-existing environment/test issues, not caused by
+the rename, and are recorded here rather than marked as passed. Nix and real
+desktop acceptance remain unverified locally.
+
 ## Live MCP session evidence
 
-Recorded 2026-12-15 with `target/debug/nvim-mcp --connect auto` over MCP stdio
+Recorded 2026-12-15 with `target/debug/nvim-pilot --connect auto` over MCP stdio
 (newline-delimited JSON-RPC, protocol `2024-11-05`). The target was Neovim
 `0.13.0-dev+ac8459a`, started as two detached headless instances with
 `-u NONE --headless --listen` on sockets named
-`/tmp/nvim-mcp.%tmp%nvim-mcp-live%project.<pid>.sock` for a temporary git
+`/tmp/nvim-pilot.%tmp%nvim-pilot-live%project.<pid>.sock` for a temporary git
 project. Both instances had `shared.txt` open; instance B had an unsaved first
 line `UNSAVED-MARKER-乙`. The project also contained `big.txt` with 2000
 Chinese lines. Proxy variables were unset. The processes, sockets and fixtures
@@ -70,13 +127,13 @@ neighboring intent.
 
 | Entry | Triggers for | Neighboring intent that stays elsewhere |
 | --- | --- | --- |
-| `nvim-mcp` | connect, attach, recover stale or empty connection | reading buffer text (`nvim-context`) |
+| `nvim-pilot` | connect, attach, recover stale or empty connection | reading buffer text (`nvim-context`) |
 | `nvim-context` | cursor, selection, unsaved content | broken key or option (`nvim-debug`) |
 | `nvim-debug` | keys, options, commands, events, plugins, highlights | LSP attachment (`nvim-lsp-debug`) |
 | `nvim-lsp-debug` | LSP attachment, jump, diagnostics, formatter | plugin fix verification (`nvim-plugin-dev`) |
 | `nvim-plugin-dev` | load a plugin under development, verify a fix | timing or conflict (`nvim-performance`) |
 | `nvim-config-fix` | diagnose and verify a configuration fix on a copy | plugin source changes (`nvim-plugin-dev`) |
-| `nvim-performance` | startup, callback and Lua cost, plugin conflicts | connection setup (`nvim-mcp`) |
+| `nvim-performance` | startup, callback and Lua cost, plugin conflicts | connection setup (`nvim-pilot`) |
 | `generate-safe-nvim-lua` | generate constrained Lua for `exec_lua` | repairing existing Lua (`rewrite-unsafe-nvim-lua`) |
 | `rewrite-unsafe-nvim-lua` | repair existing unsafe or deprecated Lua | fresh generation (`generate-safe-nvim-lua`) |
 
@@ -220,7 +277,7 @@ included.
 2. Covers F1 and AE2. A client registration plus a read-only query against
    one project. Both shipped registration examples were run against isolated
    client configs (`HOME` and `XDG_CONFIG_HOME` pointed at a temporary
-   directory). Codex listed the server with `command: nvim-mcp`,
+   directory). Codex listed the server with `command: nvim-pilot`,
    `args: --connect auto`; Claude Code stored the same command and reported
    `Status: ✔ Connected` once the repository binary was on `PATH`, with no
    Neovim running. The clients were `codex-cli 0.177.4` and `Claude Code
@@ -255,7 +312,7 @@ included.
 - HTTP session isolation and recovery (U3, U6): the server integration tests
   cover two sessions on one process, a session-local manual binding, and
   recovery when the observed target changes. **verified** by
-  `cargo test --bin nvim-mcp`.
+  `cargo test --bin nvim-pilot`.
 - Skill/tool consistency: `src/server/tools.rs`
   (`skills_only_name_existing_tools_and_parameters`) scans every backticked
   identifier in the `SKILL.md` files and requires each to be a real tool name,
@@ -311,7 +368,7 @@ sanitized evidence.
 | U5 review marks | `neovim::integration_tests::test_review_marks_diff_attribution_shift_budget_and_cleanup` covers changed/added/deletion-to-empty marks, line shifts, duplicate sync, agent vs external attribution, save failure/success cleanup, review marks surviving save, batch clear and diff budget; `server::integration_tests::test_review_marks_tool_publish_jump_clear_and_no_source_writes` and `surface_cli::hook_marks_are_opt_in_verified_deduplicated_and_budgeted` cover opt-in, list/jump/clear and no file/buffer writes | verified |
 | U6 subscriptions | `cargo test --test resource_subscriptions` covers stdio read/subscribe/unsubscribe/duplicate/idempotence, five resources, active Quickfix invalidation, burst coalescing, target cleanup after disconnect, HTTP two-session isolation, AE3 unsubscribe isolation and process replacement with no inherited events | verified (run with `NO_PROXY=127.0.0.1,localhost`) |
 | U7 skills | `cargo test --test skills_catalog --test skills_install --test skills_cli` verifies nine entries, standalone self-contained installs outside the source tree, reference resolution, conflict preservation and offline help; `python3 tests/skills_lua.py` verifies Lua skills; shared safety defines old-server fallbacks | verified |
-| Real clients F1-F3 | Claude Code 2.1.348 (`deepseek-v4.1-flash[1m]`) and Codex 0.177.4 (`gpt-6.3-astra`) ran natural-language F1/F2/F3 flows against live tmux-hosted Neovim instances; both preserved terminal focus, published review lists with marks after an explicit publish turn, and produced refreshed/conflict hook reports (Claude batch 3, Codex batch 4). Manual `nvim-mcp open` returned `shown` for a unique instance and `ambiguous_instance` with no state change for two same-project instances. UI screenshots and sanitized tool traces are recorded; clients exposed no subscription calls and used on-demand resource reads instead | verified |
+| Real clients F1-F3 | Claude Code 2.1.348 (`deepseek-v4.1-flash[1m]`) and Codex 0.177.4 (`gpt-6.3-astra`) ran natural-language F1/F2/F3 flows against live tmux-hosted Neovim instances; both preserved terminal focus, published review lists with marks after an explicit publish turn, and produced refreshed/conflict hook reports (Claude batch 3, Codex batch 4). Manual `nvim-pilot open` returned `shown` for a unique instance and `ambiguous_instance` with no state change for two same-project instances. UI screenshots and sanitized tool traces are recorded; clients exposed no subscription calls and used on-demand resource reads instead | verified |
 
 The full suite passed with `NO_PROXY=127.0.0.1,localhost` and
 `no_proxy=127.0.0.1,localhost` (299 lib, 23 binary, 14 instances CLI,
@@ -396,7 +453,7 @@ Detailed evidence, defect table, metrics and limitations are in
 ## Multi-backend UI automation verification (2026-12-17)
 
 The 2026-12-17 plan adds the shared `references/ui-automation.md` reference to
-`nvim-mcp`, `nvim-debug`, `nvim-plugin-dev` and `nvim-config-fix`, plus
+`nvim-pilot`, `nvim-debug`, `nvim-plugin-dev` and `nvim-config-fix`, plus
 multi-backend screen steps, regions/matching, structured results and sandbox
 screen resources/subscriptions. See
 `docs/reports/2026-12-17-multi-backend-ui-automation-verification.md` for the
@@ -428,11 +485,11 @@ observation-only UI scope rules. The deterministic installed-workflow check is
 | Clean install and old-version upgrade | `python3 tests/live_debug_eval.py` (A01); `cargo test --test skills_cli` | verified: clean directory with spaces/Chinese gets nine entries and no tenth shared skill; a simulated old `nvim-debug` conflicts without writes, `--force --dry-run` writes nothing, and `--force` restores current files while preserving user notes |
 | Installed P0 workflow | `python3 tests/live_debug_eval.py` (A02) | verified scripted workflow: real target + MCP session records WinNew/WinClosed window id 1001 at receive sequences 1/2, local marker at sequence 3, reports caller unknown because the requested scopes were events/errors only and no call attribution was granted, and confirms cleanup |
 | Refusal branches | `python3 tests/live_debug_eval.py` (A03) | verified: deny -> `authorization_denied`, timeout -> `authorization_timeout`, missing plugin -> `plugin_missing`, forged approval still denied; every branch leaves `capture: none`, genuine retry succeeds and skill forbids `exec_lua` bypass |
-| Real PTY prompt and local revoke | `python3 tests/live_debug_eval.py` (A04) | verified: terminal Neovim displays target PID, `errors+events` capture scope, 30s/60s window and expiry; typing `y` grants capture; `:NvimMcpDebugStatus` shows active handle/scopes and `:NvimMcpDebugRevoke` clears it to `capture: none`; read after revoke returns `authorization_revoked` without evidence |
+| Real PTY prompt and local revoke | `python3 tests/live_debug_eval.py` (A04) | verified: terminal Neovim displays target PID, `errors+events` capture scope, 30s/60s window and expiry; typing `y` grants capture; `:NvimPilotDebugStatus` shows active handle/scopes and `:NvimPilotDebugRevoke` clears it to `capture: none`; read after revoke returns `authorization_revoked` without evidence |
 | Independent Agent audit and blind scoring | separate history-free evaluation environment | **not run here**: A02/A03 independent Agent audit and U12 blind cases require an evaluator/Agent outside this session; scripted checks do not substitute |
 
 The PTY check emulates terminal replies to Neovim's startup capability/DSR
-queries and sends real `y`, `:NvimMcpDebugStatus` and `:NvimMcpDebugRevoke`
+queries and sends real `y`, `:NvimPilotDebugStatus` and `:NvimPilotDebugRevoke`
 input; it uses a disposable Neovim process and removes it after the run.
 
 

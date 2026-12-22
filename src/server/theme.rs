@@ -11,7 +11,7 @@ use rmcp::ErrorData as McpError;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::core::NeovimMcpServer;
+use super::core::NvimPilotServer;
 use super::debug::{DEFAULT_PROBE_TIMEOUT, MAX_RESPONSE_BYTES, envelope, run_probe, target_value};
 
 pub const LUA_THEME: &str = include_str!("lua/theme.lua");
@@ -204,7 +204,7 @@ fn connection_replaced(connection_id: &str) -> McpError {
 }
 
 fn ensure_generation(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     connection_id: &str,
     generation: u64,
 ) -> Result<(), McpError> {
@@ -217,7 +217,7 @@ fn ensure_generation(
 
 /// Inspect the active cursor in one read-only probe.
 pub async fn inspect_cursor(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: &ThemeCursorRequest,
 ) -> Result<Value, McpError> {
     let pinned = server.get_connection_pinned(&request.connection_id)?;
@@ -235,7 +235,7 @@ pub async fn inspect_cursor(
 
 /// Resolve a batch of highlight group names without creating groups.
 pub async fn get_highlight(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: &ThemeHighlightRequest,
 ) -> Result<Value, McpError> {
     if request.names.len() > MAX_HIGHLIGHT_NAMES {
@@ -491,7 +491,7 @@ fn palette_page_data(
 
 /// Enumerate the current global highlight table, paged by complete records.
 pub async fn get_palette(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: &ThemePaletteRequest,
 ) -> Result<Value, McpError> {
     let limit = request
@@ -936,7 +936,7 @@ fn limit_region_ranges(mut envelope_value: Value, budget: usize) -> Value {
 
 /// Inspect a buffer range page by page, counting codepoints per color.
 pub async fn inspect_region(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: &ThemeRegionRequest,
 ) -> Result<Value, McpError> {
     let limit = request.limit.unwrap_or(512).clamp(1, 512);
@@ -1104,7 +1104,7 @@ fn history_error_to_mcp(error: crate::neovim::ui::HistoryError) -> McpError {
 
 #[allow(clippy::result_large_err)]
 fn color_screen_handle(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     experiment_id: &str,
 ) -> Result<std::sync::Arc<super::debug::session::SandboxHandle>, McpError> {
     use super::debug::sandbox::UiBackend;
@@ -1556,7 +1556,7 @@ fn screen_page_data(
 
 /// Read a fixed frame from a persistent sandbox without touching its lease.
 pub async fn get_screen(
-    server: &NeovimMcpServer,
+    server: &NvimPilotServer,
     request: &ThemeScreenRequest,
 ) -> Result<Value, McpError> {
     let limit = request

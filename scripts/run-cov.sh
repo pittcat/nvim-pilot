@@ -9,13 +9,13 @@ export RUSTFLAGS="-Cinstrument-coverage -Ccodegen-units=1 -Copt-level=0 -Clink-d
 # export RUSTFLAGS="-Cinstrument-coverage -Ccodegen-units=1 -Copt-level=0 -Clink-dead-code -Zpanic_abort_tests -Cpanic=abort"
 # export RUSTDOCFLAGS="-Cpanic=abort"
 export CARGO_TARGET_DIR="./target/coverage"
-export LLVM_PROFILE_FILE="${CARGO_TARGET_DIR}/data/nvim-mcp-%p-%m.profraw"
+export LLVM_PROFILE_FILE="${CARGO_TARGET_DIR}/data/nvim-pilot-%p-%m.profraw"
 
 rm -rf ${CARGO_TARGET_DIR}/data/
 mkdir -p ${CARGO_TARGET_DIR}/data/
 
-cargo clean --package nvim-mcp # Make sure to clean previous builds (Force build.rs to be reruned)
-cargo build --bin nvim-mcp
+cargo clean --package nvim-pilot # Make sure to clean previous builds (Force build.rs to be reruned)
+cargo build --bin nvim-pilot
 cargo test "$@"
 
 echo "Generating code coverage report..."

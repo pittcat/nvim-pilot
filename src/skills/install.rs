@@ -250,7 +250,7 @@ fn stage_file(target: &Path, contents: &str) -> io::Result<NamedTempFile> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "target has no file name"))?;
     let mut temporary = tempfile::Builder::new()
         .prefix(&format!(".{}.", file_name.to_string_lossy()))
-        .suffix(".nvim-mcp-tmp")
+        .suffix(".nvim-pilot-tmp")
         .tempfile_in(parent)?;
     temporary.write_all(contents.as_bytes())?;
     temporary.flush()?;
@@ -422,7 +422,7 @@ mod tests {
             assert_eq!(file.action, Action::Create);
         }
         for name in [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-context",
             "nvim-debug",
             "nvim-plugin-dev",
@@ -440,7 +440,7 @@ mod tests {
     fn role_skills_install_and_upgrade_interaction_reference() {
         let temp = TempDir::new().unwrap();
         for name in [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-debug",
             "nvim-plugin-dev",
             "nvim-performance",
@@ -449,7 +449,7 @@ mod tests {
                 "references/connection-operations.md",
                 "references/interaction-state.md",
             ];
-            if matches!(name, "nvim-mcp" | "nvim-debug") {
+            if matches!(name, "nvim-pilot" | "nvim-debug") {
                 expected_paths.push("references/authorized-repair.md");
                 expected_paths.push("references/async-execution.md");
             }
@@ -577,9 +577,10 @@ mod tests {
         )
         .unwrap();
         assert!(plugin_state.contains("Source, module and side effects"));
-        let nvim_mcp = fs::read_to_string(temp.path().join("nvim-mcp").join("SKILL.md")).unwrap();
-        assert!(nvim_mcp.contains("targets"));
-        assert!(nvim_mcp.contains("resolve_instance"));
+        let nvim_pilot =
+            fs::read_to_string(temp.path().join("nvim-pilot").join("SKILL.md")).unwrap();
+        assert!(nvim_pilot.contains("targets"));
+        assert!(nvim_pilot.contains("resolve_instance"));
 
         // Simulate an older install: conflicting files block the upgrade
         // without force, and force replaces only the conflicting copies.
@@ -587,7 +588,7 @@ mod tests {
             ("nvim-plugin-dev", "SKILL.md"),
             ("nvim-debug", "SKILL.md"),
             ("nvim-debug", "references/plugin-state.md"),
-            ("nvim-mcp", "references/connection-safety.md"),
+            ("nvim-pilot", "references/connection-safety.md"),
         ];
         for (skill, relative) in old_files {
             fs::write(temp.path().join(skill).join(relative), "older copy\n").unwrap();
@@ -610,7 +611,7 @@ mod tests {
         assert!(replaced_plugin_dev.contains("Source, loaded module and residual side effects"));
         let replaced_safety = fs::read_to_string(
             temp.path()
-                .join("nvim-mcp")
+                .join("nvim-pilot")
                 .join("references/connection-safety.md"),
         )
         .unwrap();
@@ -621,7 +622,7 @@ mod tests {
     fn repair_async_and_plugin_state_install_matrix() {
         let temp = TempDir::new().unwrap();
         for name in [
-            "nvim-mcp",
+            "nvim-pilot",
             "nvim-context",
             "nvim-debug",
             "nvim-plugin-dev",
@@ -640,19 +641,19 @@ mod tests {
             assert!(has("references/connection-operations.md"), "{name}");
             assert_eq!(
                 has("references/authorized-repair.md"),
-                matches!(name, "nvim-mcp" | "nvim-debug" | "nvim-config-fix"),
+                matches!(name, "nvim-pilot" | "nvim-debug" | "nvim-config-fix"),
                 "{name} authorized-repair"
             );
             assert_eq!(
                 has("references/async-execution.md"),
-                matches!(name, "nvim-mcp" | "nvim-debug"),
+                matches!(name, "nvim-pilot" | "nvim-debug"),
                 "{name} async-execution"
             );
             assert_eq!(
                 has("references/interaction-state.md"),
                 matches!(
                     name,
-                    "nvim-mcp" | "nvim-debug" | "nvim-plugin-dev" | "nvim-performance"
+                    "nvim-pilot" | "nvim-debug" | "nvim-plugin-dev" | "nvim-performance"
                 ),
                 "{name} interaction-state"
             );
@@ -669,12 +670,12 @@ mod tests {
                 .contents;
             assert_eq!(
                 skill_md.contains("references/async-execution.md"),
-                matches!(name, "nvim-mcp" | "nvim-debug"),
+                matches!(name, "nvim-pilot" | "nvim-debug"),
                 "{name} async reference"
             );
             assert_eq!(
                 skill_md.contains("references/authorized-repair.md"),
-                matches!(name, "nvim-mcp" | "nvim-debug" | "nvim-config-fix"),
+                matches!(name, "nvim-pilot" | "nvim-debug" | "nvim-config-fix"),
                 "{name} repair reference"
             );
             if name == "nvim-config-fix" {
@@ -708,7 +709,7 @@ mod tests {
         assert!(skills.contains(std::ffi::OsStr::new("nvim-debug")));
         assert!(skills.contains(std::ffi::OsStr::new("nvim-context")));
         assert!(execute(&plan, false).failure.is_none());
-        assert!(!temp.path().join("nvim-mcp").exists());
+        assert!(!temp.path().join("nvim-pilot").exists());
     }
 
     #[test]
@@ -740,7 +741,7 @@ mod tests {
     fn reinstall_skips_identical_files_and_preserves_extras() {
         let temp = TempDir::new().unwrap();
         let first = install_all(temp.path());
-        let extra = temp.path().join("nvim-mcp").join("notes.md");
+        let extra = temp.path().join("nvim-pilot").join("notes.md");
         fs::write(&extra, "keep me").unwrap();
 
         let second = plan(&[], temp.path()).unwrap();
@@ -757,7 +758,7 @@ mod tests {
     fn preview_reports_conflicts_without_writing() {
         let temp = TempDir::new().unwrap();
         install_all(temp.path());
-        let modified = temp.path().join("nvim-mcp").join("SKILL.md");
+        let modified = temp.path().join("nvim-pilot").join("SKILL.md");
         fs::write(&modified, "changed").unwrap();
         let plan = plan(&[], temp.path()).unwrap();
         let preview = render_plan(&plan, false);
@@ -783,8 +784,8 @@ mod tests {
 
         let nested = temp.path().join("nested");
         fs::create_dir(&nested).unwrap();
-        fs::write(nested.join("nvim-mcp"), "x").unwrap();
-        assert!(plan(&names(&["nvim-mcp"]), &nested).is_err());
+        fs::write(nested.join("nvim-pilot"), "x").unwrap();
+        assert!(plan(&names(&["nvim-pilot"]), &nested).is_err());
     }
 
     #[cfg(unix)]
@@ -797,11 +798,11 @@ mod tests {
         fs::create_dir(&outside).unwrap();
         let skills = temp.path().join("skills");
         fs::create_dir(&skills).unwrap();
-        let skill = skills.join("nvim-mcp");
+        let skill = skills.join("nvim-pilot");
         fs::create_dir(&skill).unwrap();
         symlink(&outside, skill.join("references")).unwrap();
 
-        let error = plan(&names(&["nvim-mcp"]), &skills).unwrap_err();
+        let error = plan(&names(&["nvim-pilot"]), &skills).unwrap_err();
         assert!(matches!(error, super::InstallError::Symlink { .. }));
 
         let linked_skill = skills.join("nvim-context");
@@ -813,8 +814,8 @@ mod tests {
     #[test]
     fn failure_keeps_completed_files_and_cleans_temporary_files() {
         let temp = TempDir::new().unwrap();
-        let plan = plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
-        let skill_dir = temp.path().join("nvim-mcp");
+        let plan = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
+        let skill_dir = temp.path().join("nvim-pilot");
         fs::create_dir(&skill_dir).unwrap();
         fs::write(skill_dir.join("references"), "not a directory").unwrap();
 
@@ -834,13 +835,13 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .contains(".nvim-mcp-tmp")
+                    .contains(".nvim-pilot-tmp")
             })
             .collect();
         assert!(leftovers.is_empty(), "temporary files left behind");
 
         fs::remove_file(skill_dir.join("references")).unwrap();
-        let retry_plan = super::plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
+        let retry_plan = super::plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
         let retry = execute(&retry_plan, false);
         assert!(retry.failure.is_none(), "{:?}", retry.failure);
         assert!(
@@ -855,8 +856,8 @@ mod tests {
     #[test]
     fn create_never_overwrites_a_target_that_appeared_after_plan() {
         let temp = TempDir::new().unwrap();
-        let plan = plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
-        let skill_dir = temp.path().join("nvim-mcp");
+        let plan = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
+        let skill_dir = temp.path().join("nvim-pilot");
         fs::create_dir(&skill_dir).unwrap();
         let target = skill_dir.join("SKILL.md");
         fs::write(&target, "intruder\n").unwrap();
@@ -873,8 +874,8 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let temp = TempDir::new().unwrap();
-        let plan = plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
-        let skill_dir = temp.path().join("nvim-mcp");
+        let plan = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
+        let skill_dir = temp.path().join("nvim-pilot");
         fs::create_dir(&skill_dir).unwrap();
         let outside = temp.path().join("sentinel");
         fs::write(&outside, "outside\n").unwrap();
@@ -898,11 +899,11 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let temp = TempDir::new().unwrap();
-        let skill_dir = temp.path().join("nvim-mcp");
+        let skill_dir = temp.path().join("nvim-pilot");
         fs::create_dir_all(&skill_dir).unwrap();
         let target = skill_dir.join("SKILL.md");
         fs::write(&target, "user edit\n").unwrap();
-        let plan = plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
+        let plan = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
         assert_eq!(plan.conflicts, vec![target.clone()]);
 
         let outside = temp.path().join("sentinel");
@@ -933,7 +934,7 @@ mod tests {
     fn preview_counts_are_mutually_exclusive() {
         let temp = TempDir::new().unwrap();
         install_all(temp.path());
-        fs::write(temp.path().join("nvim-mcp").join("SKILL.md"), "a").unwrap();
+        fs::write(temp.path().join("nvim-pilot").join("SKILL.md"), "a").unwrap();
         fs::write(
             temp.path()
                 .join("nvim-debug")
@@ -979,13 +980,13 @@ mod tests {
     #[test]
     fn preview_skips_reading_a_large_existing_file() {
         let temp = TempDir::new().unwrap();
-        let skill_dir = temp.path().join("nvim-mcp");
+        let skill_dir = temp.path().join("nvim-pilot");
         fs::create_dir(&skill_dir).unwrap();
         let target = skill_dir.join("SKILL.md");
         let file = fs::File::create(&target).unwrap();
         file.set_len(64 * 1024 * 1024).unwrap();
 
-        let plan = plan(&names(&["nvim-mcp"]), temp.path()).unwrap();
+        let plan = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
         assert_eq!(plan.conflicts, vec![target]);
     }
 }

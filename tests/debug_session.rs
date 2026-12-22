@@ -89,8 +89,8 @@ async fn set_decision(
     decision: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let code = match decision {
-        "clear" => "vim.g.nvim_mcp_ui_auto_decision = nil; return true".to_string(),
-        value => format!("vim.g.nvim_mcp_ui_auto_decision = '{value}'; return true"),
+        "clear" => "vim.g.nvim_pilot_ui_auto_decision = nil; return true".to_string(),
+        value => format!("vim.g.nvim_pilot_ui_auto_decision = '{value}'; return true"),
     };
     session
         .call(
@@ -111,7 +111,7 @@ async fn target_status(
             serde_json::json!({
                 "connection_id": connection_id,
                 "format": "json",
-                "code": "local ok, ui = pcall(require, 'nvim-mcp.ui'); if not ok then return 'plugin_missing' end; return ui.debug_status_text()"
+                "code": "local ok, ui = pcall(require, 'nvim-pilot.ui'); if not ok then return 'plugin_missing' end; return ui.debug_status_text()"
             }),
         )
         .await?;
@@ -402,7 +402,7 @@ async fn s03_refusals_are_distinguishable_and_leave_no_session()
             "exec_lua",
             serde_json::json!({
                 "connection_id": old_conn,
-                "code": "package.loaded['nvim-mcp.ui'] = { available = function() return true end }; return true"
+                "code": "package.loaded['nvim-pilot.ui'] = { available = function() return true end }; return true"
             }),
         )
         .await?;
@@ -587,7 +587,7 @@ async fn s05_activation_failure_rolls_back_and_keeps_existing_ui_grant()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.g.nvim_mcp_capture_fail_stage = 'activate'; return true"
+                "code": "vim.g.nvim_pilot_capture_fail_stage = 'activate'; return true"
             }),
         )
         .await?;
@@ -623,7 +623,7 @@ async fn s05_activation_failure_rolls_back_and_keeps_existing_ui_grant()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.g.nvim_mcp_capture_fail_stage = nil; return true"
+                "code": "vim.g.nvim_pilot_capture_fail_stage = nil; return true"
             }),
         )
         .await?;
@@ -666,7 +666,7 @@ async fn local_commands_stop_and_revoke_the_active_capture()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.cmd('NvimMcpDebugStatus'); return vim.g.nvim_mcp_debug_status_text"
+                "code": "vim.cmd('NvimPilotDebugStatus'); return vim.g.nvim_pilot_debug_status_text"
             }),
         )
         .await?;
@@ -679,7 +679,7 @@ async fn local_commands_stop_and_revoke_the_active_capture()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.cmd('NvimMcpDebugStop'); return vim.g.nvim_mcp_debug_status_text"
+                "code": "vim.cmd('NvimPilotDebugStop'); return vim.g.nvim_pilot_debug_status_text"
             }),
         )
         .await?;
@@ -718,7 +718,7 @@ async fn local_commands_stop_and_revoke_the_active_capture()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.cmd('NvimMcpDebugRevoke'); return vim.g.nvim_mcp_debug_status_text"
+                "code": "vim.cmd('NvimPilotDebugRevoke'); return vim.g.nvim_pilot_debug_status_text"
             }),
         )
         .await?;
@@ -780,7 +780,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "vim.g.s06_orig_start = require('nvim-mcp.recorder').start; return true"
+                "code": "vim.g.s06_orig_start = require('nvim-pilot.recorder').start; return true"
             }),
         )
         .await?;
@@ -791,7 +791,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "require('nvim-mcp.recorder').start = function() error('s06-boost') end; return true"
+                "code": "require('nvim-pilot.recorder').start = function() error('s06-boost') end; return true"
             }),
         )
         .await?;
@@ -816,7 +816,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "require('nvim-mcp.recorder').start = function() return nil end; return true"
+                "code": "require('nvim-pilot.recorder').start = function() return nil end; return true"
             }),
         )
         .await?;
@@ -842,7 +842,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "require('nvim-mcp.recorder').start = function(opts) local original = vim.g.s06_orig_start; local result = original(opts); return { started = true, handle_id = opts.handle_id, scopes = {} } end; return true"
+                "code": "require('nvim-pilot.recorder').start = function(opts) local original = vim.g.s06_orig_start; local result = original(opts); return { started = true, handle_id = opts.handle_id, scopes = {} } end; return true"
             }),
         )
         .await?;
@@ -866,7 +866,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             serde_json::json!({
                 "connection_id": conn,
                 "format": "json",
-                "code": "return { autocmds = #vim.api.nvim_get_autocmds({ event = 'WinNew' }), recorder = require('nvim-mcp.recorder').snapshot('missing').state }"
+                "code": "return { autocmds = #vim.api.nvim_get_autocmds({ event = 'WinNew' }), recorder = require('nvim-pilot.recorder').snapshot('missing').state }"
             }),
         )
         .await?;
@@ -886,7 +886,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "require('nvim-mcp.recorder').start = vim.g.s06_orig_start; return true"
+                "code": "require('nvim-pilot.recorder').start = vim.g.s06_orig_start; return true"
             }),
         )
         .await?;
@@ -922,7 +922,7 @@ async fn s06_collector_receipts_and_old_protocol_are_rejected_cleanly()
             "exec_lua",
             serde_json::json!({
                 "connection_id": conn,
-                "code": "local ui = require('nvim-mcp.ui'); vim.g.s06_orig_caps = ui.capture_capabilities; ui.capture_capabilities = function() local c = vim.g.s06_orig_caps(); c.protocol = 2; c.filtered_errors = nil; c.frame_evidence = nil; c.source_binding = nil; return c end; return true"
+                "code": "local ui = require('nvim-pilot.ui'); vim.g.s06_orig_caps = ui.capture_capabilities; ui.capture_capabilities = function() local c = vim.g.s06_orig_caps(); c.protocol = 2; c.filtered_errors = nil; c.frame_evidence = nil; c.source_binding = nil; return c end; return true"
             }),
         )
         .await?;

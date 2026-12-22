@@ -1,7 +1,7 @@
 -- U2 feasibility fixture. Runs inside a disposable Neovim process.
 -- Marker comments (`probe-hit:*`) identify executable lines checked by the
 -- Rust probe; the hook itself never reads files or invokes RPC.
-local probe_mode = os.getenv("NVIM_MCP_PROBE_MODE") or "suite"
+local probe_mode = os.getenv("NVIM_PILOT_PROBE_MODE") or "suite"
 
 local M = {}
 M.sink = nil
@@ -26,7 +26,7 @@ local function fixture_lines()
 end
 
 -- Function fixtures used by both the dependency-free feasibility suite and
--- the OSV/DAP tests (loaded with NVIM_MCP_PROBE_MODE=library).
+-- the OSV/DAP tests (loaded with NVIM_PILOT_PROBE_MODE=library).
 function M.sync_function(width)
     local msg = "width=" .. tostring(width) -- probe-hit:sync
     if width == 0 then
