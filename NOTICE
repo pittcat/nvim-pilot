@@ -1,0 +1,21 @@
+Nvim Pilot
+https://github.com/pittcat/nvim-pilot
+
+Nvim Pilot is now developed and maintained independently by pittcat as a
+separate repository with its own Git history.
+
+This product includes software originally derived from nvim-mcp
+(https://github.com/linw1995/nvim-mcp), created by Jade Lin (林玮, @linw1995)
+and contributors. Sincere thanks to Jade Lin and the upstream contributors
+for creating and sharing the original project on which this work builds.
+
+The upstream nvim-mcp repository's LICENSE file specifies the Apache License,
+Version 2.0. Nvim Pilot is distributed under the Apache License, Version 2.0
+(see LICENSE). Resetting Git commit history does not change copyright ownership
+or attribution obligations.
+
+Third-party code and license notices:
+- Vendored vt100 0.15.2 under src/vt100/: MIT license, Copyright (c) 2016 Jesse
+  Luehrs. See src/vt100/LICENSE and src/vt100/UPSTREAM.md.
+- Test fixtures under src/testdata/ retain their respective copyright notices
+  and license texts in their bundled LICENSE files.

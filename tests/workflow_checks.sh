@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Static invariants for CI, desktop acceptance, nightly and release workflows.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+python3 -I - "$repo_root" <<'PY'
+import pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+wf_dir = root / ".github" / "workflows"
+failures = []
+
+def check(condition, message):
+    if not condition:
+        failures.append(message)
+
+def read(name):
+    path = wf_dir / name
+    if not path.is_file():
+        failures.append(f"missing workflow: {name}")
+        return ""
+    return path.read_text(encoding="utf-8")
+
+def split_jobs(text):
+    lines = text.splitlines()
+    jobs = {}
+    in_jobs = False
+    current = None
+    for line in lines:
+        if line == "jobs:":
+            in_jobs = True
+            continue
+        if in_jobs:
+            if line and not line.startswith(" "):
+                in_jobs = False
+                current = None
+                continue
+            m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            if m:
+                current = m.group(1)
+                jobs[current] = []
+                continue
+            if current is not None:
+                jobs[current].append(line)
+    return {name: "\n".join(lines) for name, lines in jobs.items()}
+
+def trigger_block(text):
+    lines = text.splitlines()
+    out = []
+    inside = False
+    for line in lines:
+        if line == "on:":
+            inside = True
+            continue
+        if inside:
+            if line and not line.startswith(" "):
+                break
+            out.append(line)
+    return "\n".join(out)
+
+check((wf_dir / "CD.yaml").exists() is False, "legacy CD.yaml must be removed")
+
+# --- CI --------------------------------------------------------------------
+ci = read("CI.yaml")
+ci_jobs = split_jobs(ci)
+ci_on = trigger_block(ci)
+for trigger in ["pull_request:", "workflow_dispatch:", "workflow_call:", "branches: [\"main\"]", "schedule:", "cron:"]:
+    check(trigger in ci_on, f"CI.yaml trigger missing: {trigger}")
+check("permissions:\n  contents: read" in ci, "CI.yaml must default to contents: read")
+check("self-hosted" not in ci, "CI.yaml must not use self-hosted runners")
+for job in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
+            "terminal-macos", "terminal-linux-pty", "desktop-linux-x11", "core-summary"]:
+    check(job in ci_jobs, f"CI.yaml missing job: {job}")
+for removed in ["desktop-macos", "desktop-linux-wayland"]:
+    check(removed not in ci_jobs, f"real desktop job {removed} must live in desktop-acceptance.yaml")
+check("terminal-macos" in ci_jobs and "macos-latest" in ci_jobs["terminal-macos"],
+      "CI.yaml must keep macOS PTY model job")
+check("terminal-linux-pty" in ci_jobs, "CI.yaml must keep Linux PTY model job")
+check("desktop-linux-x11" in ci_jobs and "xvfb-run" in ci_jobs["desktop-linux-x11"],
+      "CI.yaml must keep virtual X11 checks")
+check("scripts/check-skills-package.sh" in ci_jobs.get("skills-package", ""),
+      "CI.yaml must validate the skills package")
+check("scripts/check-skills-package.sh" in ci, "CI.yaml must reference package check")
+check("0.11.3" in ci_jobs.get("compat-matrix", ""), "CI.yaml compat matrix must include minimum 0.11.3")
+check("stable" in ci_jobs.get("compat-matrix", ""), "CI.yaml compat matrix must include stable Neovim")
+check("ubuntu-latest" in ci_jobs.get("compat-matrix", "") and "macos-latest" in ci_jobs.get("compat-matrix", ""),
+      "CI.yaml compat matrix must cover Linux and macOS")
+check("command -v nvim" in ci_jobs.get("compat-matrix", ""),
+      "CI.yaml compat matrix must report the actual nvim path")
+check("Nix environment overrode" in ci_jobs.get("compat-matrix", ""),
+      "CI.yaml compat matrix must verify Nix does not override selected nvim")
+test_job = ci_jobs.get("test", "")
+coverage_pos = test_job.find("run-cov")
+codecov_pos = test_job.find("codecov/codecov-action")
+status_pos = test_job.find("steps.codecov.outcome")
+check(0 <= coverage_pos < codecov_pos < status_pos,
+      "CI.yaml must run tests, then upload Codecov, then report upload status independently")
+check("continue-on-error: true" in test_job, "Codecov upload must not control product test result")
+check("upload-artifact" in test_job, "CI.yaml test job must upload evidence artifacts")
+check("tests/release_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run release checks")
+check("tests/workflow_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run workflow checks")
+check("tests/install_migration.sh" in ci_jobs.get("lint", ""), "CI lint must run install migration tests")
+core_summary = ci_jobs.get("core-summary", "")
+for needed in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
+               "terminal-macos", "terminal-linux-pty", "desktop-linux-x11"]:
+    check(f"- {needed}" in core_summary, f"core-summary must need {needed}")
+check("if: always()" in core_summary, "core-summary must run even when dependencies fail")
+check('!= "success"' in core_summary or "!= 'success'" in core_summary,
+      "core-summary must fail on skipped/cancelled dependencies")
+
+# --- desktop acceptance ----------------------------------------------------
+desktop = read("desktop-acceptance.yaml")
+desktop_on = trigger_block(desktop)
+check("workflow_dispatch:" in desktop_on, "desktop-acceptance must be manual workflow_dispatch")
+for forbidden in ["pull_request:", "push:", "schedule:"]:
+    check(forbidden not in desktop_on, f"desktop-acceptance must not trigger on {forbidden}")
+check("runs-on: [self-hosted" not in desktop and "runs-on: \"self-hosted" not in desktop and "runs-on: self-hosted" not in desktop, "desktop-acceptance must not register a self-hosted runner")
+check("permissions:\n  contents: read" in desktop, "desktop-acceptance must be read-only")
+check("secrets." not in desktop, "desktop-acceptance must not consume secrets")
+check("git merge-base --is-ancestor" in desktop and "origin/main" in desktop,
+      "desktop-acceptance must verify submitted SHA belongs to main")
+check("scripts/check-release.sh desktop-status" in desktop,
+      "desktop-acceptance must classify result with check-release desktop-status")
+check("environment: desktop-acceptance" in desktop,
+      "desktop-acceptance must use the protected environment")
+check("blocked_reasons" in desktop, "desktop-acceptance must require blocked_reasons")
+check("git cat-file -e" in desktop, "desktop-acceptance must verify commit existence")
+
+# --- nightly ---------------------------------------------------------------
+nightly = read("nightly.yaml")
+nightly_on = trigger_block(nightly)
+check("schedule:" in nightly_on and "workflow_dispatch:" in nightly_on,
+      "nightly must have schedule and manual trigger")
+check("permissions:\n  contents: read" in nightly, "nightly must be read-only")
+check("runs-on: [self-hosted" not in nightly and "runs-on: \"self-hosted" not in nightly and "runs-on: self-hosted" not in nightly, "nightly must not use self-hosted runners")
+nightly_jobs = split_jobs(nightly)
+nightly_body = nightly_jobs.get("nightly", "")
+check("command -v nvim" in nightly_body and "nvim --version" in nightly_body,
+      "nightly must report the actual nvim path and version")
+check("nightly-environment.txt" in nightly_body, "nightly must save environment evidence")
+check("scripts/run-test.sh" in nightly_body, "nightly must run the pinned Nix full suite")
+check("ui_stress" in nightly_body and "resource_subscriptions" in nightly_body,
+      "nightly must run isolated stress tests")
+check("upload-artifact" in nightly_body and "retention-days" in nightly_body,
+      "nightly must upload evidence with retention")
+
+# --- release ---------------------------------------------------------------
+release = read("release.yaml")
+release_on = trigger_block(release)
+check("push:" in release_on and "tags:" in release_on and '"v*"' in release_on,
+      "release must trigger on v* tags")
+check("workflow_dispatch:" in release_on, "release must support manual dry-run")
+check("permissions:\n  contents: read" in release, "release must default to read-only permissions")
+release_jobs = split_jobs(release)
+for job in ["validate", "core-ci", "release-preflight", "build", "release-github", "release-cargo", "release-summary"]:
+    check(job in release_jobs, f"release.yaml missing job: {job}")
+core_ci = release_jobs.get("core-ci", "")
+check("uses: ./.github/workflows/CI.yaml" in core_ci, "release must reuse CI.yaml on the tag SHA")
+validate = release_jobs.get("validate", "")
+check("scripts/check-release.sh preflight --dry-run" in validate, "release validate must run preflight")
+build = release_jobs.get("build", "")
+check("self-hosted" not in build, "release build must use hosted runners")
+for platform in ["linux-x86_64", "linux-arm64", "macos-x86_64", "macos-arm64"]:
+    check(platform in build, f"release build missing platform: {platform}")
+check("cargo build --release --locked" in build, "release build must compile locked release binary")
+check("GIT_COMMIT_SHA" in build and "SOURCE_DATE_EPOCH" in build,
+      "release build must bake commit SHA and reproducible timestamp")
+check("skills list | wc -l" in build and "-eq 10" in build,
+      "release build must smoke test ten embedded skills")
+check("sha256sum" in build, "release build must generate SHA256 files")
+check("tar -czf" in build, "release build must produce archives")
+check("secrets." not in build, "release build job must not hold or use publishing secrets")
+check("contents: write" not in build, "release build job must not have write permission")
+check("gh release create" in release_jobs.get("release-github", ""),
+      "release-github must create a draft release")
+check("--draft" in release_jobs.get("release-github", "") and
+      "--draft=false" in release_jobs.get("release-github", ""),
+      "release-github must validate draft assets before publishing")
+check("environment: release" in release_jobs.get("release-github", ""),
+      "release-github must require the protected release environment")
+check("contents: write" in release_jobs.get("release-github", ""),
+      "release-github is the only job granted contents: write")
+check("already published content differs" in release_jobs.get("release-github", ""),
+      "release-github retry must stop when existing content differs")
+check("scripts/check-release.sh assets" in release_jobs.get("release-github", ""),
+      "release-github must validate assets with check-release.sh")
+cargo = release_jobs.get("release-cargo", "")
+check("environment: release" in cargo, "release-cargo must require the protected release environment")
+check("CARGO_REGISTRY_TOKEN" in cargo, "release-cargo must use Cargo token secret")
+check("contents: write" not in cargo, "release-cargo does not need repository write")
+check("cargo publish" in cargo and "--locked" in cargo,
+      "release-cargo must publish the locked crate")
+check("verify-cargo-index" in cargo, "release-cargo must verify the sparse index after publishing")
+check("already published with matching checksum" in cargo,
+      "release-cargo retry must skip matching existing content")
+check(".packaged-commit" in cargo, "release-cargo must inject only the expected packaged commit")
+summary = release_jobs.get("release-summary", "")
+check("if: always()" in summary, "release summary must always run")
+check("dry_run" in summary, "release summary must report dry-run mode")
+
+# --- referenced scripts exist ---------------------------------------------
+for rel in [
+    "scripts/check-release.sh",
+    "scripts/check-skills-package.sh",
+    "tests/release_checks.sh",
+    "tests/install_migration.sh",
+    "tests/workflow_checks.sh",
+]:
+    check((root / rel).is_file(), f"referenced script missing: {rel}")
+
+if failures:
+    for item in failures:
+        print(f"FAIL: {item}", file=sys.stderr)
+    sys.exit(1)
+print("workflow_checks: all invariants passed")
+PY

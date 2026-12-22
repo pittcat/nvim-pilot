@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "nvim-pilot-stdio": {
+      "type": "stdio",
+      "command": "nvim-pilot",
+      "args": [
+        "--connect",
+        "auto",
+        "--log-file",
+        "./nvim-pilot.log",
+        "--log-level",
+        "debug"
+      ],
+      "env": {}
+    },
+    "nvim-pilot-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp"
+    }
+  }
+}

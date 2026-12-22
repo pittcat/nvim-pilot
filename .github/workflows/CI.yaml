@@ -1,0 +1,268 @@
+name: "CI"
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    # Run every Friday at 00:00 UTC
+    - cron: "0 0 * * 5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Cache pre-commit hooks
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit|${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Run pre-commit hooks on all files
+        run: pre-commit run --all-files
+      - name: Run static workflow and release tests
+        run: |
+          bash tests/release_checks.sh
+          bash tests/workflow_checks.sh
+          bash tests/install_migration.sh
+
+  nix-build-check:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Build nix package
+        run: nix build --profile default
+        # use --profile default to avoid dependencies being gc
+      - name: Run nix flake check
+        run: nix flake check --all-systems
+
+  skills-package:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Check packaged crate and offline skill installs
+        run: nix develop . --command bash scripts/check-skills-package.sh
+
+  test:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Run integration tests with coverage
+        run: |
+          mkdir -p ci-artifacts
+          run-cov -- --show-output 2>&1 | tee ci-artifacts/test.log
+      - name: Upload coverage to codecov.io
+        id: codecov
+        if: always()
+        continue-on-error: true
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: target/coverage/result/cobertura.xml
+          fail_ci_if_error: false
+      - name: Record independent Codecov upload status
+        if: always()
+        run: |
+          status="${{ steps.codecov.outcome }}"
+          echo "Codecov upload outcome: $status" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "codecov_outcome=$status"
+            echo "codecov_uploaded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > ci-artifacts/codecov-status.txt
+          if [ "$status" != "success" ]; then
+            echo "::warning::Codecov upload did not succeed (status: $status); core test results remain authoritative"
+          fi
+      - name: Run plugin development deterministic acceptance
+        run: |
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" python3 tests/plugin_dev_eval.py' 2>&1 | tee ci-artifacts/plugin_dev_eval.log
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/plugin_dev_oracle.py' 2>&1 | tee ci-artifacts/plugin_dev_oracle.log
+      - name: Run live debugging deterministic acceptance and oracle self-test
+        run: |
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/live_debug_eval.py' 2>&1 | tee ci-artifacts/live_debug_eval.log
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" python3 tests/live_debug_oracle.py' 2>&1 | tee ci-artifacts/live_debug_oracle.log
+      - name: Run diagnostics deterministic acceptance
+        run: |
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/accept_diagnostics.py --suite deterministic --json' 2>&1 | tee ci-artifacts/accept_diagnostics.json
+      - name: Run reduction deterministic acceptance
+        run: |
+          nix develop . --command bash -c 'PATH="$PATH:/usr/bin" NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/accept_reduction.py --suite deterministic --json' 2>&1 | tee ci-artifacts/accept_reduction.json
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-test-evidence-${{ github.sha }}
+          path: |
+            ci-artifacts
+            target/coverage/result
+          if-no-files-found: warn
+          retention-days: 14
+
+  compat-matrix:
+    # Minimum supported Neovim is 0.11.3 (see docs/development.md). Test the
+    # minimum and current stable on Linux and macOS; the actual executable path
+    # and version are printed so the Nix environment cannot silently override
+    # the selected Neovim.
+    needs:
+      - lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        neovim: ["0.11.3", "stable"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Install selected Neovim release
+        id: nvim
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) asset=nvim-linux-x86_64.tar.gz; dir=nvim-linux-x86_64 ;;
+            Linux-ARM64) asset=nvim-linux-arm64.tar.gz; dir=nvim-linux-arm64 ;;
+            macOS-X64) asset=nvim-macos-x86_64.tar.gz; dir=nvim-macos-x86_64 ;;
+            macOS-ARM64) asset=nvim-macos-arm64.tar.gz; dir=nvim-macos-arm64 ;;
+            *) echo "unsupported runner: $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          if [ "${{ matrix.neovim }}" = "stable" ]; then
+            tag="stable"
+          else
+            tag="v${{ matrix.neovim }}"
+          fi
+          root="$RUNNER_TEMP/nvim-${{ matrix.neovim }}"
+          mkdir -p "$root/bin"
+          curl -fsSL "https://github.com/neovim/neovim-releases/releases/download/${tag}/${asset}" \
+            | tar -xz -C "$root"
+          ln -s "$root/$dir/bin/nvim" "$root/bin/nvim"
+          echo "bin=$root/bin" >> "$GITHUB_OUTPUT"
+      - name: Verify core connection and UI on selected Neovim
+        env:
+          NVIM_MATRIX: ${{ matrix.neovim }}
+          NVIM_MATRIX_BIN: ${{ steps.nvim.outputs.bin }}
+        run: |
+          set -euo pipefail
+          nix develop . --command bash -c '
+            set -euo pipefail
+            export PATH="'"$NVIM_MATRIX_BIN"':$PATH"
+            resolved="$(command -v nvim)"
+            echo "nvim executable: $resolved"
+            nvim --version | head -n 2
+            case "$resolved" in
+              "'"$NVIM_MATRIX_BIN"'"/*) ;;
+              *) echo "Nix environment overrode the selected Neovim: $resolved" >&2; exit 1 ;;
+            esac
+            if [ "$NVIM_MATRIX" != "stable" ]; then
+              nvim --version | head -n 1 | grep -F "$NVIM_MATRIX" >/dev/null \
+                || { echo "expected Neovim $NVIM_MATRIX, got: $(nvim --version | head -n 1)" >&2; exit 1; }
+            fi
+            {
+              echo "### Neovim compatibility result"
+              echo ""
+              echo "- Requested: $NVIM_MATRIX"
+              echo "- Executable: $resolved"
+              echo "- Version: $(nvim --version | head -n 1)"
+              echo "- OS: ${{ matrix.os }}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            cargo test --test instances_cli --test surface_cli --test ui_regions --test terminal_pty --test ui_scenarios -- --show-output --test-threads=1
+          '
+
+  terminal-macos:
+    needs:
+      - lint
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Compile and run PTY/image model tests on macOS
+        run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
+
+  terminal-linux-pty:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Run PTY and image model tests on Linux
+        run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
+
+  desktop-linux-x11:
+    # Runs on a Linux runner with Xvfb and ImageMagick. Virtual X11 checks
+    # cover window selection and capture mechanics but do not replace the
+    # controlled real desktop acceptance evidence.
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Install virtual X11 tools
+        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick x11-apps
+      - name: Run virtual X11 capture checks
+        run: |
+          xvfb-run -a nix develop . --command cargo test --lib -- --show-output server::debug::terminal::capture server::debug::terminal::kitty
+
+  core-summary:
+    # Stable required check for branch protection once the first run on the
+    # new repository succeeds. Skipped/cancelled dependencies do not count as
+    # a pass.
+    if: always()
+    needs:
+      - lint
+      - nix-build-check
+      - skills-package
+      - test
+      - compat-matrix
+      - terminal-macos
+      - terminal-linux-pty
+      - desktop-linux-x11
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize core jobs
+        run: |
+          set -euo pipefail
+          failed=0
+          {
+            echo "### Core CI summary"
+            echo ""
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for entry in \
+            "lint:${{ needs.lint.result }}" \
+            "nix-build-check:${{ needs.nix-build-check.result }}" \
+            "skills-package:${{ needs.skills-package.result }}" \
+            "test:${{ needs.test.result }}" \
+            "compat-matrix:${{ needs.compat-matrix.result }}" \
+            "terminal-macos:${{ needs.terminal-macos.result }}" \
+            "terminal-linux-pty:${{ needs.terminal-linux-pty.result }}" \
+            "desktop-linux-x11:${{ needs.desktop-linux-x11.result }}"; do
+            job="${entry%%:*}"
+            result="${entry#*:}"
+            echo "| $job | $result |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$result" != "success" ]; then
+              echo "job $job is $result" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"

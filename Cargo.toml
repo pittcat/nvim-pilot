@@ -1,0 +1,113 @@
+[package]
+name = "nvim-pilot"
+version = "0.8.0-rc.1"
+edition = "2024"
+rust-version = "1.88.0"
+description = "Nvim Pilot: MCP server, CLI, and Neovim plugin for AI-assisted editing"
+documentation = "https://docs.rs/nvim-pilot"
+homepage = "https://github.com/pittcat/nvim-pilot#readme"
+repository = "https://github.com/pittcat/nvim-pilot"
+readme = "README.md"
+keywords = ["automation", "mcp", "neovim"]
+categories = ["development-tools"]
+license = "Apache-2.0"
+include = [
+  "/src",
+  "/build.rs",
+  "/docs/tools.md",
+  "/docs/instructions.md",
+  "/docs/migration.md",
+  "/docs/tools/",
+  "/docs/skills/",
+  "/skills/",
+  "/.packaged-commit",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/README.md",
+  "/CHANGELOG.md",
+  "/LICENSE",
+  "/NOTICE",
+]
+
+[dependencies]
+# Async Runtime and Concurrency
+async-trait = "0.1"
+futures = "0.3"
+tokio = { version = "1.49", features = ["full"] }
+
+# Error Handling
+thiserror = "2.0"
+
+# Logging and Tracing
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# CLI Argument Parsing
+clap = { version = "4.5", features = ["derive"] }
+
+# MCP Protocol Implementation
+rmcp = { version = "0.14", features = [
+  "transport-io",
+  "transport-child-process",
+  "transport-streamable-http-server",
+  "transport-worker",
+  "client",
+] }
+tower-http = { version = "0.6", features = ["cors"] }
+hyper = { version = "1" }
+hyper-util = { version = "0", features = [
+  "server",
+  "service",
+  "tokio",
+  "http2",
+] }
+http-body-util = "0.1"
+bytes = "1"
+flate2 = "1"
+
+# Neovim Integration
+nvim-rs = { version = "0.10.0", features = ["use_tokio"] }
+rmpv = "1.3"
+
+# Serialization
+serde = "1.0.228"
+serde_json = "1.0.145"
+schemars = "1.2"
+chrono = { version = "0.4", default-features = true, features = ["clock"] }
+
+# JSON Schema Validation
+jsonschema = "0.33"
+
+# File System Operations
+glob = "0.3"
+
+# Multi-connection Support
+dashmap = "6.1"
+regex = "1.12"
+blake3 = "1.5"
+libc = "0.2"
+
+# Isolated experiment instances (private directories)
+tempfile = "3.24"
+
+# Managed terminal and image evidence (P2)
+portable-pty = "0.9"
+# Dependencies of the vendored vt100 module (src/vt100, MIT, see its UPSTREAM.md)
+vte = "0.11"
+itoa = "1.0"
+log = "0.4"
+png = "0.17"
+fontdb = "0.23"
+ab_glyph = "0.2"
+unicode-width = "0.2"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+tracing-test = { version = "0.2", features = ["no-env-filter"] }
+rand = "0.10.0"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tokio = { version = "1.49", features = ["test-util"] }
+
+[build-dependencies]
+chrono = { version = "0.4" }
