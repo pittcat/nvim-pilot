@@ -21,7 +21,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Cache pre-commit hooks
         uses: actions/cache@v5
@@ -41,7 +41,7 @@ jobs:
       - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Build nix package
         run: nix build --profile default
@@ -54,7 +54,7 @@ jobs:
       - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Check packaged crate and offline skill installs
         run: nix develop . --command bash scripts/check-skills-package.sh
@@ -64,7 +64,7 @@ jobs:
       - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Run integration tests with coverage
         run: |
@@ -130,7 +130,7 @@ jobs:
         neovim: ["0.11.3", "stable"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Install selected Neovim release
         id: nvim
@@ -191,7 +191,7 @@ jobs:
       - lint
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Compile and run PTY/image model tests on macOS
         run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
@@ -201,7 +201,7 @@ jobs:
       - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Run PTY and image model tests on Linux
         run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
@@ -214,7 +214,7 @@ jobs:
       - lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Install virtual X11 tools
         run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick x11-apps

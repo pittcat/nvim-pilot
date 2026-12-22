@@ -32,7 +32,7 @@ jobs:
       dry_run: ${{ steps.info.outputs.dry_run }}
       tag: ${{ steps.info.outputs.tag }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Resolve version, SHA and dry-run mode
@@ -71,7 +71,7 @@ jobs:
     if: always() && needs.validate.result == 'success' && (needs.validate.outputs.dry_run == 'true' || needs.core-ci.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Validate release preconditions
@@ -116,7 +116,7 @@ jobs:
             runner: macos-14
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-nix
       - name: Build native release binary and package
         env:
@@ -159,7 +159,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Download built platform packages
@@ -260,7 +260,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-nix
