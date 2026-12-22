@@ -142,7 +142,7 @@ jobs:
           tar -czf "dist/$name" -C dist/pkg nvim-pilot LICENSE README.md MIGRATION.md SETUP.md
           (cd dist && sha256sum "$name" > "$name.sha256")
       - name: Upload platform package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.platform }}
           path: dist/nvim-pilot-v${{ needs.validate.outputs.version }}-${{ matrix.platform }}.tar.gz*
@@ -245,7 +245,7 @@ jobs:
             --channel github --version "$VERSION" --digest "$digest"
       - name: Upload release channel state
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-channel-state-${{ github.run_id }}
           path: release-state

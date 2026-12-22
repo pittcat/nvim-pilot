@@ -38,7 +38,7 @@ jobs:
         run: nix develop . --command bash -c 'set -o pipefail; cargo test --test ui_stress --test resource_subscriptions -- --test-threads=1 --show-output' 2>&1 | tee nightly-stress.log
       - name: Upload nightly evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-evidence-${{ github.sha }}
           path: |
