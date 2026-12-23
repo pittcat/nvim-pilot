@@ -177,7 +177,6 @@ cmd_preflight() {
     "docs/tools.md" \
     "docs/skills/setup.md" \
     "skills/nvim-pilot/SKILL.md" \
-    "src/vt100/LICENSE" \
     "LICENSE" \
     "NOTICE"; do
     [ -f "$repo_dir/$required" ] || fail "required embedded/packaged file missing: $required"

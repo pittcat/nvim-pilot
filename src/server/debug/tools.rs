@@ -461,7 +461,7 @@ pub struct SnapshotRequest {
     pub buffer: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SandboxAction {
     Plan,
@@ -487,15 +487,52 @@ pub enum SandboxAction {
     /// Send one selected control key to the managed terminal without replaying input.
     Recover,
     /// Resize the managed terminal through the independent ownership path.
-    #[serde(alias = "terminal_resize")]
     Resize,
     /// Write keys to the managed terminal through the independent ownership path.
-    #[serde(alias = "terminal_input")]
     Input,
     /// Read-only scan for leftover experiment directories after a restart.
     ListOrphans,
     /// Explicitly delete one listed orphan candidate after re-verification.
     CleanupOrphan,
+}
+
+impl<'de> Deserialize<'de> for SandboxAction {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        match raw.as_str() {
+            "plan" => Ok(SandboxAction::Plan),
+            "create" => Ok(SandboxAction::Create),
+            "list" => Ok(SandboxAction::List),
+            "destroy" => Ok(SandboxAction::Destroy),
+            "run" => Ok(SandboxAction::Run),
+            "compare" => Ok(SandboxAction::Compare),
+            "reload" => Ok(SandboxAction::Reload),
+            "observe_terminal" => Ok(SandboxAction::ObserveTerminal),
+            "capture" => Ok(SandboxAction::Capture),
+            "read_image" => Ok(SandboxAction::ReadImage),
+            "export_recording" | "record_export" | "export_media" => {
+                Ok(SandboxAction::ExportRecording)
+            }
+            "read_media" | "read_artifact" => Ok(SandboxAction::ReadMedia),
+            "recover" => Ok(SandboxAction::Recover),
+            "resize" => Ok(SandboxAction::Resize),
+            "input" => Ok(SandboxAction::Input),
+            "list_orphans" => Ok(SandboxAction::ListOrphans),
+            "cleanup_orphan" => Ok(SandboxAction::CleanupOrphan),
+            "terminal_input" => Err(serde::de::Error::custom(
+                "SandboxAction 'terminal_input' was removed; use action 'input' with an explicit agent_tty experiment (and check capabilities.terminal_input first)",
+            )),
+            "terminal_resize" => Err(serde::de::Error::custom(
+                "SandboxAction 'terminal_resize' was removed; use action 'resize' with an explicit agent_tty experiment (and check capabilities.terminal_resize first)",
+            )),
+            other => Err(serde::de::Error::custom(format!(
+                "unknown SandboxAction '{other}'; see debug_sandbox schema for supported actions"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -557,13 +594,14 @@ pub struct SandboxRequest {
     pub module_prefixes: Option<Vec<String>>,
     /// Optional explicit setup call replayed by `reload`
     pub setup: Option<super::replay::ReloadSetup>,
-    /// UI backend: temporary (default), persistent, pty or kitty
+    /// UI backend: temporary (default), persistent or agent_tty
     pub ui_backend: Option<super::sandbox::UiBackend>,
     /// Grid/terminal rows (default 24, maximum 200)
     pub rows: Option<u16>,
     /// Grid/terminal columns (default 80, maximum 500)
     pub cols: Option<u16>,
-    /// Explicit terminal selection: pty or kitty
+    /// Removed legacy terminal selection field; rejected before side effects
+    #[serde(default)]
     pub terminal: Option<super::sandbox::TerminalSelection>,
     /// Image artifact id for `read_image`
     pub image_id: Option<String>,
@@ -577,7 +615,7 @@ pub struct SandboxRequest {
     /// Explicit control key for `recover` (enter, ctrl-c, ctrl-d, escape, tab)
     #[serde(default, alias = "key")]
     pub control_key: Option<String>,
-    /// Keys for `terminal_input` (and fallback key for `recover`)
+    /// Keys for `input` (and fallback key for `recover`)
     pub keys: Option<String>,
     /// Optional line cursor for terminal text paging
     pub cursor: Option<usize>,
@@ -585,7 +623,7 @@ pub struct SandboxRequest {
     pub limit: Option<usize>,
     /// Quiet period for a terminal sample in milliseconds
     pub idle_ms: Option<u64>,
-    /// Key mode for `terminal_input`
+    /// Key mode for `input` (explicit normal/insert editor operations are rejected as terminal input)
     pub key_mode: Option<super::replay::KeyInputMode>,
 }
 
@@ -1615,23 +1653,6 @@ impl NvimPilotServer {
                 })),
             ));
         }
-        if let Some(backend @ (super::sandbox::UiBackend::Pty | super::sandbox::UiBackend::Kitty)) = ui_backend {
-            return Err(McpError::invalid_request(
-                format!(
-                    "ui_backend '{}' was removed; choose ui_backend='agent_tty' explicitly with confirmation for terminal tests, or use the native 'temporary'/'persistent' backends",
-                    backend.as_str()
-                ),
-                Some(json!({
-                    "error_type": "deprecated_parameter",
-                    "parameter": "ui_backend",
-                    "value": backend.as_str(),
-                    "alternatives": {
-                        "terminal_ui": "ui_backend: agent_tty",
-                        "native_ui": "ui_backend: temporary or persistent"
-                    }
-                })),
-            ));
-        }
         // Orphan recovery calls must be read-only listings and targeted
         // deletions; they do not trigger incidental idle reaping of the
         // current session's own experiments.
@@ -1770,7 +1791,6 @@ impl NvimPilotServer {
                     ui_backend,
                     rows,
                     cols,
-                    terminal,
                 };
                 let resolved = resolve(&spec).map_err(invalid_params)?;
                 let preflight = if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
@@ -1958,74 +1978,40 @@ impl NvimPilotServer {
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
                 let budget = step_timeout(timeout_ms);
-                let mut data = if let Some(session) = handle.agent_tty.as_ref() {
-                    if let Some(idle) = idle_ms {
-                        let idle = idle.min(budget.as_millis() as u64);
-                        let deadline = std::time::Instant::now() + budget;
-                        let mut last_seq = session.output_seq();
-                        loop {
-                            tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
-                            let seq = session.output_seq();
-                            if seq == last_seq || std::time::Instant::now() >= deadline {
-                                break;
-                            }
-                            last_seq = seq;
+                let session = handle.agent_tty.as_ref().ok_or_else(|| {
+                    McpError::invalid_request(
+                        "this experiment does not have a managed terminal backend",
+                        Some(json!({
+                            "error_type": "unsupported_capability",
+                            "backend": handle.spec.ui_backend().as_str(),
+                        })),
+                    )
+                })?;
+                if let Some(idle) = idle_ms {
+                    let idle = idle.min(budget.as_millis() as u64);
+                    let deadline = std::time::Instant::now() + budget;
+                    let mut last_seq = session.output_seq();
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
+                        let seq = session.output_seq();
+                        if seq == last_seq || std::time::Instant::now() >= deadline {
+                            break;
                         }
+                        last_seq = seq;
                     }
-                    session.observation(budget).await.map_err(|error| {
-                        let code = error.code.clone();
-                        let message = error.message.clone();
-                        McpError::internal_error(
-                            format!("agent-tty observation failed: {message}"),
-                            Some(json!({
-                                "error_type": code,
-                                "message": message,
-                                "details": error.details,
-                            })),
-                        )
-                    })?
-                } else {
-                    let terminal = handle.terminal.clone().ok_or_else(|| {
-                        McpError::invalid_request(
-                            "this experiment does not have a managed terminal backend",
-                            Some(json!({
-                                "error_type": "unsupported_capability",
-                                "backend": handle.spec.ui_backend().as_str(),
-                            })),
-                        )
-                    })?;
-                    if let Some(idle) = idle_ms {
-                        let idle = idle.min(budget.as_millis() as u64);
-                        let deadline = std::time::Instant::now() + budget;
-                        let mut last_seq = terminal.output_seq();
-                        loop {
-                            tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
-                            let seq = terminal.output_seq();
-                            if seq == last_seq || std::time::Instant::now() >= deadline {
-                                break;
-                            }
-                            last_seq = seq;
-                        }
-                    }
-                    let mut observation = terminal.observation().map_err(|message| {
-                        McpError::invalid_request(
-                            message.clone(),
-                            Some(json!({ "error_type": "terminal_unavailable", "message": message })),
-                        )
-                    })?;
-                    if let Some(map) = observation.as_object_mut() {
-                        map.insert("experiment_id".to_string(), json!(id));
-                        map.insert("terminal_kind".to_string(), json!(terminal.kind.as_str()));
-                        map.insert(
-                            "size".to_string(),
-                            json!({
-                                "cols": terminal.size().0,
-                                "rows": terminal.size().1,
-                            }),
-                        );
-                    }
-                    observation
-                };
+                }
+                let mut data = session.observation(budget).await.map_err(|error| {
+                    let code = error.code.clone();
+                    let message = error.message.clone();
+                    McpError::internal_error(
+                        format!("agent-tty observation failed: {message}"),
+                        Some(json!({
+                            "error_type": code,
+                            "message": message,
+                            "details": error.details,
+                        })),
+                    )
+                })?;
                 if let Some(map) = data.as_object_mut() {
                     map.insert("experiment_id".to_string(), json!(id));
                     if cursor.is_some() || limit.is_some() {
@@ -2059,12 +2045,7 @@ impl NvimPilotServer {
                         );
                     }
                 }
-                let source = handle
-                    .agent_tty
-                    .as_ref()
-                    .map(|session| session.source())
-                    .or_else(|| handle.terminal.as_ref().map(|terminal| terminal.source()))
-                    .unwrap_or("unknown");
+                let source = session.source();
                 tool_result(envelope(
                     json!({ "experiment_id": id, "source": source }),
                     data,
@@ -2166,47 +2147,12 @@ impl NvimPilotServer {
                         None,
                     ));
                 }
-                let terminal = handle.terminal.clone().ok_or_else(|| {
-                    McpError::invalid_request(
-                        "this experiment does not have a managed terminal backend",
-                        Some(json!({
-                            "error_type": "unsupported_capability",
-                            "backend": handle.spec.ui_backend().as_str(),
-                        })),
-                    )
-                })?;
-                let outcome = terminal
-                    .capture_pty(&self.debug_session.artifacts, &id, None)
-                    .map_err(|error| {
-                        McpError::internal_error(error.message(), Some(error.to_json()))
-                    })?;
-                let source = outcome.artifact.source.clone();
-                let mut data = outcome.artifact.describe();
-                if let Some(map) = data.as_object_mut() {
-                    map.insert("experiment_id".to_string(), json!(id));
-                    map.insert(
-                        "visual_pass".to_string(),
-                        outcome
-                            .receipt_metadata
-                            .get("visual_pass")
-                            .cloned()
-                            .unwrap_or(json!(false)),
-                    );
-                    map.insert(
-                        "missing_glyphs".to_string(),
-                        outcome
-                            .receipt_metadata
-                            .get("missing_glyphs")
-                            .cloned()
-                            .unwrap_or(json!([])),
-                    );
-                }
-                let warnings = outcome.warnings;
-                tool_result(envelope(
-                    json!({ "experiment_id": id, "source": source }),
-                    data,
-                    warnings,
-                    None,
+                Err(McpError::invalid_request(
+                    "this experiment does not declare a media capture backend",
+                    Some(json!({
+                        "error_type": "unsupported_capability",
+                        "backend": handle.spec.ui_backend().as_str(),
+                    })),
                 ))
             }
             SandboxAction::ReadImage => {
@@ -2417,42 +2363,9 @@ impl NvimPilotServer {
                         None,
                     ));
                 }
-                let terminal = handle.terminal.clone().ok_or_else(|| {
-                    McpError::invalid_request(
-                        "this experiment does not have a managed terminal backend",
-                        Some(json!({ "error_type": "unsupported_capability" })),
-                    )
-                })?;
-                let recovered = terminal.recover(&key).map_err(|message| {
-                    McpError::invalid_request(
-                        message.clone(),
-                        Some(json!({ "error_type": "invalid_control_key", "message": message })),
-                    )
-                })?;
-                if recovered.get("status").and_then(Value::as_str) != Some("sent") {
-                    return Err(McpError::internal_error(
-                        "recovery control key outcome is uncertain; it was not retried",
-                        Some(json!({
-                            "error_type": "input_outcome_unknown",
-                            "experiment_id": id,
-                            "auto_retry": false,
-                            "recovered": recovered,
-                        })),
-                    ));
-                }
-                let observation = terminal.observation().unwrap_or(Value::Null);
-                tool_result(envelope(
-                    json!({ "experiment_id": id, "source": terminal.source() }),
-                    json!({
-                        "experiment_id": id,
-                        "recovered": recovered,
-                        "observation": observation,
-                        "auto_retry": false,
-                        "input_replayed": false,
-                        "source": terminal.kind.as_str(),
-                    }),
-                    Vec::new(),
-                    None,
+                Err(McpError::invalid_request(
+                    "this experiment does not have a managed terminal backend",
+                    Some(json!({ "error_type": "unsupported_capability" })),
                 ))
             }
             SandboxAction::Resize => {
@@ -2548,42 +2461,9 @@ impl NvimPilotServer {
                         None,
                     ));
                 }
-                let terminal = handle.terminal.clone().ok_or_else(|| {
-                    McpError::invalid_request(
-                        "this experiment does not have a managed terminal backend",
-                        Some(json!({ "error_type": "unsupported_capability" })),
-                    )
-                })?;
-                let resized = terminal
-                    .resize(new_cols, new_rows, step_timeout(timeout_ms))
-                    .await
-                    .map_err(|message| {
-                        McpError::invalid_request(
-                            message.clone(),
-                            Some(json!({
-                                "error_type": "terminal_resize_failed",
-                                "message": message,
-                                "actual": { "cols": terminal.size().0, "rows": terminal.size().1 },
-                            })),
-                        )
-                    })?;
-                tool_result(envelope(
-                    json!({ "experiment_id": id, "source": terminal.source() }),
-                    json!({
-                        "experiment_id": id,
-                        "resized": resized.get("resized").cloned().unwrap_or(json!(true)),
-                        "cols": terminal.size().0,
-                        "rows": terminal.size().1,
-                        "actual": resized.get("actual").cloned().unwrap_or(json!({
-                            "cols": terminal.size().0,
-                            "rows": terminal.size().1,
-                        })),
-                        "source": terminal.source(),
-                        "resize": resized,
-                        "size": { "cols": terminal.size().0, "rows": terminal.size().1 },
-                    }),
-                    Vec::new(),
-                    None,
+                Err(McpError::invalid_request(
+                    "this experiment does not have a managed terminal backend",
+                    Some(json!({ "error_type": "unsupported_capability" })),
                 ))
             }
             SandboxAction::Input => {
@@ -2687,49 +2567,9 @@ impl NvimPilotServer {
                         None,
                     ));
                 }
-                let terminal = handle.terminal.clone().ok_or_else(|| {
-                    McpError::invalid_request(
-                        "this experiment does not have a managed terminal backend",
-                        Some(json!({ "error_type": "unsupported_capability" })),
-                    )
-                })?;
-                let mut input_keys = raw_keys;
-                if matches!(key_mode, Some(super::replay::KeyInputMode::Insert)) {
-                    input_keys = format!("i{input_keys}<Esc>");
-                }
-                let report = terminal.write_keys(&input_keys).map_err(|message| {
-                    McpError::invalid_request(
-                        message.clone(),
-                        Some(json!({ "error_type": "invalid_keys", "message": message })),
-                    )
-                })?;
-                if report.status != "sent" {
-                    return Err(McpError::internal_error(
-                        "terminal input outcome is uncertain; the remaining bytes were not retried",
-                        Some(json!({
-                            "error_type": "input_outcome_unknown",
-                            "experiment_id": id,
-                            "accepted_bytes": report.accepted_bytes,
-                            "total_bytes": report.total_bytes,
-                            "status": report.status,
-                            "uncertain": report.uncertain,
-                            "write": report.to_json(),
-                            "auto_retry": false,
-                        })),
-                    ));
-                }
-                tool_result(envelope(
-                    json!({ "experiment_id": id, "source": terminal.source() }),
-                    json!({
-                        "experiment_id": id,
-                        "accepted": true,
-                        "status": "sent",
-                        "write": report.to_json(),
-                        "output_seq": terminal.output_seq(),
-                        "auto_retry": false,
-                    }),
-                    Vec::new(),
-                    None,
+                Err(McpError::invalid_request(
+                    "this experiment does not have a managed terminal backend",
+                    Some(json!({ "error_type": "unsupported_capability" })),
                 ))
             }
             SandboxAction::Run => {

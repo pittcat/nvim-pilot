@@ -165,6 +165,8 @@ async fn t089_schema_exposes_new_fields_and_actions_over_stdio()
         "observe_terminal",
         "capture",
         "read_image",
+        "export_recording",
+        "read_media",
         "recover",
         "resize",
         "input",
@@ -205,33 +207,42 @@ async fn t089_capability_declarations_match_backend_semantics()
             2,
             serde_json::json!({
                 "name": "debug_sandbox",
-                "arguments": {"action": "plan", "mode": "clean", "ui_backend": "persistent"}
+                "arguments": {"action": "plan", "mode": "clean", "ui_backend": "temporary"}
             }),
         ),
         (
             3,
             serde_json::json!({
                 "name": "debug_sandbox",
-                "arguments": {"action": "plan", "mode": "clean", "ui_backend": "pty"}
+                "arguments": {"action": "plan", "mode": "clean", "ui_backend": "persistent"}
             }),
         ),
         (
             4,
             serde_json::json!({
                 "name": "debug_sandbox",
+                "arguments": {"action": "plan", "mode": "clean", "ui_backend": "pty"}
+            }),
+        ),
+        (
+            5,
+            serde_json::json!({
+                "name": "debug_sandbox",
                 "arguments": {"action": "plan", "mode": "clean", "ui_backend": "kitty"}
+            }),
+        ),
+        (
+            6,
+            serde_json::json!({
+                "name": "debug_sandbox",
+                "arguments": {"action": "plan", "mode": "clean", "terminal": "pty"}
             }),
         ),
     ])
     .await;
-    let expected = [
-        ("flush", false, true),
-        ("parsed_output", true, false),
-        ("observable_change", true, false),
-    ];
-    for (index, (basis, terminal, float_geometry)) in expected.into_iter().enumerate() {
+    for index in 0..2 {
         let caps = &payload(&responses[index])["data"]["plan"]["capabilities"];
-        assert_eq!(caps["refresh_basis"], serde_json::json!(basis), "{caps}");
+        assert_eq!(caps["refresh_basis"], serde_json::json!("flush"), "{caps}");
         for field in [
             "screen_wait",
             "screen_diff",
@@ -240,6 +251,7 @@ async fn t089_capability_declarations_match_backend_semantics()
             "screen_pattern",
             "screen_text_at",
             "coordinate_text_literal_only",
+            "screen_assert_float_geometry",
         ] {
             assert_eq!(
                 caps["supports"][field],
@@ -247,15 +259,30 @@ async fn t089_capability_declarations_match_backend_semantics()
                 "backend {index} {field}: {caps}"
             );
         }
-        assert_eq!(
-            caps["supports"]["screen_assert_float_geometry"],
-            serde_json::json!(float_geometry),
-            "{caps}"
-        );
-        assert_eq!(
-            caps["supports"]["terminal_frames"],
-            serde_json::json!(terminal),
-            "{caps}"
+        for field in [
+            "terminal_frames",
+            "terminal_observe",
+            "terminal_resize",
+            "terminal_input",
+            "terminal_recover",
+            "pty_png",
+            "native_png",
+        ] {
+            assert_eq!(
+                caps["supports"][field],
+                serde_json::json!(false),
+                "backend {index} {field}: {caps}"
+            );
+        }
+    }
+    // Removed backends and selection fields fail parsing with migration hints.
+    for index in 2..5usize {
+        let response = &responses[index];
+        let text = response.to_string();
+        assert!(response.get("error").is_some(), "{index}: {text}");
+        assert!(
+            text.contains("removed") && text.contains("agent_tty"),
+            "{index}: {text}"
         );
     }
     Ok(())

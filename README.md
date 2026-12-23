@@ -377,6 +377,7 @@ or attribution obligations.
 
 Nvim Pilot is licensed under the **Apache License, Version 2.0** (see
 [LICENSE](LICENSE)), aligned with `Cargo.toml` and the upstream repository's
-`LICENSE`. The vendored `vt100` module under `src/vt100/` remains MIT-licensed;
-see `src/vt100/LICENSE` and `src/vt100/UPSTREAM.md`. Test fixtures under
-`src/testdata/` retain their own bundled license files.
+`LICENSE`. The retired built-in terminal/VT implementation is no longer
+distributed; optional terminal operations use a separately installed
+`agent-tty` CLI. Test fixtures under `src/testdata/` retain their own bundled
+license files.

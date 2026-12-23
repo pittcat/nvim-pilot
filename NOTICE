@@ -15,7 +15,5 @@ Version 2.0. Nvim Pilot is distributed under the Apache License, Version 2.0
 or attribution obligations.
 
 Third-party code and license notices:
-- Vendored vt100 0.15.2 under src/vt100/: MIT license, Copyright (c) 2016 Jesse
-  Luehrs. See src/vt100/LICENSE and src/vt100/UPSTREAM.md.
 - Test fixtures under src/testdata/ retain their respective copyright notices
   and license texts in their bundled LICENSE files.

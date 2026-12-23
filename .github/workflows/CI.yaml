@@ -105,6 +105,9 @@ jobs:
       - name: Run reduction deterministic acceptance
         run: |
           nix develop . --command bash -c 'PATH="$PATH:/usr/bin" NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/accept_reduction.py --suite deterministic --json' 2>&1 | tee ci-artifacts/accept_reduction.json
+      - name: Run offline trace viewer acceptance
+        run: |
+          nix develop . --command bash -c 'NVIM_PILOT_BIN="$PWD/target/coverage/debug/nvim-pilot" python3 tests/accept_trace_viewer.py --all --json' 2>&1 | tee ci-artifacts/accept_trace_viewer.json
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -183,44 +186,57 @@ jobs:
               echo "- Version: $(nvim --version | head -n 1)"
               echo "- OS: ${{ matrix.os }}"
             } >> "$GITHUB_STEP_SUMMARY"
-            cargo test --test instances_cli --test surface_cli --test ui_regions --test terminal_pty --test ui_scenarios -- --show-output --test-threads=1
+            cargo test --test instances_cli --test surface_cli --test ui_protocol --test ui_contract --test ui_regions --test ui_scenarios -- --show-output --test-threads=1
           '
 
-  terminal-macos:
-    needs:
-      - lint
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-nix
-      - name: Compile and run PTY/image model tests on macOS
-        run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
-
-  terminal-linux-pty:
+  native-ui:
     needs:
       - lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-nix
-      - name: Run PTY and image model tests on Linux
-        run: nix develop . --command cargo test --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
-
-  desktop-linux-x11:
-    # Runs on a Linux runner with Xvfb and ImageMagick. Virtual X11 checks
-    # cover window selection and capture mechanics but do not replace the
-    # controlled real desktop acceptance evidence.
-    needs:
-      - lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-nix
-      - name: Install virtual X11 tools
-        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick x11-apps
-      - name: Run virtual X11 capture checks
+      - name: Run native UI acceptance without external terminal CLI or browser
         run: |
-          xvfb-run -a nix develop . --command cargo test --lib -- --show-output server::debug::terminal::capture server::debug::terminal::kitty
+          set -euo pipefail
+          nix develop . --command bash -c '
+            set -euo pipefail
+            export NVIM_PILOT_AGENT_TTY_BIN="$RUNNER_TEMP/absent-agent-tty"
+            test ! -e "$NVIM_PILOT_AGENT_TTY_BIN"
+            cargo test --test ui_protocol --test ui_contract --test ui_regions --test ui_scenarios -- --show-output --test-threads=1
+            cargo test --test agent_tty_backend u1_native_backend -- --show-output --test-threads=1
+          '
+
+  external-agent-tty:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install released agent-tty 0.5.0 and Chromium
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-tty"
+          mkdir -p "$dir"
+          npm install --prefix "$dir" agent-tty@0.5.0 --no-audit --no-fund
+          npm install-scripts approve node-pty @coder/libghostty-vt-node --prefix "$dir"
+          npm rebuild node-pty --prefix "$dir"
+          "$dir/node_modules/.bin/playwright" install chromium
+      - uses: ./.github/actions/setup-nix
+      - name: Run real external terminal acceptance
+        env:
+          AGENT_TTY_BIN: ${{ runner.temp }}/agent-tty/node_modules/.bin/agent-tty
+        run: |
+          set -euo pipefail
+          nix develop . --command bash -c '
+            set -euo pipefail
+            export NVIM_PILOT_AGENT_TTY_BIN="$AGENT_TTY_BIN"
+            test -x "$NVIM_PILOT_AGENT_TTY_BIN"
+            cargo test --test agent_tty_backend u1_real_agent_tty -- --show-output --test-threads=1 --nocapture
+          '
 
   core-summary:
     # Stable required check for branch protection once the first run on the
@@ -233,9 +249,8 @@ jobs:
       - skills-package
       - test
       - compat-matrix
-      - terminal-macos
-      - terminal-linux-pty
-      - desktop-linux-x11
+      - native-ui
+      - external-agent-tty
     runs-on: ubuntu-latest
     steps:
       - name: Summarize core jobs
@@ -254,9 +269,8 @@ jobs:
             "skills-package:${{ needs.skills-package.result }}" \
             "test:${{ needs.test.result }}" \
             "compat-matrix:${{ needs.compat-matrix.result }}" \
-            "terminal-macos:${{ needs.terminal-macos.result }}" \
-            "terminal-linux-pty:${{ needs.terminal-linux-pty.result }}" \
-            "desktop-linux-x11:${{ needs.desktop-linux-x11.result }}"; do
+            "native-ui:${{ needs.native-ui.result }}" \
+            "external-agent-tty:${{ needs.external-agent-tty.result }}"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             echo "| $job | $result |" >> "$GITHUB_STEP_SUMMARY"

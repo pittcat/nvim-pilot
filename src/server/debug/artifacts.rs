@@ -583,6 +583,7 @@ pub fn decode_and_validate_png(
 /// Acceptance validator: rejects blank, corrupt, truncated and wrong-size
 /// PNGs. When glyph metadata is supplied, missing glyph coverage is refused
 /// rather than accepted as a visual pass.
+#[cfg(test)]
 pub fn validate_image_evidence(
     bytes: &[u8],
     expected_size: Option<(u32, u32)>,
@@ -622,6 +623,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Encode RGBA pixels as a deterministic PNG (no timestamp chunks).
+#[cfg(test)]
 pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ArtifactError> {
     let pixels = checked_pixel_count(width, height, MAX_IMAGE_PIXELS)?;
     if rgba.len() != pixels * 4 {

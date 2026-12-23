@@ -45,6 +45,11 @@ pub struct ProcessIdentity {
 pub struct DirectoryIdentity {
     pub dev: u64,
     pub ino: u64,
+    /// Directory modification time in nanoseconds: distinguishes a
+    /// replacement directory even when the filesystem reuses the same inode,
+    /// while permission changes (ctime only) keep the identity stable.
+    #[serde(default)]
+    pub mtime_ns: i64,
 }
 
 /// Ownership record written atomically before launch and completed after
@@ -633,8 +638,8 @@ pub fn compute_grant_digest(
     record_digest: &str,
 ) -> String {
     let payload = format!(
-        "{session_secret}\n{candidate_id}\n{expires_at_ms}\n{}\n{}\n{record_digest}",
-        identity.dev, identity.ino
+        "{session_secret}\n{candidate_id}\n{expires_at_ms}\n{}\n{}\n{}\n{record_digest}",
+        identity.dev, identity.ino, identity.mtime_ns
     );
     blake3::hash(payload.as_bytes()).to_hex().to_string()
 }
@@ -654,6 +659,7 @@ mod unix_fs {
     pub struct FdStat {
         pub dev: u64,
         pub ino: u64,
+        pub mtime_ns: i64,
         pub uid: u32,
         pub mode: u32,
         pub size: u64,
@@ -664,6 +670,7 @@ mod unix_fs {
             DirectoryIdentity {
                 dev: self.dev,
                 ino: self.ino,
+                mtime_ns: self.mtime_ns,
             }
         }
         pub fn is_dir(&self) -> bool {
@@ -730,6 +737,9 @@ mod unix_fs {
             Ok(FdStat {
                 dev: st.st_dev as u64,
                 ino: st.st_ino as u64,
+                mtime_ns: (st.st_mtime as i64)
+                    .saturating_mul(1_000_000_000)
+                    .saturating_add(st.st_mtime_nsec as i64),
                 uid: st.st_uid,
                 mode: st.st_mode as u32,
                 size: st.st_size.max(0) as u64,
@@ -746,6 +756,9 @@ mod unix_fs {
             Ok(FdStat {
                 dev: st.st_dev as u64,
                 ino: st.st_ino as u64,
+                mtime_ns: (st.st_mtime as i64)
+                    .saturating_mul(1_000_000_000)
+                    .saturating_add(st.st_mtime_nsec as i64),
                 uid: st.st_uid,
                 mode: st.st_mode as u32,
                 size: st.st_size.max(0) as u64,

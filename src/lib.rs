@@ -5,7 +5,6 @@ mod neovim;
 mod server;
 pub mod surface;
 pub mod trace;
-pub(crate) mod vt100;
 
 #[cfg(test)]
 pub mod test_utils;

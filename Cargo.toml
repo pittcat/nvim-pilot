@@ -93,15 +93,7 @@ libc = "0.2"
 # Isolated experiment instances (private directories)
 tempfile = "3.24"
 
-# Managed terminal and image evidence (P2)
-portable-pty = "0.9"
-# Dependencies of the vendored vt100 module (src/vt100, MIT, see its UPSTREAM.md)
-vte = "0.11"
-itoa = "1.0"
-log = "0.4"
 png = "0.17"
-fontdb = "0.23"
-ab_glyph = "0.2"
 unicode-width = "0.2"
 unicode-segmentation = "1"
 

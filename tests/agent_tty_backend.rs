@@ -334,12 +334,12 @@ async fn u2_deprecated_terminal_parameters_are_rejected_before_side_effects()
             .await
             .expect_err("deprecated parameter must fail");
         assert!(
-            error.contains("deprecated_parameter"),
-            "expected deprecated_parameter, got {error}"
+            error.contains("deprecated_parameter") || error.contains("was removed"),
+            "expected removal/deprecation error, got {error}"
         );
         assert!(
-            error.contains("agent_tty") || error.contains("ui_backend"),
-            "{error}"
+            error.contains("agent_tty"),
+            "missing migration alternative in {error}"
         );
     }
     assert!(command_log(dir.path()).is_empty(), "no CLI call expected");

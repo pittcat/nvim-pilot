@@ -21,7 +21,6 @@ pub mod session;
 pub mod snapshot;
 pub mod source;
 pub mod stack;
-pub mod terminal;
 pub mod tests;
 pub mod timeline;
 pub mod tools;

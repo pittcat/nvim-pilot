@@ -1,11 +1,10 @@
 //! Verification Contract scenario matrix and installed-skill example replay.
-//! Persistent and PTY rows run by default; real Kitty rows are ignored and
-//! require a desktop session.
+//! The native persistent Grid row runs by default; explicit agent_tty rows
+//! live in the optional backend acceptance suite.
 
 mod common;
 
 use std::process::Command;
-use std::time::Duration;
 
 use common::{McpSession, ui_scenarios};
 use serde_json::{Value, json};
@@ -13,9 +12,9 @@ use serde_json::{Value, json};
 const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
 #[tokio::test]
-async fn scenario_matrix_persistent_and_pty() -> Result<(), Box<dyn std::error::Error>> {
+async fn scenario_matrix_persistent() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
-    for backend in ["persistent", "pty"] {
+    for backend in ["persistent"] {
         for scenario in ui_scenarios::SCENARIOS {
             if let Err(error) = ui_scenarios::run_scenario(&mut session, backend, scenario).await {
                 return Err(format!("{backend}/{scenario}: {error}").into());
@@ -29,7 +28,7 @@ async fn scenario_matrix_persistent_and_pty() -> Result<(), Box<dyn std::error::
 #[tokio::test]
 async fn a7_and_async_loading_repeat_twenty_rounds() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = McpSession::start().await?;
-    for backend in ["persistent", "pty"] {
+    for backend in ["persistent"] {
         let id = ui_scenarios::create_fixture(&mut session, backend).await?;
         for round in 0..20 {
             ui_scenarios::scenario_float(&mut session, &id, backend)
@@ -53,147 +52,6 @@ async fn a7_and_async_loading_repeat_twenty_rounds() -> Result<(), Box<dyn std::
                 .map_err(|error| format!("{backend} round {round} async: {error}"))?;
         }
         ui_scenarios::destroy_fixture(&mut session, &id).await;
-    }
-    session.close().await;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
-async fn a7_and_async_loading_repeat_twenty_rounds_kitty() -> Result<(), Box<dyn std::error::Error>>
-{
-    let mut session = McpSession::start().await?;
-    let id = ui_scenarios::create_fixture(&mut session, "kitty").await?;
-    for round in 0..20 {
-        ui_scenarios::scenario_float(&mut session, &id, "kitty")
-            .await
-            .map_err(|error| format!("kitty round {round} float: {error}"))?;
-        let cleanup = ui_scenarios::run_steps(
-            &mut session,
-            &id,
-            json!([
-                {"type": "keys", "keys": "<F3>"},
-                {"type": "screen_wait", "condition": "text_absent", "text": "FLOAT-CONTENT", "timeout_ms": 3000}
-            ]),
-            4000,
-        )
-        .await?;
-        ui_scenarios::assert_pass(&cleanup, "kitty float cleanup")?;
-        ui_scenarios::scenario_async_loading(&mut session, &id)
-            .await
-            .map_err(|error| format!("kitty round {round} async: {error}"))?;
-    }
-    ui_scenarios::destroy_fixture(&mut session, &id).await;
-    session.close().await;
-    Ok(())
-}
-
-#[tokio::test]
-async fn async_loading_pty_window_exit_reports_source_loss()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut session = McpSession::start().await?;
-    let created = session
-        .call(
-            "debug_sandbox",
-            json!({
-                "action": "create",
-                "mode": "clean",
-                "ui_backend": "pty",
-                "cols": 80,
-                "rows": 24
-            }),
-        )
-        .await?;
-    let id = created["data"]["experiment_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let pid = created["data"]["pid"].as_u64().unwrap();
-    let setup = ui_scenarios::run_steps(
-        &mut session,
-        &id,
-        json!([
-            ui_scenarios::setup_step(),
-            {"type": "keys", "keys": ",k"},
-            {"type": "screen_wait", "condition": "text_present", "text": "Loading...", "timeout_ms": 2000}
-        ]),
-        3000,
-    )
-    .await?;
-    ui_scenarios::assert_pass(&setup, "pty async setup")?;
-    let killer = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .status();
-    });
-    let report = ui_scenarios::run_steps(
-        &mut session,
-        &id,
-        json!([
-            {"type": "screen_wait", "condition": "text_present", "pattern": "完成 \\d+ 条结果", "timeout_ms": 2000}
-        ]),
-        3000,
-    )
-    .await?;
-    killer.await.ok();
-    ui_scenarios::assert_failed(&report, "pty async window exit")?;
-    let step = &report["data"]["run"]["steps"][0];
-    assert_eq!(
-        step["result"]["error_type"],
-        json!("source_lost"),
-        "{report}"
-    );
-    let _ = session
-        .call(
-            "debug_sandbox",
-            json!({"action": "destroy", "experiment_id": id}),
-        )
-        .await;
-    session.close().await;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
-async fn scenario_matrix_kitty_with_native_capture() -> Result<(), Box<dyn std::error::Error>> {
-    let mut session = McpSession::start().await?;
-    for scenario in ui_scenarios::SCENARIOS {
-        let id = ui_scenarios::create_fixture(&mut session, "kitty").await?;
-        let outcome = ui_scenarios::run_scenario_on(&mut session, &id, "kitty", scenario).await;
-        let captured = session
-            .call(
-                "debug_sandbox",
-                json!({"action": "capture", "experiment_id": id}),
-            )
-            .await?;
-        assert_eq!(
-            captured["data"]["source"],
-            json!("native_window_capture"),
-            "{scenario}: {captured}"
-        );
-        assert!(
-            captured["data"]["image_id"].is_string(),
-            "{scenario}: native screenshot missing: {captured}"
-        );
-        ui_scenarios::destroy_fixture(&mut session, &id).await;
-        if let Err(error) = outcome {
-            return Err(format!("kitty/{scenario}: {error}").into());
-        }
-    }
-    session.close().await;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires a desktop session with Kitty; run on the controlled desktop environment"]
-async fn scenario_matrix_kitty_visible_text() -> Result<(), Box<dyn std::error::Error>> {
-    let mut session = McpSession::start().await?;
-    for scenario in ui_scenarios::SCENARIOS {
-        let id = ui_scenarios::create_fixture(&mut session, "kitty").await?;
-        let outcome = ui_scenarios::run_scenario_on(&mut session, &id, "kitty", scenario).await;
-        ui_scenarios::destroy_fixture(&mut session, &id).await;
-        outcome.map_err(|error| format!("kitty/{scenario}: {error}"))?;
     }
     session.close().await;
     Ok(())

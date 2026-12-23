@@ -69,15 +69,21 @@ for trigger in ["pull_request:", "workflow_dispatch:", "workflow_call:", "branch
 check("permissions:\n  contents: read" in ci, "CI.yaml must default to contents: read")
 check("self-hosted" not in ci, "CI.yaml must not use self-hosted runners")
 for job in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-            "terminal-macos", "terminal-linux-pty", "desktop-linux-x11", "core-summary"]:
+            "native-ui", "external-agent-tty", "core-summary"]:
     check(job in ci_jobs, f"CI.yaml missing job: {job}")
 for removed in ["desktop-macos", "desktop-linux-wayland"]:
     check(removed not in ci_jobs, f"real desktop job {removed} must live in desktop-acceptance.yaml")
-check("terminal-macos" in ci_jobs and "macos-latest" in ci_jobs["terminal-macos"],
-      "CI.yaml must keep macOS PTY model job")
-check("terminal-linux-pty" in ci_jobs, "CI.yaml must keep Linux PTY model job")
-check("desktop-linux-x11" in ci_jobs and "xvfb-run" in ci_jobs["desktop-linux-x11"],
-      "CI.yaml must keep virtual X11 checks")
+for removed in ["terminal-macos", "terminal-linux-pty", "desktop-linux-x11"]:
+    check(removed not in ci_jobs, f"CI.yaml must retire {removed}")
+check("xvfb-run" not in ci and "kitty" not in ci and "terminal_pty" not in ci,
+      "CI.yaml must not keep retired terminal or X11 jobs")
+check("NVIM_PILOT_AGENT_TTY_BIN" in ci_jobs.get("native-ui", "") and
+      "u1_native_backend" in ci_jobs.get("native-ui", ""),
+      "native-ui job must prove native paths with the external CLI hidden")
+check("agent-tty@0.5.0" in ci_jobs.get("external-agent-tty", "") and
+      "u1_real_agent_tty" in ci_jobs.get("external-agent-tty", "") and
+      "playwright" in ci_jobs.get("external-agent-tty", ""),
+      "external-agent-tty job must install the released CLI and verify real media")
 check("scripts/check-skills-package.sh" in ci_jobs.get("skills-package", ""),
       "CI.yaml must validate the skills package")
 check("scripts/check-skills-package.sh" in ci, "CI.yaml must reference package check")
@@ -97,12 +103,13 @@ check(0 <= coverage_pos < codecov_pos < status_pos,
       "CI.yaml must run tests, then upload Codecov, then report upload status independently")
 check("continue-on-error: true" in test_job, "Codecov upload must not control product test result")
 check("upload-artifact" in test_job, "CI.yaml test job must upload evidence artifacts")
+check("accept_trace_viewer.py" in test_job, "CI.yaml test job must run offline trace viewer acceptance")
 check("tests/release_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run release checks")
 check("tests/workflow_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run workflow checks")
 check("tests/install_migration.sh" in ci_jobs.get("lint", ""), "CI lint must run install migration tests")
 core_summary = ci_jobs.get("core-summary", "")
 for needed in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-               "terminal-macos", "terminal-linux-pty", "desktop-linux-x11"]:
+               "native-ui", "external-agent-tty"]:
     check(f"- {needed}" in core_summary, f"core-summary must need {needed}")
 check("if: always()" in core_summary, "core-summary must run even when dependencies fail")
 check('!= "success"' in core_summary or "!= 'success'" in core_summary,

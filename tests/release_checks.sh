@@ -40,7 +40,7 @@ expect_fail_output() {
 
 # --- preflight fixture -----------------------------------------------------
 fixture="$work/repo"
-mkdir -p "$fixture/src" "$fixture/docs/skills" "$fixture/skills/nvim-pilot" "$fixture/src/vt100"
+mkdir -p "$fixture/src" "$fixture/docs/skills" "$fixture/skills/nvim-pilot"
 cat >"$fixture/Cargo.toml" <<'EOF'
 [package]
 name = "nvim-pilot"
@@ -53,7 +53,6 @@ cp "$repo_root/src/main.rs" "$fixture/src/main.rs"
 cp "$repo_root/docs/tools.md" "$fixture/docs/tools.md"
 cp "$repo_root/docs/skills/setup.md" "$fixture/docs/skills/setup.md"
 cp "$repo_root/skills/nvim-pilot/SKILL.md" "$fixture/skills/nvim-pilot/SKILL.md"
-cp "$repo_root/src/vt100/LICENSE" "$fixture/src/vt100/LICENSE"
 (
   cd "$fixture"
   git init -q

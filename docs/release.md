@@ -21,10 +21,8 @@
 - `NOTICE` 已加入 `Cargo.toml` 的 `include`、`release.yaml` 的发布压缩包以及
   `scripts/check-release.sh` 的必需文件检查。README 的致谢章节同样保留上游
   来源链接与感谢说明。
-- 上游 `/vendor/vt100` 是 `vt100` 0.15.2，MIT（作者 Jesse Luehrs）；本地有
-  组合字符（grapheme cluster）补丁。该实现已按 KTD3 迁入 `src/vt100/` 内部模块，
-  保留 `src/vt100/LICENSE` 与 `src/vt100/UPSTREAM.md` 归属说明，并在 `NOTICE`
-  中列出，发布时不会退回未打补丁的注册表版本。
+- 旧 `vt100` 私有终端实现及其归属说明已随可选后端迁移移除；当前外部终端
+  能力仅通过可选安装的 `agent-tty` CLI 提供，本仓库不再分发该第三方终端代码。
 - 测试夹具 `src/testdata/` 中的第三方代码保留各自的 `LICENSE` 与版权头。
 - 原冲突核对基线 `4d29479`（对应上游 `linw1995/nvim-mcp` 的 `0.7.2` 开发状态）：
   原提交作者统计为林玮 (Jade Lin) 215 次、`pittcat` 154 次、dependabot[bot]

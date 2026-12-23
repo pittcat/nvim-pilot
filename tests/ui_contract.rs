@@ -339,6 +339,7 @@ fn assert_structured_result(result: &Value, schema: &Value, label: &str) -> Valu
     structured.clone()
 }
 
+#[allow(dead_code)]
 fn assert_image_structured_result(result: &Value, schema: &Value, label: &str) -> Value {
     let structured = assert_structured_result(result, schema, label);
     let content = result["content"].as_array().expect("content array");
@@ -434,24 +435,13 @@ async fn exercise_contract(
         .as_str()
         .unwrap()
         .to_string();
-    let created_pty = ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "create", "mode": "clean", "ui_backend": "pty", "cols": 40, "rows": 12})
-    );
-    let id_pty = created_pty["data"]["experiment_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-
     let list = ok_structured!(
         transport,
         schemas,
         "debug_sandbox",
         json!({"action": "list"})
     );
-    assert_eq!(list["data"]["experiments"].as_array().unwrap().len(), 3);
+    assert_eq!(list["data"]["experiments"].as_array().unwrap().len(), 2);
 
     ok_structured!(
         transport,
@@ -540,70 +530,55 @@ async fn exercise_contract(
     );
     assert_eq!(compare["data"]["agree"], json!(true));
 
-    let observed = ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "observe_terminal", "experiment_id": id_pty})
-    );
-    assert_eq!(observed["data"]["source"], json!("pty"));
-    let captured = ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "capture", "experiment_id": id_pty})
-    );
-    let image_id = captured["data"]["image_id"]
-        .as_str()
-        .expect("image_id")
-        .to_string();
-    let image_result = transport
-        .call(
-            "debug_sandbox",
-            json!({"action": "read_image", "image_id": image_id}),
-        )
-        .await
-        .expect("read_image");
-    assert_image_structured_result(
-        &image_result,
-        schemas.get("debug_sandbox").unwrap(),
-        "debug_sandbox read_image",
-    );
-    ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "recover", "experiment_id": id_pty, "control_key": "enter"})
-    );
-    ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "resize", "experiment_id": id_pty, "cols": 40, "rows": 12})
-    );
-    ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({"action": "input", "experiment_id": id_pty, "keys": "iCONTRACT<Esc>"})
-    );
-
-    // Unsupported capability inside a run is reported as structured business
-    // failure, while action-level capability refusal stays a JSON-RPC error.
-    let pty_unsupported = ok_structured!(
-        transport,
-        schemas,
-        "debug_sandbox",
-        json!({
-            "action": "run",
-            "experiment_id": id_pty,
-            "steps": [{"type": "screen_assert", "float_path": "floats", "count": 1}]
-        })
-    );
-    assert_eq!(
-        pty_unsupported["data"]["run"]["steps"][0]["result"]["error_type"],
-        json!("unsupported_capability")
-    );
+    // Retired terminal parameters and backends are rejected before side
+    // effects with migration hints rather than silently starting a backend.
+    for (request, needles) in [
+        (
+            json!({"action": "plan", "mode": "clean", "ui_backend": "pty"}),
+            vec!["removed", "agent_tty"],
+        ),
+        (
+            json!({"action": "plan", "mode": "clean", "ui_backend": "kitty"}),
+            vec!["removed", "agent_tty"],
+        ),
+        (
+            json!({"action": "plan", "mode": "clean", "terminal": "pty"}),
+            vec!["terminal", "removed", "agent_tty"],
+        ),
+        (
+            json!({"action": "run", "experiment_id": id1, "steps": []}),
+            vec![],
+        ),
+    ] {
+        if needles.is_empty() {
+            continue;
+        }
+        let error = transport
+            .call("debug_sandbox", request)
+            .await
+            .expect_err("retired parameter must fail");
+        let text = error.to_string();
+        for needle in needles {
+            assert!(text.contains(needle), "missing {needle} in {text}");
+        }
+    }
+    for (action, replacement) in [
+        ("terminal_input", "input"),
+        ("terminal_resize", "resize"),
+    ] {
+        let error = transport
+            .call(
+                "debug_sandbox",
+                json!({"action": action, "experiment_id": id1}),
+            )
+            .await
+            .expect_err("retired action must fail");
+        let text = error.to_string();
+        assert!(
+            text.contains("removed") && text.contains(replacement) && text.contains("agent_tty"),
+            "{action}: {text}"
+        );
+    }
 
     let repro = ok_structured!(
         transport,
@@ -763,7 +738,7 @@ async fn exercise_contract(
         "authorization failure leaked screen content: {denied}"
     );
 
-    for (action, id) in [("destroy", id_pty), ("destroy", id2), ("destroy", id1)] {
+    for (action, id) in [("destroy", id2), ("destroy", id1)] {
         ok_structured!(
             transport,
             schemas,

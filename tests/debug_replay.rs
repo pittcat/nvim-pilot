@@ -4,11 +4,11 @@
 
 mod common;
 
-use std::io::Write;
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
+use common::pty::{PtyTarget, start_pty_target};
 use common::{McpSession, find_binary};
 use serde_json::{Value, json};
 
@@ -75,93 +75,6 @@ fn start_target(dir: &Path, name: &str) -> Result<Target, Box<dyn std::error::Er
         child,
         socket: socket_text,
     })
-}
-
-struct PtyTarget {
-    master: Box<dyn portable_pty::MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    child: Box<dyn portable_pty::Child + Send + Sync>,
-    socket: String,
-}
-
-impl Drop for PtyTarget {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.master;
-    }
-}
-
-fn start_pty_target(dir: &Path, name: &str) -> Result<PtyTarget, Box<dyn std::error::Error>> {
-    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-    let socket = dir.join(format!("{name}.sock"));
-    let socket_text = socket.display().to_string();
-    let repo = env!("CARGO_MANIFEST_DIR");
-    let rtp = format!("lua vim.opt.rtp:append('{repo}')");
-    let pair = native_pty_system().openpty(PtySize {
-        rows: 24,
-        cols: 80,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
-    let mut command = CommandBuilder::new(find_binary("nvim"));
-    command.args([
-        "--clean",
-        "-u",
-        "NONE",
-        "--listen",
-        &socket_text,
-        "--cmd",
-        &rtp,
-    ]);
-    command.env("TERM", "xterm-256color");
-    let child = pair.slave.spawn_command(command)?;
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader()?;
-    std::thread::spawn(move || {
-        let mut buffer = [0u8; 4096];
-        while let Ok(read) = std::io::Read::read(&mut reader, &mut buffer) {
-            if read == 0 {
-                break;
-            }
-        }
-    });
-    let writer = pair.master.take_writer()?;
-    let started = Instant::now();
-    loop {
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-            break;
-        }
-        if started.elapsed() > Duration::from_secs(10) {
-            return Err(format!("pty nvim did not listen on {socket_text}").into());
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    std::thread::sleep(Duration::from_millis(250));
-    Ok(PtyTarget {
-        master: pair.master,
-        writer,
-        child,
-        socket: socket_text,
-    })
-}
-
-impl PtyTarget {
-    fn type_bytes(&mut self, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-        self.writer.write_all(bytes)?;
-        self.writer.flush()?;
-        Ok(())
-    }
-
-    fn key(&mut self, key: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let bytes: Vec<u8> = match key {
-            "<C-x>" => vec![0x18],
-            "<C-y>" => vec![0x19],
-            "<Esc>" => vec![0x1b],
-            "<CR>" => vec![0x0d],
-            other => other.as_bytes().to_vec(),
-        };
-        self.type_bytes(&bytes)
-    }
 }
 
 async fn connect_socket(

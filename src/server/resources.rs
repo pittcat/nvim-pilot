@@ -82,25 +82,6 @@ impl NvimPilotServer {
                 })?;
             return Ok(frame);
         }
-        if let Some(terminal) = handle.terminal.as_ref() {
-            return terminal
-                .sync_frame(&handle.ui, false, Duration::from_millis(2000))
-                .await
-                .map_err(|message| {
-                    let error_type = if message.to_ascii_lowercase().contains("gone")
-                        || message.to_ascii_lowercase().contains("closed")
-                        || message.to_ascii_lowercase().contains("identity changed")
-                    {
-                        "source_lost"
-                    } else {
-                        "sandbox_screen_unavailable"
-                    };
-                    McpError::resource_not_found(
-                        "sandbox_screen_unavailable",
-                        Some(json!({ "error_type": error_type })),
-                    )
-                });
-        }
         handle.ui.latest().map_err(|error| match error {
             HistoryError::Closed => sandbox_resource_not_found(),
             HistoryError::Evicted(_) => McpError::resource_not_found(
@@ -521,8 +502,6 @@ impl ServerHandler for NvimPilotServer {
                             request.uri,
                             context,
                             Arc::clone(&handle.ui),
-                            handle.terminal.clone(),
-                            handle.spec.ui_backend(),
                         )
                         .await
                 }

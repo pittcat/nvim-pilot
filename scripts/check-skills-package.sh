@@ -41,9 +41,10 @@ expected=(
   "docs/migration.md"
   "LICENSE"
   "NOTICE"
-  "src/vt100/LICENSE"
-  "src/vt100/UPSTREAM.md"
-  "src/vt100/mod.rs"
+  "docs/agent-tty.md"
+  "viewer/index.html"
+  "viewer/dist/main.js"
+  "viewer/src/main.ts"
 )
 
 names=(
@@ -201,7 +202,7 @@ export GIT_DIRTY=false
 say "== unpacked crate tests outside the source tree =="
 (
   cd "$work/nvim-pilot-$version"
-  cargo test --release --locked --lib -- --show-output server::debug::terminal server::debug::artifacts neovim::ui
+  cargo test --release --locked --lib -- --show-output server::debug::artifacts server::debug::agent_tty neovim::ui
 )
 
 say "== cargo binary =="

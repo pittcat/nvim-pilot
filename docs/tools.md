@@ -778,6 +778,25 @@ markers. Truncated responses never claim to be complete.
     private snapshot of the verified bytes and rejects runtimepath shadowing
     or a post-check replacement.
 
+- **`debug_trace_record`**: Explicitly authorize and drive an offline trace
+  recording for one experiment
+  - Parameters: `action` (`plan`, `start`, `status`, `stop`, `revoke`),
+    `experiment_id`, `plan_id`, `trust_digest`, `confirm_trusted`,
+    `recording_id`, `include_text_frames`, `include_media`, `ttl_ms`,
+    `max_bytes`, `max_events`, `trials`, `reason`
+  - Returns: `plan` returns the reviewed scope, budgets, `plan_id` and
+    `trust_digest`; `start` requires `confirm_trusted=true` plus the matching
+    digest and attaches recording at step boundaries; `status` reports counts,
+    gaps and package state; `stop` validates and atomically writes a private
+    trace archive returning `package_id`, `package_path`, `sha256`, integrity
+    and gaps; `revoke` clears unpublished data and prevents publishing.
+  - Notes: recording never changes step verdicts or results. Only authorized
+    metadata, assertions, sampled frames, Lua messages and optional approved
+    media are stored; no variable values or host paths are recorded. Output
+    paths are server-selected. Exported archives are validated and viewed
+    offline with `nvim-pilot trace validate|export|compare`; exported copies
+    cannot be withdrawn after sharing.
+
 - **`debug_reproduce_issue`**: Replay steps and compare before and after
   - Parameters: `experiment_id`, `steps`, `draft`, `snapshot_sections`,
     `timeout_ms`

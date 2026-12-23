@@ -18,11 +18,6 @@ use tokio::time::sleep;
 
 use super::agent_tty::{self, AgentTtySession, Availability, PreflightReport};
 use super::recovery::{self, OwnershipRecord, SandboxRoot};
-use super::terminal::{
-    TerminalHandle,
-    kitty::{self, KittySession},
-    pty::PtySession,
-};
 use crate::neovim::client::{Connection, NeovimClient, NeovimClientTrait};
 use crate::neovim::ui::UiRuntime;
 use crate::trace::TraceRecorder;
@@ -211,26 +206,40 @@ impl PluginSpec {
 }
 
 /// UI backend selected for an experiment (capability matrix in the plan).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UiBackend {
     /// Legacy temporary one-shot grid sampling (default).
     #[default]
     Temporary,
     /// Persistent external UI attachment across calls.
-    #[serde(alias = "grid", alias = "persistent_ui", alias = "persistent_grid")]
     Persistent,
-    /// Managed pseudo-terminal running a real TUI.
-    #[serde(alias = "terminal")]
-    Pty,
-    /// Dedicated real terminal window (Kitty adapter).
-    #[serde(alias = "desktop", alias = "real_terminal")]
-    Kitty,
     /// Optional external agent-tty managed terminal backend.
-    #[serde(alias = "agent-tty")]
     AgentTty,
+}
+
+impl<'de> Deserialize<'de> for UiBackend {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        match raw.as_str() {
+            "temporary" => Ok(UiBackend::Temporary),
+            "persistent" | "grid" | "persistent_ui" | "persistent_grid" => {
+                Ok(UiBackend::Persistent)
+            }
+            "agent_tty" | "agent-tty" => Ok(UiBackend::AgentTty),
+            "pty" | "terminal" | "kitty" | "desktop" | "real_terminal" => {
+                Err(serde::de::Error::custom(format!(
+                    "ui_backend '{raw}' was removed; choose ui_backend: 'agent_tty' explicitly with confirmation for terminal tests, or use the native 'temporary'/'persistent' backends"
+                )))
+            }
+            other => Err(serde::de::Error::custom(format!(
+                "unknown ui_backend '{other}'; expected 'temporary', 'persistent' or 'agent_tty'"
+            ))),
+        }
+    }
 }
 
 impl UiBackend {
@@ -238,17 +247,12 @@ impl UiBackend {
         match self {
             UiBackend::Temporary => "temporary",
             UiBackend::Persistent => "persistent",
-            UiBackend::Pty => "pty",
-            UiBackend::Kitty => "kitty",
             UiBackend::AgentTty => "agent_tty",
         }
     }
 
     pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
-        )
+        matches!(self, UiBackend::AgentTty)
     }
 
     /// Only the persistent grid backend freezes highlight attribute
@@ -315,7 +319,7 @@ pub struct SandboxSpec {
     /// How `custom` plugin_dirs are loaded (default copy).
     #[serde(default)]
     pub plugin_source: Option<PluginSource>,
-    /// UI backend for the experiment: temporary (default), persistent, pty or kitty.
+    /// UI backend for the experiment: temporary (default), persistent or agent_tty.
     #[serde(default)]
     pub ui_backend: Option<UiBackend>,
     /// Grid/terminal rows (default 24, maximum 200).
@@ -324,9 +328,6 @@ pub struct SandboxSpec {
     /// Grid/terminal columns (default 80, maximum 500).
     #[serde(default, alias = "width")]
     pub cols: Option<u16>,
-    /// Explicit terminal backend selection (pty or kitty).
-    #[serde(default)]
-    pub terminal: Option<TerminalSelection>,
 }
 
 impl SandboxSpec {
@@ -356,12 +357,6 @@ impl SandboxSpec {
     }
 
     pub fn ui_backend(&self) -> UiBackend {
-        if let Some(terminal) = self.terminal {
-            return match terminal {
-                TerminalSelection::Pty => UiBackend::Pty,
-                TerminalSelection::Kitty => UiBackend::Kitty,
-            };
-        }
         self.ui_backend.unwrap_or(UiBackend::Temporary)
     }
 
@@ -404,30 +399,13 @@ impl SandboxSpec {
                 "ui resize",
                 serde_json::Value::Null,
             ),
-            UiBackend::Pty => (
-                "pty",
-                "vt screen",
-                "terminal write",
-                "pty resize",
-                serde_json::json!("simulated png"),
-            ),
-            UiBackend::Kitty => (
-                "kitty",
-                "kitty visible text",
-                "terminal write",
-                "os window",
-                serde_json::json!("native png"),
-            ),
             UiBackend::AgentTty => unreachable!("handled above"),
         };
         let refresh_basis = match backend {
             UiBackend::Temporary | UiBackend::Persistent => "flush",
-            UiBackend::Pty => "parsed_output",
-            UiBackend::Kitty => "observable_change",
             UiBackend::AgentTty => "demand_snapshot",
         };
         let cursor = match backend {
-            UiBackend::Kitty => "kitty_get_text_cursor_when_available",
             UiBackend::AgentTty => "snapshot_when_available",
             _ => "available",
         };
@@ -444,24 +422,24 @@ impl SandboxSpec {
             "supports": {
                 "temporary_screen": backend == UiBackend::Temporary,
                 "persistent_screen": backend == UiBackend::Persistent,
-                "terminal_frames": backend.is_terminal(),
+                "terminal_frames": false,
                 "screen_wait": true,
                 "screen_diff": true,
                 "screen_assert": true,
-                "screen_assert_float_geometry": !backend.is_terminal(),
-                "screen_assert_mode": !backend.is_terminal(),
-                "screen_assert_cursor": backend != UiBackend::Kitty,
+                "screen_assert_float_geometry": true,
+                "screen_assert_mode": true,
+                "screen_assert_cursor": true,
                 "screen_assert_cursor_when_available": true,
                 "screen_regions": true,
                 "screen_pattern": true,
                 "screen_text_at": true,
                 "coordinate_text_literal_only": true,
-                "terminal_observe": backend == UiBackend::Pty || backend == UiBackend::Kitty,
-                "terminal_resize": backend == UiBackend::Pty || backend == UiBackend::Kitty,
-                "terminal_input": backend == UiBackend::Pty || backend == UiBackend::Kitty,
-                "terminal_recover": backend == UiBackend::Pty || backend == UiBackend::Kitty,
-                "pty_png": backend == UiBackend::Pty,
-                "native_png": backend == UiBackend::Kitty,
+                "terminal_observe": false,
+                "terminal_resize": false,
+                "terminal_input": false,
+                "terminal_recover": false,
+                "pty_png": false,
+                "native_png": false,
                 "live_ui": false,
             },
             "source": "declared",
@@ -740,7 +718,6 @@ pub struct SandboxPlan {
     pub ui_backend: UiBackend,
     pub rows: u16,
     pub cols: u16,
-    pub terminal: Option<TerminalSelection>,
     pub capabilities: serde_json::Value,
     /// External CLI probe report, when the agent_tty backend was explicitly
     /// selected. Bound into `trust_digest`.
@@ -1313,7 +1290,6 @@ fn trust_digest(
         "ui_backend": spec.ui_backend().as_str(),
         "rows": spec.rows(),
         "cols": spec.cols(),
-        "terminal": spec.terminal.map(|terminal| terminal.as_str()),
         "agent_tty": agent_tty.map(PreflightReport::digest_payload),
     });
     blake3::hash(payload.to_string().as_bytes())
@@ -1472,7 +1448,6 @@ impl ResolvedInput {
             ui_backend: spec.ui_backend(),
             rows: spec.rows(),
             cols: spec.cols(),
-            terminal: spec.terminal,
             capabilities: spec.capabilities_with_preflight(preflight),
             agent_tty: preflight.map(|report| {
                 serde_json::to_value(report).unwrap_or(Value::Null)
@@ -1585,7 +1560,6 @@ fn copy_inner(
 /// Owns the child and the private directory until the launch completes.
 struct Pending {
     child: Option<Child>,
-    terminal: Option<Arc<TerminalHandle>>,
     agent_tty: Option<Arc<AgentTtySession>>,
     root: Option<SandboxRoot>,
     pid: Option<u32>,
@@ -1619,11 +1593,6 @@ impl Pending {
             self.child = None;
             return Some(format!("{status}"));
         }
-        if let Some(terminal) = self.terminal.as_ref()
-            && let Some(status) = terminal.try_wait_exit()
-        {
-            return Some(status);
-        }
         if let Some(session) = self.agent_tty.as_ref()
             && let Some(status) = session.try_wait_exit()
         {
@@ -1639,7 +1608,7 @@ impl Pending {
     fn abort(mut self) -> (CleanupReport, Option<u32>) {
         let mut report = CleanupReport::default();
         let pid = self.pid;
-        let had_terminal = self.terminal.is_some() || self.agent_tty.is_some();
+        let had_terminal = self.agent_tty.is_some();
         if let Some(session) = self.agent_tty.take() {
             let shutdown = session.shutdown_blocking();
             report.process_reaped = shutdown.process_reaped;
@@ -1647,16 +1616,6 @@ impl Pending {
             if !shutdown.process_reaped {
                 self.preserve_root = true;
             }
-            if !shutdown.reader_stopped {
-                report
-                    .notes
-                    .push("terminal reader did not stop".to_string());
-            }
-        }
-        if let Some(terminal) = self.terminal.take() {
-            let shutdown = terminal.shutdown_blocking();
-            report.process_reaped = shutdown.process_reaped;
-            report.notes.extend(shutdown.notes);
             if !shutdown.reader_stopped {
                 report
                     .notes
@@ -1710,9 +1669,6 @@ impl Drop for Pending {
                 }
             }
         }
-        if let Some(terminal) = self.terminal.take() {
-            let _ = terminal.shutdown_blocking();
-        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -1739,7 +1695,6 @@ pub struct Sandbox {
     pub envs: Vec<(String, String)>,
     pub network_allowed: bool,
     pub ui: Arc<UiRuntime>,
-    pub terminal: Option<Arc<TerminalHandle>>,
     /// Optional external agent-tty session that owns the terminal.
     pub agent_tty: Option<Arc<AgentTtySession>>,
     /// Explicitly authorized trace recorder attached to this experiment.
@@ -1760,9 +1715,6 @@ impl Drop for Sandbox {
             {
                 root.preserve();
             }
-        }
-        if let Some(terminal) = self.terminal.take() {
-            let _ = terminal.shutdown_blocking();
         }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
@@ -1876,7 +1828,6 @@ impl Sandbox {
             })?;
         let mut pending = Pending {
             child: None,
-            terminal: None,
             agent_tty: None,
             root: Some(root),
             pid: None,
@@ -2301,72 +2252,9 @@ async fn launch(
         envs.push(("LC_CTYPE".to_string(), "UTF-8".to_string()));
     }
     let mut pid: u32 = 0;
-    let mut kitty_session: Option<Arc<KittySession>> = None;
     let mut agent_tty_session: Option<Arc<AgentTtySession>> = None;
     let mut agent_tty_program: Option<PathBuf> = None;
-    if backend == UiBackend::Pty {
-        let session = PtySession::spawn(NVIM_BIN, &args, &envs, &work, spec.cols(), spec.rows())
-            .map_err(|message| ("spawn", message))?;
-        pid = session.pid();
-        let frame_ui = Arc::clone(ui);
-        session.set_frame_sink(Arc::new(move |frame| {
-            let _ = frame_ui.publish_external(frame, true);
-        }));
-        pending.terminal = Some(Arc::new(TerminalHandle::pty(session)));
-        pending.pid = Some(pid);
-    } else if backend == UiBackend::Kitty {
-        let control_socket = root_path.join("kitty.sock");
-        let config_path = root_path.join("kitty.conf");
-        let config = kitty::kitty_config(spec.cols(), spec.rows(), &control_socket);
-        std::fs::write(&config_path, config).map_err(|error| {
-            (
-                "prepare",
-                format!("cannot write kitty configuration: {error}"),
-            )
-        })?;
-        let mut kitty_args: Vec<String> = vec![
-            "--config".into(),
-            config_path.display().to_string(),
-            "--listen-on".into(),
-            format!("unix:{}", control_socket.display()),
-            "--title".into(),
-            format!("nvim-pilot-{}", id),
-            "--directory".into(),
-            work.display().to_string(),
-            NVIM_BIN.into(),
-        ];
-        kitty_args.extend(args.iter().cloned());
-        let mut command = Command::new("kitty");
-        command
-            .args(&kitty_args)
-            .current_dir(&work)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log))
-            .stderr(Stdio::from(log_err))
-            .env_remove("NVIM")
-            .env_remove("NVIM_LISTEN_ADDRESS")
-            .env_remove("NVIM_APPNAME")
-            .env_remove("KITTY_LISTEN_ON")
-            .env_remove("KITTY_WINDOW_ID");
-        for (key, value) in &envs {
-            command.env(key, value);
-        }
-        let child = command
-            .spawn()
-            .map_err(|error| ("spawn", format!("cannot start kitty: {error}")))?;
-        pid = child.id();
-        pending.child = Some(child);
-        pending.pid = Some(pid);
-        let session = KittySession::new(
-            control_socket,
-            pid,
-            spec.cols(),
-            spec.rows(),
-            Some(socket.clone()),
-        );
-        kitty_session = Some(Arc::clone(&session));
-        pending.terminal = Some(Arc::new(TerminalHandle::kitty(session)));
-    } else if backend == UiBackend::AgentTty {
+    if backend == UiBackend::AgentTty {
         let preflight = options.agent_tty.clone().ok_or_else(|| {
             (
                 "agent_tty_preflight",
@@ -2816,29 +2704,11 @@ async fn launch(
             }
         }
     } else if reported_pid != Some(u64::from(pid)) {
-        // Some platform PTY launchers insert a thin exec wrapper between the
-        // PTY child and the editor process. The private listening socket is
-        // only reachable from this experiment directory, so accept a positive
-        // RPC PID for a PTY terminal while keeping the strict check for other
-        // modes.
-        if !spec.ui_backend().is_terminal() || reported_pid.unwrap_or(0) == 0 {
-            let _ = client.disconnect().await;
-            return Err((
-                "handshake",
-                format!("RPC answered from pid {reported_pid:?}, expected {pid}"),
-            ));
-        }
-    }
-
-    if let Some(session) = kitty_session.as_ref() {
-        let deadline = Duration::from_secs(10);
-        if let Err(message) = session.discover_window(
-            reported_pid.and_then(|pid| u32::try_from(pid).ok()),
-            deadline,
-        ) {
-            let _ = client.disconnect().await;
-            return Err(("kitty_window", message));
-        }
+        let _ = client.disconnect().await;
+        return Err((
+            "handshake",
+            format!("RPC answered from pid {reported_pid:?}, expected {pid}"),
+        ));
     }
 
     Ok(Sandbox {
@@ -2854,7 +2724,6 @@ async fn launch(
         test_args,
         envs,
         ui: Arc::clone(ui),
-        terminal: pending.terminal.take(),
         agent_tty: pending.agent_tty.take(),
         trace_recorder: None,
         client,
@@ -2909,10 +2778,6 @@ impl Sandbox {
         &self.client
     }
 
-    pub fn terminal(&self) -> Option<Arc<TerminalHandle>> {
-        self.terminal.clone()
-    }
-
     pub fn agent_tty_session(&self) -> Option<Arc<AgentTtySession>> {
         self.agent_tty.clone()
     }
@@ -2938,7 +2803,7 @@ impl Sandbox {
     /// Whether this experiment owns the only input surface for a prompt
     /// recovery proof: a persistent attached UI or its managed terminal.
     pub fn has_exclusive_prompt_ui(&self) -> bool {
-        self.ui.is_persistent() || self.terminal.is_some() || self.agent_tty.is_some()
+        self.ui.is_persistent() || self.agent_tty.is_some()
     }
 
     pub fn root_path(&self) -> Option<&Path> {
@@ -3044,68 +2909,6 @@ impl Sandbox {
                 report
                     .notes
                     .push("agent-tty session did not confirm that its process ended".to_string());
-            }
-        } else if let Some(terminal) = self.terminal.take() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if !remaining.is_zero() {
-                let _ = tokio::time::timeout(
-                    remaining,
-                    self.client
-                        .execute_lua_bounded("vim.cmd('qa!')", Vec::new(), remaining),
-                )
-                .await;
-            }
-            let is_kitty = terminal.kind == super::terminal::TerminalKind::Kitty;
-            let mut exited = false;
-            if is_kitty && self.child.is_some() {
-                while let Some(child) = self.child.as_mut() {
-                    match child.try_wait() {
-                        Ok(Some(_)) => {
-                            exited = true;
-                            let _ = self.child.take();
-                            break;
-                        }
-                        Ok(None) => {
-                            if Instant::now() >= deadline {
-                                break;
-                            }
-                            sleep(Duration::from_millis(20)).await;
-                        }
-                        Err(error) => {
-                            report.notes.push(format!("kitty try_wait failed: {error}"));
-                            break;
-                        }
-                    }
-                }
-                if !exited && let Some(mut child) = self.child.take() {
-                    let _ = child.kill();
-                    exited = child.wait().is_ok();
-                }
-            } else {
-                while Instant::now() < deadline {
-                    if terminal.is_exited() {
-                        exited = true;
-                        break;
-                    }
-                    sleep(Duration::from_millis(20)).await;
-                }
-            }
-            if !exited {
-                report
-                    .notes
-                    .push("terminal did not exit in time and was terminated".to_string());
-            }
-            let shutdown = terminal.shutdown_blocking();
-            report.process_reaped = if is_kitty {
-                self.child.is_none()
-            } else {
-                shutdown.process_reaped
-            };
-            report.notes.extend(shutdown.notes);
-            if !shutdown.reader_stopped {
-                report
-                    .notes
-                    .push("terminal reader did not stop".to_string());
             }
         } else if self.child.is_some() {
             let remaining = deadline.saturating_duration_since(Instant::now());

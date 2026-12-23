@@ -1,6 +1,7 @@
 //! Shared stdio MCP test client for the dedicated UI/terminal integration files.
 #![allow(dead_code)]
 
+pub mod pty;
 pub mod ui_scenarios;
 
 use std::process::Stdio;

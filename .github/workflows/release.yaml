@@ -200,7 +200,6 @@ jobs:
 
           Licensed under Apache-2.0. See LICENSE and NOTICE (upstream credits
           and provenance) in this archive, and the release record in docs/release.md.
-          Vendored vt100 code under src/vt100 remains MIT-licensed.
 
           ## Desktop acceptance
 

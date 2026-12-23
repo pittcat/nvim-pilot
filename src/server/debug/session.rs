@@ -25,7 +25,6 @@ use super::recording::{RecordingSession, invalidate_all_recordings, invalidate_r
 use super::recovery::{DirectoryIdentity, OrphanGrant, compute_grant_digest, random_hex};
 use super::sandbox::{CleanupReport, Sandbox, SandboxSpec, UiBackend};
 use super::snapshot::Snapshot;
-use super::terminal::TerminalHandle;
 use crate::trace::{TracePlan, TraceRecorder};
 use crate::neovim::ui::UiRuntime;
 
@@ -116,11 +115,8 @@ pub struct SandboxHandle {
     /// Cancellation signal kept outside `inner` so destroy/expiry can wake a
     /// blocked wait before waiting for the experiment operation lock (KTD9).
     pub ui: Arc<UiRuntime>,
-    /// Terminal ownership kept outside `inner` so observe/recover/resize/capture
-    /// can proceed while a run holds the experiment operation lock (KTD9).
-    pub terminal: Option<Arc<TerminalHandle>>,
-    /// Optional external agent-tty session kept outside the lock for the same
-    /// independent observation path.
+    /// Optional external agent-tty session kept outside the lock for the
+    /// independent observation/recovery path.
     pub agent_tty: Option<Arc<AgentTtySession>>,
     pub inner: AsyncMutex<SandboxInner>,
 }
@@ -492,7 +488,7 @@ impl DebugSession {
         let handle = self.sandbox(experiment_id)?;
         if !matches!(
             handle.spec.ui_backend(),
-            UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
+            UiBackend::Persistent | UiBackend::AgentTty
         ) {
             return None;
         }
@@ -520,7 +516,7 @@ impl DebugSession {
                 let backend = handle.spec.ui_backend();
                 if !matches!(
                     backend,
-                    UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
+                    UiBackend::Persistent | UiBackend::AgentTty
                 ) {
                     return None;
                 }
@@ -1168,7 +1164,6 @@ impl SandboxHandle {
         confirmed_digest: Option<String>,
     ) -> Arc<Self> {
         let ui = Arc::clone(&sandbox.ui);
-        let terminal = sandbox.terminal.clone();
         let agent_tty = sandbox.agent_tty.clone();
         Arc::new(Self {
             id,
@@ -1177,7 +1172,6 @@ impl SandboxHandle {
             last_used_ms: AtomicU64::new(now_ms),
             confirmed_digest,
             ui,
-            terminal,
             agent_tty,
             inner: AsyncMutex::new(SandboxInner {
                 sandbox: Some(sandbox),
@@ -1367,7 +1361,6 @@ mod tests {
             last_used_ms: AtomicU64::new(0),
             confirmed_digest: None,
             ui: UiRuntime::new("test-session", "closed", 80, 24),
-            terminal: None,
             agent_tty: None,
             inner: AsyncMutex::new(SandboxInner {
                 sandbox: None,
@@ -1400,7 +1393,7 @@ mod tests {
     fn orphan_grants_are_session_bound_single_use_and_expiring() {
         let session = DebugSession::new();
         let other = DebugSession::new();
-        let identity = DirectoryIdentity { dev: 1, ino: 42 };
+        let identity = DirectoryIdentity { dev: 1, ino: 42, mtime_ns: 0 };
         let (digest, ttl_ms) = session.issue_orphan_grant(
             "abc123".to_string(),
             "nvim-pilot-dbg-abc123".to_string(),

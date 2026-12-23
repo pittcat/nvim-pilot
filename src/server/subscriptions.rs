@@ -19,8 +19,6 @@ use crate::neovim::client::{NeovimClientTrait, NeovimEvent};
 use crate::neovim::ui::grid::Frame;
 use crate::neovim::ui::{HistoryError, UiRuntime};
 use crate::server::core::SharedNeovimClient;
-use crate::server::debug::sandbox::UiBackend;
-use crate::server::debug::terminal::TerminalHandle;
 
 const EVENTS_LUA: &str = include_str!("../neovim/lua/events.lua");
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
@@ -447,44 +445,16 @@ enum ScreenWatchError {
     Unavailable,
 }
 
-async fn current_screen_signature(
-    ui: &UiRuntime,
-    terminal: Option<&Arc<TerminalHandle>>,
-    backend: UiBackend,
-    from_ui_only: bool,
-) -> Result<String, ScreenWatchError> {
-    if from_ui_only || terminal.is_none() || backend == UiBackend::Persistent {
-        return match latest_ui_signature(ui) {
-            Ok(signature) => Ok(signature),
-            Err(HistoryError::Closed) => Err(ScreenWatchError::Closed),
-            Err(_) => Err(ScreenWatchError::Unavailable),
-        };
-    }
-    let terminal = terminal.expect("checked above");
-    if backend == UiBackend::Pty
-        && let Ok(signature) = latest_ui_signature(ui)
-    {
-        return Ok(signature);
-    }
-    match terminal.frame_async(Duration::from_millis(400)).await {
-        Ok(frame) => Ok(frame_signature(&frame)),
-        Err(message) => {
-            if terminal.is_exited()
-                || message.to_ascii_lowercase().contains("closed")
-                || message.to_ascii_lowercase().contains("identity changed")
-            {
-                Err(ScreenWatchError::Closed)
-            } else {
-                Err(ScreenWatchError::Unavailable)
-            }
-        }
+async fn current_screen_signature(ui: &UiRuntime) -> Result<String, ScreenWatchError> {
+    match latest_ui_signature(ui) {
+        Ok(signature) => Ok(signature),
+        Err(HistoryError::Closed) => Err(ScreenWatchError::Closed),
+        Err(_) => Err(ScreenWatchError::Unavailable),
     }
 }
 
 async fn run_sandbox_screen_task(
     ui: Arc<UiRuntime>,
-    terminal: Option<Arc<TerminalHandle>>,
-    backend: UiBackend,
     uri: String,
     peer: Peer<RoleServer>,
     mut cancel: watch::Receiver<bool>,
@@ -493,12 +463,7 @@ async fn run_sandbox_screen_task(
     let mut revision = ui.subscribe_revision();
     let mut last_signature = initial_signature;
     let mut latest_signature = last_signature.clone();
-    let sample_interval = if backend == UiBackend::Kitty {
-        Duration::from_millis(50)
-    } else {
-        Duration::from_millis(150)
-    };
-    let mut ticker = tokio::time::interval(sample_interval);
+    let mut ticker = tokio::time::interval(Duration::from_millis(150));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     ticker.tick().await;
     type NotifyFuture =
@@ -530,21 +495,17 @@ async fn run_sandbox_screen_task(
                 if changed.is_err() {
                     break;
                 }
-                match current_screen_signature(&ui, terminal.as_ref(), backend, true).await {
+                match current_screen_signature(&ui).await {
                     Ok(signature) => latest_signature = signature,
                     Err(ScreenWatchError::Closed) => break,
                     Err(ScreenWatchError::Unavailable) => {}
                 }
             }
             _ = ticker.tick() => {
-                match current_screen_signature(&ui, terminal.as_ref(), backend, false).await {
+                match current_screen_signature(&ui).await {
                     Ok(signature) => latest_signature = signature,
                     Err(ScreenWatchError::Closed) => break,
-                    Err(ScreenWatchError::Unavailable) => {
-                        if terminal.as_ref().is_some_and(|terminal| terminal.is_exited()) {
-                            break;
-                        }
-                    }
+                    Err(ScreenWatchError::Unavailable) => {}
                 }
             }
         }
@@ -677,8 +638,6 @@ impl SubscriptionManager {
         uri: String,
         context: RequestContext<RoleServer>,
         ui: Arc<UiRuntime>,
-        terminal: Option<Arc<TerminalHandle>>,
-        backend: UiBackend,
     ) -> Result<(), McpError> {
         {
             let entries = self
@@ -690,7 +649,7 @@ impl SubscriptionManager {
                 return Ok(());
             }
         }
-        let initial_signature = current_screen_signature(&ui, terminal.as_ref(), backend, false)
+        let initial_signature = current_screen_signature(&ui)
             .await
             .map_err(|_| {
                 McpError::resource_not_found(
@@ -702,12 +661,9 @@ impl SubscriptionManager {
         let peer = context.peer.clone();
         let task_uri = uri.clone();
         let task_ui = ui;
-        let task_terminal = terminal;
         let handle = tokio::spawn(async move {
             run_sandbox_screen_task(
                 task_ui,
-                task_terminal,
-                backend,
                 task_uri,
                 peer,
                 cancel_rx,
