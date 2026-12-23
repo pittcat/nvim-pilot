@@ -234,9 +234,35 @@ jobs:
           nix develop . --command bash -c '
             set -euo pipefail
             export NVIM_PILOT_AGENT_TTY_BIN="$AGENT_TTY_BIN"
+            export NVIM_PILOT_AGENT_TTY_STRICT=1
             test -x "$NVIM_PILOT_AGENT_TTY_BIN"
             cargo test --test agent_tty_backend u1_real_agent_tty -- --show-output --test-threads=1 --nocapture
           '
+
+  trace-viewer-browser:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Playwright Chromium
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/playwright"
+          mkdir -p "$dir"
+          npm install --prefix "$dir" playwright@1.49.0 --no-audit --no-fund
+          "$dir/node_modules/.bin/playwright" install chromium
+      - uses: ./.github/actions/setup-nix
+      - name: Build binary and run offline trace viewer browser acceptance
+        run: |
+          set -euo pipefail
+          nix develop . --command cargo build --locked
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" \
+          NVIM_PILOT_BIN="$PWD/target/debug/nvim-pilot" \
+            node tests/accept_trace_viewer_browser.cjs
 
   core-summary:
     # Stable required check for branch protection once the first run on the
@@ -251,6 +277,7 @@ jobs:
       - compat-matrix
       - native-ui
       - external-agent-tty
+      - trace-viewer-browser
     runs-on: ubuntu-latest
     steps:
       - name: Summarize core jobs
@@ -270,7 +297,8 @@ jobs:
             "test:${{ needs.test.result }}" \
             "compat-matrix:${{ needs.compat-matrix.result }}" \
             "native-ui:${{ needs.native-ui.result }}" \
-            "external-agent-tty:${{ needs.external-agent-tty.result }}"; do
+            "external-agent-tty:${{ needs.external-agent-tty.result }}" \
+            "trace-viewer-browser:${{ needs.trace-viewer-browser.result }}"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             echo "| $job | $result |" >> "$GITHUB_STEP_SUMMARY"

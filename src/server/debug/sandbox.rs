@@ -2334,8 +2334,22 @@ async fn launch(
         .await
         {
             Ok(session_id) => {
+                // Take ownership immediately after the session id exists and
+                // before any fallible persistence so a record-write failure
+                // still destroys the created session through Pending::drop.
+                let session = AgentTtySession::new(
+                    id.to_string(),
+                    program,
+                    agent_home,
+                    session_id.clone(),
+                    Arc::clone(&preflight),
+                    spec.cols(),
+                    spec.rows(),
+                );
+                pending.agent_tty = Some(Arc::clone(&session));
+                agent_tty_session = Some(session);
                 if let Some(record) = pending.record.as_mut() {
-                    record.agent_tty_session_id = Some(session_id.clone());
+                    record.agent_tty_session_id = Some(session_id);
                     if let Some(root) = pending.root.as_ref() {
                         root.write_record(record).map_err(|message| {
                             (
@@ -2345,17 +2359,6 @@ async fn launch(
                         })?;
                     }
                 }
-                let session = AgentTtySession::new(
-                    id.to_string(),
-                    program,
-                    agent_home,
-                    session_id,
-                    Arc::clone(&preflight),
-                    spec.cols(),
-                    spec.rows(),
-                );
-                pending.agent_tty = Some(Arc::clone(&session));
-                agent_tty_session = Some(session);
             }
             Err(error) => {
                 // A lost create response is checked only inside this private
@@ -2697,6 +2700,20 @@ async fn launch(
                     "agent-tty session status {recorded_status:?} is not running after the RPC handshake"
                 ),
             ));
+        }
+        // Record live process identities observed at handshake so destroy can
+        // verify exit instead of trusting a CLI success flag. The agent-tty
+        // host PID is never used as the Neovim PID.
+        session.record_live_process(nvim_pid);
+        for key in ["childPid", "hostPid"] {
+            if let Some(reported) = inspect
+                .get("session")
+                .and_then(|value| value.get(key))
+                .and_then(Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+            {
+                session.record_live_process(reported);
+            }
         }
         // The agent-tty child PID can be a launcher wrapper around Neovim, so
         // it is never used as the Neovim PID. Ownership is proven by the

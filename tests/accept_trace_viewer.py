@@ -184,6 +184,13 @@ def make_archive(
     return path
 
 
+WEBM_HEX = "1a45dfa39f4286810142f7810142f2810442f381084282847765626d42878104428581021853806740231654ae6b8fae8dd781018381018685565f5650381f43b6758ae78100a3858100000000"
+
+
+def webm_bytes():
+    return bytes.fromhex(WEBM_HEX)
+
+
 def run_cli(*args, timeout=20):
     proc = subprocess.run(
         [binary(), *map(str, args)],
@@ -220,6 +227,7 @@ class Suite:
         self.case_media_sibling()
         self.case_viewer_csp_and_injection()
         self.case_output_conflict()
+        self.case_missing_evidence_and_reduction()
         return all(item["status"] == "PASS" for item in self.results)
 
     def case_archive_export_and_offline(self):
@@ -405,14 +413,57 @@ class Suite:
         self.check("V10f", "traversal writes nothing outside archive", not (self.work.parent / "evil.txt").exists() and not pathlib.Path("/tmp/evil.txt").exists())
 
     def case_media_sibling(self):
-        media = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+        media = webm_bytes()
         archive = make_archive(self.work / "media.trace.zip", media=media)
         out = self.work / "media.html"
         proc = run_cli("trace", "export", archive, "--output", out)
         sibling = self.work / "media.media.webm"
         html = out.read_text(encoding="utf-8") if out.is_file() else ""
         self.check("V22a", "media is exported as sibling attachment", proc.returncode == 0 and sibling.is_file() and sibling.read_bytes() == media, proc.stderr.strip())
-        self.check("V22b", "page describes media without loading it", "recording.webm" in html and "<video" not in html and "media-src 'none'" in html)
+        self.check("V22b", "page describes actual media attachment without loading it", "media.media.webm" in html and "<video" not in html and "media-src 'none'" in html)
+        bad_media = make_archive(self.work / "bad-media.trace.zip", media=b"\x1a\x45\xdf\xa3" + b"\x00" * 64)
+        proc = run_cli("trace", "validate", bad_media)
+        self.check("V22c", "magic-only WebM is rejected", proc.returncode == 3 and "webm" in (proc.stdout + proc.stderr).lower(), (proc.stdout + proc.stderr).strip()[:200])
+        truncated = make_archive(self.work / "truncated-media.trace.zip", media=webm_bytes()[:20])
+        proc = run_cli("trace", "validate", truncated)
+        self.check("V22d", "truncated WebM container is rejected", proc.returncode == 3, (proc.stdout + proc.stderr).strip()[:200])
+
+
+    def case_missing_evidence_and_reduction(self):
+        archive = make_archive(
+            self.work / "missing-evidence.trace.zip",
+            events=[
+                {
+                    "seq": 1,
+                    "t_us": 1,
+                    "kind": "assert",
+                    "step_id": "run-a:x1:s0",
+                    "checkpoint": "s0",
+                    "status": "failed",
+                    "before": None,
+                    "after": None,
+                    "evidence": [],
+                    "missing_reason": "the frame named by this step is no longer available",
+                }
+            ],
+            frames={},
+            evidence={},
+            partial=True,
+            gaps=[{"kind": "frame_unavailable", "reason": "frame evicted"}],
+            trials={
+                "schema_version": "1.0",
+                "steps": [{"id": "s0", "original_step_id": "s0"}],
+                "trials": [{"trial_id": "t1", "kind": "same"}],
+            },
+        )
+        proc = run_cli("trace", "validate", archive)
+        self.check("V23a", "missing evidence archive validates as partial", proc.returncode == 4, proc.stderr.strip())
+        out = self.work / "missing-evidence.html"
+        proc = run_cli("trace", "export", archive, "--output", out)
+        html = out.read_text(encoding="utf-8")
+        self.check("V23b", "viewer payload exposes gap and reduction mapping", proc.returncode == 4 and "frame evicted" in html and "original_step_id" in html and "run-a:x1:s0" in html, proc.stderr.strip())
+        self.check("V23c", "missing frame is marked as a gap not an empty screen", "missing_reason" in html and '"partial":true' in html)
+        self.check("V24", "viewer supports failure and keyboard navigation", "Prev failure" in html and "Next failure" in html and "ArrowRight" in html and "Home" in html and "End" in html)
 
     def case_output_conflict(self):
         archive = make_archive(self.work / "conflict.trace.zip")

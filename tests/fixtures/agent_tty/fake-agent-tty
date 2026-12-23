@@ -407,13 +407,10 @@ def main():
         state["seq"] += 1
         save_state(home, session_id, state)
         key = " ".join(command_args[1:])
-        emit(
-            envelope(
-                True,
-                command,
-                result={"seq": state["seq"], "accepted": [key], "bytesWritten": len(key)},
-            )
-        )
+        result = {"seq": state["seq"], "accepted": [key], "bytesWritten": len(key)}
+        if fake_mode == "input_no_seq":
+            result = {"accepted": [key], "bytesWritten": len(key)}
+        emit(envelope(True, command, result=result))
 
     if command == "resize":
         session_id = command_args[0] if command_args else ""
@@ -481,9 +478,11 @@ def main():
         artifacts = os.path.join(home, "sessions", session_id, "artifacts")
         os.makedirs(artifacts, exist_ok=True)
         path = os.path.join(artifacts, f"recording-{state['seq']}-webm.webm")
-        data = b"\x1a\x45\xdf\xa3" + b"\x00" * 128
+        data = bytes.fromhex("1a45dfa39f4286810142f7810142f2810442f381084282847765626d42878104428581021853806740231654ae6b8fae8dd781018381018685565f5650381f43b6758ae78100a3858100000000")
         if fake_mode == "corrupt_webm":
             data = b"not webm"
+        if fake_mode == "truncated_webm":
+            data = data[:12]
         with open(path, "wb") as handle:
             handle.write(data)
         if fake_mode == "media_missing":

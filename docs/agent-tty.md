@@ -82,14 +82,18 @@ availability table and media scope. A CLI version change between `plan` and
   path. Explicit `normal`/`insert` editor operations keep Neovim semantics and
   are not treated as terminal key input.
 - `resize` reads a post-resize snapshot and compares it with RPC-confirmed
-  screen text. On mismatch the result contains both evidences and
-  `visual_trusted: false`; visual assertions then fail with
-  `visual_evidence_incomplete`.
+  screen text. Visual trust is marked unverified as soon as the resize starts
+  and is only restored when the dimensions, snapshot sequence and screen text
+  agree. On mismatch, or when the operation lock is busy, the result contains
+  both evidences, `visual_verified: false` and `visual_issue`; visual
+  assertions then fail with `visual_evidence_incomplete`. Screen payloads
+  expose the same state as `visual_trusted`.
 - `capture` exports a PNG into the session's controlled directory and validates
   it before storing a bounded session image. `export_recording` exports WebM
   into a controlled directory, requires a regular file inside the private home
-  (symlinks and path escapes are rejected), validates the EBML header and
-  stores an expiring session media reference (`read_media`). `read_image` and
+  (symlinks and path escapes are rejected), validates the bounded WebM
+  container structure (EBML header with DocType `webm`, a video track and a
+  media cluster) and stores an expiring session media reference (`read_media`). `read_image` and
   `read_media` are session-scoped. Recording references record the session
   event-log end sequence and explicitly mark the start as unverified; no
   per-frame video timestamp is inferred. Corrupt media, symlinks, paths
@@ -104,8 +108,15 @@ availability table and media scope. A CLI version change between `plan` and
 Use `debug_trace_record` (`plan`, `start` with confirmation, `status`, `stop`,
 `revoke`) to capture a failing reproduction from the same experiment without
 changing its verdict. Stop validates and writes a private trace archive with
-bounded frames/evidence and explicit gaps. Export it offline with
-`nvim-pilot trace export <archive> --output report.html` and compare runs with
+bounded frames/evidence and explicit gaps. When `include_media` is authorized,
+stop captures a validated PNG screenshot and, when the session declares the
+capability, exports the WebM recording into the archive; unavailable or failed
+media is reported as a gap. Every archive value passes one redaction entry
+point: raw `actual` values are summarized, absolute host paths are sanitized
+and assertion messages are scrubbed, so no variable value or host path is
+stored. Export it offline with
+`nvim-pilot trace export <archive> --output report.html` (media is written as
+the sibling `<stem>.media.webm` named in the page metadata) and compare runs with
 `nvim-pilot trace compare`; see the main README for CLI exit codes and viewer
 behavior. Missing media or unavailable renderer is shown as a gap; an
 exported HTML copy cannot be withdrawn.

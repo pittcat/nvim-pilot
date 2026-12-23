@@ -1319,6 +1319,80 @@ fn inspect_candidate(
                 {
                     add_reason(&mut candidate, reason, Some(message));
                 }
+                // Independently verify the external agent-tty host and its
+                // session manifest. Never signal the process; only report it.
+                if let (Some(home), Some(session_id)) = (
+                    record.agent_tty_home.as_ref(),
+                    record.agent_tty_session_id.as_ref(),
+                ) {
+                    let session_dir = Path::new(home).join("sessions").join(session_id);
+                    let manifest = session_dir.join("session.json");
+                    match std::fs::read_to_string(&manifest) {
+                        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                            Ok(value) => {
+                                let status = value
+                                    .get("status")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("unknown");
+                                if matches!(status, "running" | "started" | "starting") {
+                                    add_reason(
+                                        &mut candidate,
+                                        "agent_tty_session_active",
+                                        Some(format!(
+                                            "agent-tty session {session_id} manifest status is {status:?}"
+                                        )),
+                                    );
+                                }
+                                for key in ["childPid", "hostPid"] {
+                                    if let Some(pid) = value
+                                        .get(key)
+                                        .and_then(serde_json::Value::as_u64)
+                                        .filter(|pid| *pid > 0)
+                                    {
+                                        match query_process(pid as u32) {
+                                            ProcessQuery::Exited => {}
+                                            ProcessQuery::Running(_) => add_reason(
+                                                &mut candidate,
+                                                "agent_tty_process_alive",
+                                                Some(format!(
+                                                    "agent-tty session {key} {pid} is still running"
+                                                )),
+                                            ),
+                                            ProcessQuery::Unknown(detail) => add_reason(
+                                                &mut candidate,
+                                                "agent_tty_process_unknown",
+                                                Some(format!(
+                                                    "agent-tty session {key} {pid} exit could not be verified: {detail}"
+                                                )),
+                                            ),
+                                        }
+                                    }
+                                }
+                            }
+                            Err(error) => add_reason(
+                                &mut candidate,
+                                "agent_tty_manifest_invalid",
+                                Some(format!("agent-tty session manifest is invalid: {error}")),
+                            ),
+                        },
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            if session_dir.exists() {
+                                add_reason(
+                                    &mut candidate,
+                                    "agent_tty_session_unverified",
+                                    Some(format!(
+                                        "agent-tty session {session_id} directory has no readable manifest"
+                                    )),
+                                );
+                            }
+                        }
+                        Err(error) => add_reason(
+                            &mut candidate,
+                            "agent_tty_manifest_unreadable",
+                            Some(format!("cannot read agent-tty session manifest: {error}")),
+                        ),
+                    }
+                }
             }
             (digest, record.state == "running" && record.child.is_some())
         }

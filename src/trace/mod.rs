@@ -13,6 +13,7 @@ use std::path::{Component, Path};
 use serde_json::{Value, json};
 
 pub mod recorder;
+pub mod redact;
 pub use recorder::{TraceOptions, TracePlan, TraceRecorder};
 
 use crate::evidence::sha256_hex;
@@ -920,11 +921,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                     data.len()
                 )));
             }
-            if !data.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-                return Err(TraceCliError::invalid(format!(
-                    "{name} does not start with the WebM/EBML header"
-                )));
-            }
+            validate_webm_container(data).map_err(|reason| {
+                TraceCliError::invalid(format!("{name} is not valid WebM: {reason}"))
+            })?;
             media = Some((rest.to_string(), data.clone()));
         } else {
             return Err(TraceCliError::invalid(format!(
@@ -998,6 +997,185 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
     })
 }
 
+/// Read an EBML variable-length integer. Returns (value, total_length).
+fn read_ebml_vint(data: &[u8], offset: usize, is_id: bool) -> Result<(u64, usize), String> {
+    let first = *data
+        .get(offset)
+        .ok_or_else(|| "truncated EBML variable-length integer".to_string())?;
+    if first == 0 {
+        return Err("invalid EBML variable-length integer marker".to_string());
+    }
+    let length = first.leading_zeros() as usize + 1;
+    if length > 8 || offset + length > data.len() {
+        return Err("truncated EBML element header".to_string());
+    }
+    if is_id {
+        if length > 4 {
+            return Err("EBML element id exceeds 4 bytes".to_string());
+        }
+        let mut value = u64::from(first);
+        for byte in &data[offset + 1..offset + length] {
+            value = (value << 8) | u64::from(*byte);
+        }
+        return Ok((value, length));
+    }
+    let marker = if length == 8 { 0 } else { 0xffu8 >> length };
+    let mut value = u64::from(first & marker);
+    for byte in &data[offset + 1..offset + length] {
+        value = (value << 8) | u64::from(*byte);
+    }
+    let unknown = (1u64 << (7 * length)) - 1;
+    if value == unknown {
+        return Ok((u64::MAX, length));
+    }
+    Ok((value, length))
+}
+
+struct EbmlElement {
+    id: u64,
+    payload_start: usize,
+    payload_end: usize,
+    next: usize,
+}
+
+fn read_ebml_element(data: &[u8], offset: usize, limit: usize) -> Result<EbmlElement, String> {
+    if offset >= limit {
+        return Err("truncated EBML element".to_string());
+    }
+    let (id, id_len) = read_ebml_vint(&data[..limit], offset, true)?;
+    let (size, size_len) = read_ebml_vint(&data[..limit], offset + id_len, false)?;
+    let payload_start = offset + id_len + size_len;
+    let payload_end = if size == u64::MAX {
+        limit
+    } else {
+        let size =
+            usize::try_from(size).map_err(|_| "EBML element size is too large".to_string())?;
+        payload_start
+            .checked_add(size)
+            .filter(|end| *end <= limit)
+            .ok_or_else(|| "EBML element exceeds its parent".to_string())?
+    };
+    Ok(EbmlElement {
+        id,
+        payload_start,
+        payload_end,
+        next: payload_end,
+    })
+}
+
+fn ebml_children(
+    data: &[u8],
+    start: usize,
+    end: usize,
+    mut visit: impl FnMut(&EbmlElement) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut offset = start;
+    let mut guard = 0usize;
+    while offset < end {
+        guard += 1;
+        if guard > 10_000 {
+            return Err("EBML container has too many elements".to_string());
+        }
+        let element = read_ebml_element(data, offset, end)?;
+        visit(&element)?;
+        offset = element.next;
+    }
+    Ok(())
+}
+
+fn ebml_uint(data: &[u8], element: &EbmlElement) -> Result<u64, String> {
+    let slice = &data[element.payload_start..element.payload_end];
+    if slice.is_empty() || slice.len() > 8 {
+        return Err("invalid EBML unsigned integer".to_string());
+    }
+    let mut value = 0u64;
+    for byte in slice {
+        value = (value << 8) | u64::from(*byte);
+    }
+    Ok(value)
+}
+
+/// Validate a bounded WebM container structure: EBML header with DocType
+/// `webm`, a Segment with a video TrackEntry and at least one Cluster.
+/// A four-byte magic prefix alone is not accepted.
+pub fn validate_webm_container(data: &[u8]) -> Result<(), String> {
+    if data.len() < 8 {
+        return Err("WebM payload is too short".to_string());
+    }
+    let header = read_ebml_element(data, 0, data.len())
+        .map_err(|error| format!("invalid EBML header: {error}"))?;
+    if header.id != 0x1A45DFA3 {
+        return Err("WebM payload does not start with the EBML header id".to_string());
+    }
+    let mut doc_type: Option<String> = None;
+    ebml_children(data, header.payload_start, header.payload_end, |element| {
+        if element.id == 0x4282 {
+            let value = std::str::from_utf8(&data[element.payload_start..element.payload_end])
+                .map_err(|_| "EBML DocType is not valid UTF-8".to_string())?;
+            doc_type = Some(value.trim_end_matches('\0').to_string());
+        }
+        Ok(())
+    })?;
+    match doc_type.as_deref() {
+        Some("webm") => {}
+        Some(other) => {
+            return Err(format!("WebM DocType is {other:?}, expected \"webm\""));
+        }
+        None => return Err("WebM EBML header lacks a DocType".to_string()),
+    }
+    let segment = read_ebml_element(data, header.next, data.len())
+        .map_err(|error| format!("invalid WebM segment: {error}"))?;
+    if segment.id != 0x18538067 {
+        return Err("WebM payload does not contain a Segment".to_string());
+    }
+    let mut has_video_track = false;
+    let mut has_cluster = false;
+    ebml_children(
+        data,
+        segment.payload_start,
+        segment.payload_end,
+        |element| {
+            if element.id == 0x1654AE6B {
+                ebml_children(data, element.payload_start, element.payload_end, |entry| {
+                    if entry.id != 0xAE {
+                        return Ok(());
+                    }
+                    let mut track_type = None;
+                    let mut codec_ok = false;
+                    ebml_children(data, entry.payload_start, entry.payload_end, |field| {
+                        match field.id {
+                            0x83 => track_type = Some(ebml_uint(data, field)?),
+                            0x86 => {
+                                let codec = std::str::from_utf8(
+                                    &data[field.payload_start..field.payload_end],
+                                )
+                                .unwrap_or("");
+                                codec_ok = codec.starts_with("V_");
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    })?;
+                    if track_type == Some(1) && codec_ok {
+                        has_video_track = true;
+                    }
+                    Ok(())
+                })?;
+            } else if element.id == 0x1F43B675 {
+                has_cluster = true;
+            }
+            Ok(())
+        },
+    )?;
+    if !has_video_track {
+        return Err("WebM container has no video track".to_string());
+    }
+    if !has_cluster {
+        return Err("WebM container has no media cluster".to_string());
+    }
+    Ok(())
+}
+
 /// Build a normalized archive from prepared entries and write it.
 #[allow(clippy::too_many_arguments)]
 pub fn build_archive_bytes(
@@ -1069,9 +1247,8 @@ pub fn build_archive_bytes(
         files.insert(name.clone(), normalized);
     }
     if let Some((name, bytes)) = media {
-        if !bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-            return Err("media attachment is not a WebM/EBML payload".to_string());
-        }
+        validate_webm_container(bytes)
+            .map_err(|reason| format!("media attachment is not valid WebM: {reason}"))?;
         files.insert(format!("media/{name}"), bytes.clone());
     }
     let mut declared = serde_json::Map::new();
@@ -1211,7 +1388,28 @@ pub fn validate_cli(path: &Path) -> Result<(Value, u8), TraceCliError> {
 /// Export CLI command.
 pub fn export_cli(path: &Path, output: &Path, compact: bool) -> Result<(Value, u8), TraceCliError> {
     let archive = load_archive(path)?;
-    let payload = archive.viewer_payload(!compact);
+    let mut payload = archive.viewer_payload(!compact);
+    let sibling_path = archive.media.as_ref().map(|(name, _)| {
+        let stem = output
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("trace");
+        let _ = name;
+        output.with_file_name(format!("{stem}.media.webm"))
+    });
+    if let (Some(sibling), Some(media)) = (sibling_path.as_ref(), payload.get_mut("media"))
+        && let Some(map) = media.as_object_mut()
+    {
+        map.insert(
+            "name".to_string(),
+            json!(
+                sibling
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or("media.webm")
+            ),
+        );
+    }
     let excluded_assets = payload
         .get("excluded_assets")
         .and_then(Value::as_array)
@@ -1226,13 +1424,7 @@ pub fn export_cli(path: &Path, output: &Path, compact: bool) -> Result<(Value, u
     let html = render_viewer_html(&payload, &title);
     write_new_output(output, html.as_bytes())?;
     let mut media_path = None;
-    if let Some((name, bytes)) = &archive.media {
-        let stem = output
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .unwrap_or("trace");
-        let _ = name;
-        let sibling = output.with_file_name(format!("{stem}.media.webm"));
+    if let (Some(sibling), Some((_, bytes))) = (sibling_path, &archive.media) {
         write_new_output(&sibling, bytes)?;
         media_path = Some(sibling.display().to_string());
     }

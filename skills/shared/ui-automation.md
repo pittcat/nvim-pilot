@@ -145,9 +145,11 @@ later re-read:
   experiment's files are not attributed or echoed; event gaps never imply
   causality.
 - `agent_tty` resize compares the sampled snapshot with RPC-confirmed screen
-  text. If they differ, both evidences and `visual_issue` are returned and
-  visual assertions fail with `visual_evidence_incomplete`. Do not send a
-  redraw key automatically to hide the difference.
+  text. Visual trust is unverified from resize start until dimensions,
+  snapshot sequence and screen text agree; if they differ or the operation
+  lock is busy, both evidences, `visual_verified: false` and `visual_issue`
+  are returned and visual assertions fail with `visual_evidence_incomplete`.
+  Do not send a redraw key automatically to hide the difference.
 - Business failures (`verdict: "fail"` / `"invalid"`, step status `failed` /
   `timeout` / `error`) are returned in the structured result with stable
   `error_type` values. Invalid arguments, unsupported action-level
@@ -168,7 +170,9 @@ later re-read:
   bytes in the owning MCP session only, after the JSON metadata block.
   `export_recording` exports a WebM into the server-controlled directory and
   returns an expiring media reference; `read_media` reads it before expiry.
-  Corrupt, symlinked or escaped artifacts are rejected.
+  The WebM container structure (DocType, video track, media cluster) is
+  validated, not just its magic bytes; corrupt, truncated, symlinked or
+  escaped artifacts are rejected.
 - A `run` with `capture_on_failure: true` attempts a screenshot only after a
   failed step. If capture fails, an `evidence_gap` warning is reported and
   the original assertion result/verdict remains unchanged.
@@ -187,7 +191,11 @@ Use `debug_trace_record` for explicit, authorized failure evidence:
    and `trust_digest`; run the reproducing steps; call `action: "stop"`.
    Stop returns `package_id`, `package_path`, `sha256`, integrity counts and
    explicit gaps; stop is idempotent. `revoke` clears unpublished data and
-   prevents publishing. Recording never changes step verdicts.
+   prevents publishing. Recording never changes step verdicts. With
+   `include_media`, stop attaches a validated PNG and (when declared) the WebM
+   recording, reporting unavailable media as a gap. Raw variable values and
+   absolute host paths are redacted from every archive entry; assertions keep
+   a non-reversible actual-value summary.
 3. Validate, export and compare offline with the installed
    `nvim-pilot trace validate`, `trace export` and `trace compare` CLI. Exit 0 is complete, 4 is
    incomplete but viewable, 3 invalid archive, 5 I/O or existing output,
@@ -195,7 +203,7 @@ Use `debug_trace_record` for explicit, authorized failure evidence:
    opens on the first failure, supports keyboard/step navigation, shows
    before/after frames, assertions, source locations, gap markers and
    logical comparison pairings. Media is delivered as a sibling attachment
-   listed as plain metadata, never loaded by the page.
+   named in the page metadata, never loaded by the page.
 
 ## Structured results, resources and old clients
 

@@ -119,13 +119,6 @@ async fn rpc_screen_probe(sandbox: &Sandbox, timeout: Duration) -> Result<Value,
     Ok(value.get("data").cloned().unwrap_or(Value::Null))
 }
 
-fn trimmed_screen_lines(lines: &[String]) -> Vec<String> {
-    lines
-        .iter()
-        .map(|line| line.trim_end().to_string())
-        .collect()
-}
-
 async fn verify_agent_tty_resize(
     handle: &super::session::SandboxHandle,
     session: &AgentTtySession,
@@ -142,21 +135,26 @@ async fn verify_agent_tty_resize(
             let inner = match handle.inner.try_lock() {
                 Ok(inner) => inner,
                 Err(_) => {
-                    return json!({
-                        "available": false,
-                        "verified": false,
-                        "reason": "the experiment operation lock is held by a running step; RPC screen confirmation is unavailable",
-                        "busy": true,
-                        "snapshot_only": true,
-                        "auto_redraw": false,
-                    });
+                    return super::agent_tty::busy_resize_verification(
+                        session,
+                        cols,
+                        rows,
+                        "the experiment operation lock is held by a running step; RPC screen confirmation is unavailable",
+                    );
                 }
             };
             let Some(sandbox) = inner.sandbox.as_ref() else {
+                let issue = json!({
+                    "error_type": "visual_evidence_incomplete",
+                    "reason": "the experiment is closed",
+                    "requested": { "cols": cols, "rows": rows },
+                });
+                session.set_visual_issue(Some(issue.clone()));
                 return json!({
                     "available": false,
                     "verified": false,
                     "reason": "the experiment is closed",
+                    "issue": issue,
                 });
             };
             rpc_screen_probe(sandbox, budget.min(Duration::from_secs(2))).await
@@ -184,90 +182,96 @@ async fn verify_agent_tty_resize(
     // Re-read the snapshot after the RPC dimensions settled; no redraw key is
     // ever sent to make the two agree.
     let snapshot = session.snapshot(budget.min(Duration::from_secs(2))).await;
-    let snapshot_json = match &snapshot {
-        Ok(snapshot) => snapshot.to_json(),
-        Err(error) => json!({ "error": error.to_json() }),
+    super::agent_tty::evaluate_resize_verification(
+        session,
+        cols,
+        rows,
+        &last_probe,
+        last_error,
+        rpc_verified,
+        &snapshot,
+    )
+}
+
+/// Collect explicitly authorized trace media (PNG screenshot and, when the
+/// session declares it, the WebM recording). Failures are recorded as gaps
+/// and never change step verdicts.
+async fn attach_trace_media(
+    handle: &super::session::SandboxHandle,
+    recorder: &crate::trace::TraceRecorder,
+) {
+    let Some(session) = handle.agent_tty.as_ref() else {
+        recorder.add_gap(json!({
+            "kind": "media_gap",
+            "capability": "media",
+            "reason": "the experiment backend does not support media capture",
+        }));
+        return;
     };
-    let rpc_lines: Vec<String> = last_probe
-        .get("text_lines")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let rpc_trimmed = trimmed_screen_lines(&rpc_lines);
-    let mut mismatch_rows = Vec::new();
-    let mut visual_verified = false;
-    if let Ok(snapshot) = &snapshot {
-        let snap_trimmed = trimmed_screen_lines(&snapshot.lines);
-        if snapshot.cols == cols && snapshot.rows == rows && rpc_verified {
-            if snap_trimmed == rpc_trimmed {
-                visual_verified = true;
-            } else {
-                let max_rows = snap_trimmed.len().max(rpc_trimmed.len());
-                for row in 0..max_rows {
-                    let visual = snap_trimmed.get(row).cloned().unwrap_or_default();
-                    let semantic = rpc_trimmed.get(row).cloned().unwrap_or_default();
-                    if visual != semantic {
-                        mismatch_rows.push(json!({
-                            "row": row,
-                            "snapshot": visual,
-                            "rpc_screen": semantic,
+    match session.screenshot(Duration::from_secs(30)).await {
+        Ok((bytes, extra)) => {
+            let expected = match (
+                extra.get("width").and_then(Value::as_u64),
+                extra.get("height").and_then(Value::as_u64),
+            ) {
+                (Some(width), Some(height)) => Some((width as u32, height as u32)),
+                _ => None,
+            };
+            match super::artifacts::decode_and_validate_png(&bytes, expected) {
+                Ok(_) => {
+                    if let Err(error) = recorder.add_asset("screenshot.png", bytes) {
+                        recorder.add_gap(json!({
+                            "kind": "media_gap",
+                            "capability": "screenshot",
+                            "reason": error,
                         }));
-                        if mismatch_rows.len() >= 8 {
-                            break;
-                        }
                     }
                 }
+                Err(error) => recorder.add_gap(json!({
+                    "kind": "media_gap",
+                    "capability": "screenshot",
+                    "code": error.code(),
+                    "reason": error.message(),
+                })),
             }
         }
+        Err(error) => recorder.add_gap(json!({
+            "kind": "media_gap",
+            "capability": "screenshot",
+            "code": error.code,
+            "reason": error.message,
+        })),
     }
-    let issue = if visual_verified {
-        None
+    if session.preflight.recording_available() {
+        match session.export_recording(Duration::from_secs(60)).await {
+            Ok((bytes, _metadata)) => {
+                if let Err(reason) = recorder.add_media("recording.webm", bytes) {
+                    recorder.add_gap(json!({
+                        "kind": "media_gap",
+                        "capability": "recording",
+                        "reason": reason,
+                    }));
+                }
+            }
+            Err(error) => recorder.add_gap(json!({
+                "kind": "media_gap",
+                "capability": "recording",
+                "code": error.code,
+                "reason": error.message,
+            })),
+        }
     } else {
-        Some(json!({
-            "error_type": "visual_evidence_incomplete",
-            "reason": if !rpc_verified {
-                last_error
-                    .clone()
-                    .unwrap_or_else(|| "RPC screen dimensions did not confirm the resize within the deadline".to_string())
-            } else if snapshot.is_err() {
-                "post-resize snapshot could not be read".to_string()
-            } else {
-                "post-resize snapshot differs from RPC-confirmed screen text; visual assertions cannot pass".to_string()
-            },
-            "requested": { "cols": cols, "rows": rows },
-            "snapshot": snapshot_json,
-            "rpc_confirmation": {
-                "dimensions_confirmed": rpc_verified,
-                "columns": last_probe.get("columns").cloned().unwrap_or(Value::Null),
-                "lines": last_probe.get("lines").cloned().unwrap_or(Value::Null),
-                "mode": last_probe.get("mode").cloned().unwrap_or(Value::Null),
-                "buffer": last_probe.get("buffer").cloned().unwrap_or(Value::Null),
-                "line_count": last_probe.get("line_count").cloned().unwrap_or(Value::Null),
-                "rpc_screen_lines": rpc_trimmed.iter().take(rows as usize).cloned().collect::<Vec<_>>(),
-                "error": last_error,
-            },
-            "mismatch_rows": mismatch_rows,
-            "auto_redraw": false,
-            "auto_retry": false,
-        }))
-    };
-    session.set_visual_issue(issue.clone());
-    json!({
-        "available": true,
-        "verified": visual_verified,
-        "dimensions_confirmed": rpc_verified,
-        "rpc": last_probe,
-        "snapshot": snapshot_json,
-        "mismatch_rows": mismatch_rows,
-        "issue": issue,
-        "auto_redraw": false,
-    })
+        recorder.add_gap(json!({
+            "kind": "media_gap",
+            "capability": "recording",
+            "reason": session
+                .preflight
+                .reasons
+                .get("recording")
+                .cloned()
+                .unwrap_or_else(|| "recording capability is unavailable".to_string()),
+        }));
+    }
 }
 
 /// Two runs agree only when every step has the same status, result and
@@ -3041,59 +3045,14 @@ impl NvimPilotServer {
                     && recorder.options.include_media
                     && let Some(handle) = self.debug_session.sandbox(&recorder.experiment_id)
                 {
-                    if let Some(session) = handle.agent_tty.as_ref() {
-                        match session.screenshot(Duration::from_secs(30)).await {
-                            Ok((bytes, extra)) => {
-                                let expected = match (
-                                    extra.get("width").and_then(Value::as_u64),
-                                    extra.get("height").and_then(Value::as_u64),
-                                ) {
-                                    (Some(width), Some(height)) => {
-                                        Some((width as u32, height as u32))
-                                    }
-                                    _ => None,
-                                };
-                                match super::artifacts::decode_and_validate_png(&bytes, expected) {
-                                    Ok(_) => {
-                                        if let Err(error) =
-                                            recorder.add_asset("screenshot.png", bytes)
-                                        {
-                                            recorder.add_gap(json!({
-                                                "kind": "media_gap",
-                                                "capability": "screenshot",
-                                                "reason": error,
-                                            }));
-                                        }
-                                    }
-                                    Err(error) => recorder.add_gap(json!({
-                                        "kind": "media_gap",
-                                        "capability": "screenshot",
-                                        "code": error.code(),
-                                        "reason": error.message(),
-                                    })),
-                                }
-                            }
-                            Err(error) => recorder.add_gap(json!({
-                                "kind": "media_gap",
-                                "capability": "screenshot",
-                                "code": error.code,
-                                "reason": error.message,
-                            })),
-                        }
-                    } else {
-                        recorder.add_gap(json!({
-                            "kind": "media_gap",
-                            "capability": "screenshot",
-                            "reason": "the experiment backend does not support media capture",
-                        }));
-                    }
+                    attach_trace_media(&handle, &recorder).await;
                 }
                 if let Some(trials) = trials
                     && let Err(message) = recorder.attach_trials(trials)
                 {
                     return Err(invalid_params(message));
                 }
-                let package = recorder.stop(now_rfc3339()).map_err(|message| {
+                let package = recorder.stop(now_rfc3339(), now).map_err(|message| {
                     McpError::invalid_request(
                         message.clone(),
                         Some(json!({

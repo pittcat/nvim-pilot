@@ -1587,7 +1587,7 @@ impl Runner {
             let run_context = RunContext {
                 reduction_trial_id: Some(trial_id.clone()),
                 reduction_id: Some(reduction_id),
-                trace_recording_id: None,
+                trace_recording_id: sandbox.trace_recorder().map(|recorder| recorder.id.clone()),
             };
             let steps_future =
                 run_steps_with_context(&sandbox, &step_values, step_timeout, Some(&run_context));

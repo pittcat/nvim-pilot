@@ -7,12 +7,14 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
 use super::{
-    MAX_EVENTS, MAX_MEDIA_BYTES, build_archive_bytes, load_archive_bytes, write_new_output,
+    MAX_EVENTS, MAX_MEDIA_BYTES, build_archive_bytes, load_archive_bytes,
+    redact::redact_archive_values, validate_webm_container, write_new_output,
 };
 use crate::evidence::sha256_hex;
 use crate::neovim::ui::Frame;
@@ -190,6 +192,7 @@ struct RecorderState {
     frames: BTreeMap<String, Value>,
     evidence: BTreeMap<String, Value>,
     assets: BTreeMap<String, Vec<u8>>,
+    media: Option<(String, Vec<u8>)>,
     trials: Option<Value>,
     seq: u64,
     bytes: usize,
@@ -215,6 +218,7 @@ pub struct TraceRecorder {
     pub created_ms: u64,
     pub expires_at_ms: u64,
     started: Instant,
+    execution_counter: AtomicU64,
     state: StdMutex<RecorderState>,
 }
 
@@ -308,12 +312,14 @@ impl TraceRecorder {
             created_ms,
             expires_at_ms,
             started: Instant::now(),
+            execution_counter: AtomicU64::new(0),
             state: StdMutex::new(RecorderState {
                 status: RecorderStatus::Active,
                 events: Vec::new(),
                 frames: BTreeMap::new(),
                 evidence: BTreeMap::new(),
                 assets: BTreeMap::new(),
+                media: None,
                 trials: None,
                 seq: 0,
                 bytes: 0,
@@ -350,6 +356,32 @@ impl TraceRecorder {
 
     pub fn is_expired(&self, now_ms: u64) -> bool {
         now_ms >= self.expires_at_ms
+    }
+
+    /// Allocate a unique execution identifier for one `run` invocation so
+    /// step ids never collide across runs inside the same recording.
+    pub fn begin_execution(&self) -> String {
+        let next = self.execution_counter.fetch_add(1, Ordering::SeqCst) + 1;
+        format!("x{next}")
+    }
+
+    pub fn step_id(&self, execution_id: &str, index: usize) -> String {
+        format!("{}:{}:s{}", self.id, execution_id, index)
+    }
+
+    /// Sequence numbers recorded for one execution, used to link failure
+    /// context to the actual authorized recording events.
+    pub fn event_seqs_for_execution(&self, execution_id: &str) -> Vec<u64> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .events
+            .iter()
+            .filter(|event| event.get("execution_id").and_then(Value::as_str) == Some(execution_id))
+            .filter_map(|event| event.get("seq").and_then(Value::as_u64))
+            .collect()
     }
 
     pub fn describe(&self, now_ms: u64) -> Value {
@@ -422,14 +454,17 @@ impl TraceRecorder {
     }
 
     /// Record one executed step. No-op unless the recorder is active.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_step(
         &self,
         sandbox: &Sandbox,
         step: &Step,
         index: usize,
+        execution_id: &str,
         outcome: &StepOutcome,
         before_frame: Option<&Frame>,
         after_frame: Option<&Frame>,
+        after_gap: Option<Value>,
     ) {
         let mut state = self
             .state
@@ -440,9 +475,13 @@ impl TraceRecorder {
         }
         let seq = state.seq + 1;
         state.seq = seq;
+        let step_id = self.step_id(execution_id, index);
         let mut before_key = Value::Null;
         let mut after_key = Value::Null;
         let mut frame_gaps = Vec::new();
+        if let Some(gap) = after_gap {
+            frame_gaps.push(gap);
+        }
         if self.options.include_text_frames {
             for (slot, frame) in [
                 (&mut before_key, before_frame),
@@ -488,7 +527,7 @@ impl TraceRecorder {
         if has_evidence {
             let evidence = json!({
                 "id": evidence_id,
-                "step_id": format!("s{index}"),
+                "step_id": step_id.clone(),
                 "kind": outcome.kind,
                 "status": outcome.status.as_str(),
                 "message": outcome.message.as_deref().map(|text| truncate(text, 4096)),
@@ -513,7 +552,8 @@ impl TraceRecorder {
             "seq": seq,
             "t_us": self.started.elapsed().as_micros() as u64,
             "kind": kind,
-            "step_id": format!("s{index}"),
+            "execution_id": execution_id,
+            "step_id": step_id,
             "step_index": index,
             "checkpoint": format!("s{index}"),
             "status": outcome.status.as_str(),
@@ -565,7 +605,7 @@ impl TraceRecorder {
 
     /// Attach failure context (source location/gaps/relations) to the last
     /// event for this step while preserving the configured budget.
-    pub fn attach_failure_context(&self, index: usize, context: &Value) {
+    pub fn attach_failure_context(&self, execution_id: &str, index: usize, context: &Value) {
         let mut state = self
             .state
             .lock()
@@ -573,28 +613,62 @@ impl TraceRecorder {
         if state.status != RecorderStatus::Active {
             return;
         }
-        let Some(event) =
-            state.events.iter_mut().rev().find(|event| {
-                event.get("step_index").and_then(Value::as_u64) == Some(index as u64)
-            })
-        else {
+        let Some(event_index) = state.events.iter().rposition(|event| {
+            event.get("execution_id").and_then(Value::as_str) == Some(execution_id)
+                && event.get("step_index").and_then(Value::as_u64) == Some(index as u64)
+        }) else {
             return;
         };
-        event["context"] = context.clone();
-        if let Some(evidence_id) = event
+        let evidence_id = state.events[event_index]
             .get("evidence")
             .and_then(Value::as_array)
             .and_then(|items| items.first())
             .and_then(Value::as_str)
-            .map(str::to_string)
-            && let Some(evidence) = state.evidence.get_mut(&evidence_id)
-        {
+            .map(str::to_string);
+        let mut candidate_event = state.events[event_index].clone();
+        candidate_event["context"] = context.clone();
+        let mut candidate_evidence = evidence_id
+            .as_ref()
+            .and_then(|id| state.evidence.get(id).cloned());
+        if let (Some(evidence), Some(id)) = (candidate_evidence.as_mut(), evidence_id.as_ref()) {
+            let _ = id;
             evidence["source_location"] = context
                 .get("source_location")
                 .cloned()
                 .unwrap_or(Value::Null);
             evidence["event_gaps"] = context.get("event_gaps").cloned().unwrap_or(json!([]));
             evidence["relation_hints"] = context.get("relations").cloned().unwrap_or(json!({}));
+        }
+        let old_bytes = serde_json::to_vec(&state.events[event_index])
+            .map(|value| value.len())
+            .unwrap_or(0)
+            + evidence_id
+                .as_ref()
+                .and_then(|id| state.evidence.get(id))
+                .and_then(|value| serde_json::to_vec(value).ok())
+                .map(|value| value.len())
+                .unwrap_or(0);
+        let new_bytes = serde_json::to_vec(&candidate_event)
+            .map(|value| value.len())
+            .unwrap_or(0)
+            + candidate_evidence
+                .as_ref()
+                .and_then(|value| serde_json::to_vec(value).ok())
+                .map(|value| value.len())
+                .unwrap_or(0);
+        let delta = new_bytes.saturating_sub(old_bytes);
+        if state.bytes + delta > self.options.max_bytes {
+            state.dropped_gaps.push(json!({
+                "kind": "failure_context_over_budget",
+                "step_index": index,
+                "bytes": delta,
+            }));
+            return;
+        }
+        state.bytes += delta;
+        state.events[event_index] = candidate_event;
+        if let (Some(id), Some(evidence)) = (evidence_id, candidate_evidence) {
+            state.evidence.insert(id, evidence);
         }
         if let Some(map) = context.as_object()
             && let Some(gaps) = map.get("event_gaps").and_then(Value::as_array)
@@ -620,11 +694,44 @@ impl TraceRecorder {
         let bytes = serde_json::to_vec(&trials)
             .map(|value| value.len())
             .map_err(|error| format!("cannot encode trials metadata: {error}"))?;
-        if bytes > self.options.max_bytes / 2 {
+        let previous = state
+            .trials
+            .as_ref()
+            .and_then(|value| serde_json::to_vec(value).ok())
+            .map(|value| value.len())
+            .unwrap_or(0);
+        if state.bytes.saturating_sub(previous) + bytes > self.options.max_bytes {
             return Err(format!(
-                "trials metadata is {bytes} bytes, exceeding half of the recording budget"
+                "trials metadata is {bytes} bytes and would exceed the recording budget"
             ));
         }
+        // Validate that reduction step mappings refer to steps recorded in
+        // this recording; unknown ids are rejected instead of linked loosely.
+        let mut known: Vec<String> = Vec::new();
+        for event in &state.events {
+            for key in ["checkpoint", "step_id"] {
+                if let Some(value) = event.get(key).and_then(Value::as_str) {
+                    known.push(value.to_string());
+                    if let Some(suffix) = value.rsplit(':').next() {
+                        known.push(suffix.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(steps) = trials.get("steps").and_then(Value::as_array) {
+            for entry in steps {
+                for key in ["id", "original_step_id", "mapped_from", "mapped_to"] {
+                    if let Some(value) = entry.get(key).and_then(Value::as_str)
+                        && !known.iter().any(|candidate| candidate == value)
+                    {
+                        return Err(format!(
+                            "trials metadata references unknown step {value:?} ({key})"
+                        ));
+                    }
+                }
+            }
+        }
+        state.bytes = state.bytes.saturating_sub(previous) + bytes;
         state.trials = Some(trials);
         Ok(())
     }
@@ -657,7 +764,48 @@ impl TraceRecorder {
         } else {
             format!("assets/{safe}.png")
         };
+        let previous = state.assets.get(&path).map(Vec::len).unwrap_or(0);
+        if state.bytes.saturating_sub(previous) + bytes.len() > self.options.max_bytes {
+            return Err(format!(
+                "asset {name} would exceed the recording byte budget"
+            ));
+        }
+        state.bytes = state.bytes.saturating_sub(previous) + bytes.len();
         state.assets.insert(path, bytes);
+        Ok(())
+    }
+
+    /// Attach a validated WebM recording as the trace media attachment.
+    pub fn add_media(&self, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.status != RecorderStatus::Active {
+            return Err("recording is not active".to_string());
+        }
+        if name != "recording.webm" {
+            return Err(format!("unsupported trace media name {name:?}"));
+        }
+        if bytes.len() > MAX_MEDIA_BYTES {
+            return Err(format!(
+                "media {name} exceeds the {MAX_MEDIA_BYTES} byte limit"
+            ));
+        }
+        validate_webm_container(&bytes)
+            .map_err(|reason| format!("media {name} is not valid WebM: {reason}"))?;
+        let previous = state
+            .media
+            .as_ref()
+            .map(|(_, data)| data.len())
+            .unwrap_or(0);
+        if state.bytes.saturating_sub(previous) + bytes.len() > self.options.max_bytes {
+            return Err(format!(
+                "media {name} would exceed the recording byte budget"
+            ));
+        }
+        state.bytes = state.bytes.saturating_sub(previous) + bytes.len();
+        state.media = Some((name.to_string(), bytes));
         Ok(())
     }
 
@@ -673,11 +821,22 @@ impl TraceRecorder {
 
     /// Finalize the recording into a private trace archive. Repeated stop
     /// returns the same package summary.
-    pub fn stop(&self, stopped_at: String) -> Result<Value, String> {
+    pub fn stop(&self, stopped_at: String, now_ms: u64) -> Result<Value, String> {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.status == RecorderStatus::Active && now_ms >= self.expires_at_ms {
+            state.status = RecorderStatus::Revoked;
+            state.revoked_reason = Some("recording expired".to_string());
+            state.events.clear();
+            state.frames.clear();
+            state.evidence.clear();
+            state.assets.clear();
+            state.media = None;
+            state.trials = None;
+            state.bytes = 0;
+        }
         match state.status {
             RecorderStatus::Stopped => {
                 if let Some(package) = state.package.clone() {
@@ -712,6 +871,37 @@ impl TraceRecorder {
             }));
         }
         let partial = !gaps.is_empty();
+        // Unified redaction entry point: no variable value or host path may
+        // reach any archive entry.
+        let mut combined: Vec<Value> = Vec::new();
+        combined.extend(state.events.iter().cloned());
+        combined.extend(state.evidence.values().cloned());
+        if let Some(trials) = state.trials.clone() {
+            combined.push(trials);
+        }
+        combined.extend(gaps.iter().cloned());
+        redact_archive_values(&mut combined);
+        let mut cursor = 0usize;
+        let events_len = state.events.len();
+        let redacted_events: Vec<Value> = combined[cursor..cursor + events_len].to_vec();
+        cursor += events_len;
+        let evidence_len = state.evidence.len();
+        let redacted_evidence_values: Vec<Value> = combined[cursor..cursor + evidence_len].to_vec();
+        cursor += evidence_len;
+        let redacted_trials = if state.trials.is_some() {
+            let value = combined[cursor].clone();
+            cursor += 1;
+            Some(value)
+        } else {
+            None
+        };
+        let redacted_gaps: Vec<Value> = combined[cursor..].to_vec();
+        let redacted_evidence: BTreeMap<String, Value> = state
+            .evidence
+            .keys()
+            .cloned()
+            .zip(redacted_evidence_values)
+            .collect();
         let manifest_base = json!({
             "run_id": self.run_id,
             "producer": {
@@ -753,14 +943,14 @@ impl TraceRecorder {
         });
         let (zip, manifest) = build_archive_bytes(
             &manifest_base,
-            &state.events,
+            &redacted_events,
             &state.frames,
-            &state.evidence,
-            state.trials.as_ref(),
+            &redacted_evidence,
+            redacted_trials.as_ref(),
             &state.assets,
-            None,
+            state.media.as_ref(),
             partial,
-            &gaps,
+            &redacted_gaps,
         )?;
         // Verify the archive before publishing it to the private directory.
         let validated = load_archive_bytes(&zip)
@@ -795,7 +985,10 @@ impl TraceRecorder {
         });
         state.status = RecorderStatus::Stopped;
         state.stopped_at = Some(stopped_at);
-        state.gaps = gaps;
+        state.gaps = redacted_gaps;
+        state.events = redacted_events;
+        state.evidence = redacted_evidence;
+        state.trials = redacted_trials;
         state.package = Some(package.clone());
         Ok(package)
     }
@@ -813,6 +1006,7 @@ impl TraceRecorder {
         state.frames.clear();
         state.evidence.clear();
         state.assets.clear();
+        state.media = None;
         state.trials = None;
         state.bytes = 0;
         state.gaps.clear();

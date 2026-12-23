@@ -69,7 +69,7 @@ for trigger in ["pull_request:", "workflow_dispatch:", "workflow_call:", "branch
 check("permissions:\n  contents: read" in ci, "CI.yaml must default to contents: read")
 check("self-hosted" not in ci, "CI.yaml must not use self-hosted runners")
 for job in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-            "native-ui", "external-agent-tty", "core-summary"]:
+            "native-ui", "external-agent-tty", "trace-viewer-browser", "core-summary"]:
     check(job in ci_jobs, f"CI.yaml missing job: {job}")
 for removed in ["desktop-macos", "desktop-linux-wayland"]:
     check(removed not in ci_jobs, f"real desktop job {removed} must live in desktop-acceptance.yaml")
@@ -82,8 +82,11 @@ check("NVIM_PILOT_AGENT_TTY_BIN" in ci_jobs.get("native-ui", "") and
       "native-ui job must prove native paths with the external CLI hidden")
 check("agent-tty@0.5.0" in ci_jobs.get("external-agent-tty", "") and
       "u1_real_agent_tty" in ci_jobs.get("external-agent-tty", "") and
-      "playwright" in ci_jobs.get("external-agent-tty", ""),
-      "external-agent-tty job must install the released CLI and verify real media")
+      "playwright" in ci_jobs.get("external-agent-tty", "") and
+      "NVIM_PILOT_AGENT_TTY_STRICT=1" in ci_jobs.get("external-agent-tty", ""),
+      "external-agent-tty job must install the released CLI and verify real media in strict mode")
+check("accept_trace_viewer_browser.cjs" in ci_jobs.get("trace-viewer-browser", ""),
+      "trace-viewer-browser job must run the offline browser acceptance")
 check("scripts/check-skills-package.sh" in ci_jobs.get("skills-package", ""),
       "CI.yaml must validate the skills package")
 check("scripts/check-skills-package.sh" in ci, "CI.yaml must reference package check")
@@ -109,7 +112,7 @@ check("tests/workflow_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run w
 check("tests/install_migration.sh" in ci_jobs.get("lint", ""), "CI lint must run install migration tests")
 core_summary = ci_jobs.get("core-summary", "")
 for needed in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-               "native-ui", "external-agent-tty"]:
+               "native-ui", "external-agent-tty", "trace-viewer-browser"]:
     check(f"- {needed}" in core_summary, f"core-summary must need {needed}")
 check("if: always()" in core_summary, "core-summary must run even when dependencies fail")
 check('!= "success"' in core_summary or "!= 'success'" in core_summary,

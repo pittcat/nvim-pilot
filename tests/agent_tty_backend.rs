@@ -738,6 +738,7 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
         return Ok(());
     };
     let mut session = start_with_cli(&cli, &[]).await;
+    let strict = std::env::var("NVIM_PILOT_AGENT_TTY_STRICT").as_deref() == Ok("1");
     let plan = plan_agent_tty(&mut session, 40, 12).await;
     let plan_data = &plan["data"]["plan"];
     assert_eq!(plan_data["requires_confirmation"], json!(true), "{plan}");
@@ -790,6 +791,69 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
         .await?;
     assert_eq!(first["data"]["verdict"], json!("pass"), "{first}");
 
+    // AE1: open the same floating fixture, wait for focus/content, close it
+    // and verify the original window regains focus.
+    let float_run = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "lua", "code": "vim.g._pilot_orig_win = vim.api.nvim_get_current_win(); local b = vim.api.nvim_create_buf(false, true); vim.api.nvim_buf_set_lines(b, 0, -1, false, {'FLOAT-CONTENT'}); vim.g._pilot_float = vim.api.nvim_open_win(b, true, {relative='editor', row=2, col=2, width=20, height=2, style='minimal'}); return true"},
+                {"type": "screen_wait", "condition": "text_present", "text": "FLOAT-CONTENT", "timeout_ms": 3000},
+                {"type": "assert", "lua": "vim.api.nvim_get_current_win() == vim.g._pilot_float", "op": "eq", "value": true},
+                {"type": "lua", "code": "vim.api.nvim_win_close(vim.g._pilot_float, true); return true"},
+                {"type": "screen_wait", "condition": "text_absent", "text": "FLOAT-CONTENT", "timeout_ms": 3000},
+                {"type": "assert", "lua": "vim.api.nvim_get_current_win() == vim.g._pilot_orig_win", "op": "eq", "value": true}
+            ]}),
+        )
+        .await?;
+    assert_eq!(float_run["data"]["verdict"], json!("pass"), "{float_run}");
+
+    // RPC blocking: an independent recovery key still reaches the terminal
+    // while a Lua step is blocking the Neovim RPC channel.
+    let run_request = session
+        .send_call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "timeout_ms": 6000, "steps": [
+                {"type": "lua", "code": "vim.wait(1500, function() return false end); return true"}
+            ]}),
+        )
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    let recover_request = session
+        .send_call(
+            "debug_sandbox",
+            json!({"action": "recover", "experiment_id": id, "control_key": "escape"}),
+        )
+        .await?;
+    let responses = session
+        .read_responses(&[run_request, recover_request])
+        .await?;
+    let recovered = &responses[&recover_request];
+    assert_eq!(
+        recovered["result"]["structuredContent"]["data"]["recovered"]["status"],
+        json!("sent"),
+        "{recovered}"
+    );
+    let blocked_run = &responses[&run_request];
+    assert_eq!(
+        blocked_run["result"]["structuredContent"]["data"]["verdict"],
+        json!("pass"),
+        "{blocked_run}"
+    );
+    let after_recovery = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "assert", "lua": "vim.api.nvim_buf_get_lines(0,0,1,false)[1]", "op": "eq", "value": "TOP-LINE"}
+            ]}),
+        )
+        .await?;
+    assert_eq!(
+        after_recovery["data"]["verdict"],
+        json!("pass"),
+        "{after_recovery}"
+    );
+
     // Resize regression: if the snapshot and RPC-confirmed screen differ,
     // both are reported and visual assertions cannot pass.
     let resize = session
@@ -832,6 +896,18 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
 
     // Media when the probed environment provides the renderer/browser.
     let caps = plan_data["capabilities"]["availability"].clone();
+    if strict {
+        assert_eq!(
+            caps["screenshot"]["available"],
+            json!(true),
+            "strict external CI requires screenshot capability: {plan}"
+        );
+        assert_eq!(
+            caps["recording"]["available"],
+            json!(true),
+            "strict external CI requires recording capability: {plan}"
+        );
+    }
     if caps["screenshot"]["available"] == json!(true) {
         let captured = session
             .call(
@@ -889,6 +965,8 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
                 .iter()
                 .any(|item| item["type"] == json!("resource"))
         );
+    } else if strict {
+        panic!("strict external CI requires recording capability: {plan}");
     }
 
     let destroyed = session
@@ -911,6 +989,15 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
         !std::path::Path::new(&private_root).exists(),
         "private root was not removed: {private_root}"
     );
+    let pid = created["data"]["pid"].as_u64().unwrap() as i32;
+    #[cfg(unix)]
+    {
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(
+            !alive,
+            "Neovim pid {pid} still alive after verified destroy"
+        );
+    }
     session.close().await;
     Ok(())
 }
@@ -1268,6 +1355,7 @@ async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions
         ("symlink_artifact", "capture", "media_invalid"),
         ("media_missing", "capture", "media_missing"),
         ("corrupt_webm", "export_recording", "media_invalid"),
+        ("truncated_webm", "export_recording", "media_invalid"),
     ];
     for (index, (mode, action, expected)) in cases.into_iter().enumerate() {
         let session_env = format!("FAKEMEDIAERR{index:021}");
@@ -1377,6 +1465,216 @@ async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions
                 .as_str()
                 .is_some_and(|text| text.contains("original assertion result is preserved"))),
         "{run}"
+    );
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn u4_uncertain_state_requires_observation_and_missing_seq_is_uncertain()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let cli = fake_wrapper(
+        dir.path(),
+        "lose-input-uncertain",
+        None,
+        &[
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKEUNCERTAIN00000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+            ("FAKE_AGENT_TTY_LOSE_INPUT_ONCE", "1"),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 40, 12).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 40, 12).await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let lost = session
+        .call_response(
+            "debug_sandbox",
+            json!({"action": "input", "experiment_id": id, "keys": "iABC<Esc>"}),
+        )
+        .await
+        .expect_err("lost ack must be uncertain");
+    assert!(lost.contains("input_outcome_unknown"), "{lost}");
+    // Ordinary input is refused until an explicit observation reconciles it.
+    let blocked = session
+        .call_response(
+            "debug_sandbox",
+            json!({"action": "input", "experiment_id": id, "keys": "iXYZ<Esc>"}),
+        )
+        .await
+        .expect_err("input must be refused while uncertain");
+    assert!(blocked.contains("session_uncertain"), "{blocked}");
+    let observed = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "observe_terminal", "experiment_id": id}),
+        )
+        .await?;
+    assert_eq!(
+        observed["data"]["session_state"],
+        json!("ready"),
+        "{observed}"
+    );
+    let sent = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "input", "experiment_id": id, "keys": "iXYZ<Esc>"}),
+        )
+        .await?;
+    assert_eq!(sent["data"]["status"], json!("sent"), "{sent}");
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    session.close().await;
+
+    // A successful response without a sequence number is still uncertain and
+    // is not retried.
+    let noseq_log = dir.path().join("noseq.log");
+    let no_seq_cli = fake_wrapper(
+        dir.path(),
+        "no-seq",
+        Some("input_no_seq"),
+        &[
+            ("FAKE_AGENT_TTY_LOG", noseq_log.to_str().unwrap()),
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKENOSEQ000000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+        ],
+    );
+    let mut no_seq = start_with_cli(&no_seq_cli, &[]).await;
+    let plan = plan_agent_tty(&mut no_seq, 40, 12).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut no_seq, &digest, 40, 12).await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let missing = no_seq
+        .call_response(
+            "debug_sandbox",
+            json!({"action": "input", "experiment_id": id, "keys": "iABC"}),
+        )
+        .await
+        .expect_err("missing seq must be uncertain");
+    assert!(missing.contains("input_outcome_unknown"), "{missing}");
+    let noseq_commands: Vec<String> = std::fs::read_to_string(&noseq_log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|value| {
+            value
+                .get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(
+        noseq_commands
+            .iter()
+            .filter(|command| *command == "type")
+            .count(),
+        1,
+        "missing sequence input must not be retried: {noseq_commands:?}"
+    );
+    no_seq
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    no_seq.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn u4_resize_while_operation_lock_is_busy_keeps_visual_assertions_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let cli = fake_wrapper(
+        dir.path(),
+        "resize-busy",
+        None,
+        &[
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKEBUSY0000000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 40, 12).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 40, 12).await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let run_request = session
+        .send_call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "timeout_ms": 5000, "steps": [
+                {"type": "lua", "code": "vim.wait(900, function() return false end); return true"}
+            ]}),
+        )
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let resize_request = session
+        .send_call(
+            "debug_sandbox",
+            json!({"action": "resize", "experiment_id": id, "cols": 50, "rows": 14}),
+        )
+        .await?;
+    let responses = session
+        .read_responses(&[run_request, resize_request])
+        .await?;
+    let resized = &responses[&resize_request]["result"]["structuredContent"]["data"];
+    assert_eq!(resized["visual_verified"], json!(false), "{resized}");
+    assert_eq!(
+        resized["visual_issue"]["error_type"],
+        json!("visual_evidence_incomplete"),
+        "{resized}"
+    );
+    assert_eq!(
+        resized["visual_verification"]["busy"],
+        json!(true),
+        "{resized}"
+    );
+    let assertion = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "screen_assert", "text": "anything"}
+            ]}),
+        )
+        .await?;
+    assert_eq!(assertion["data"]["verdict"], json!("fail"), "{assertion}");
+    assert_eq!(
+        assertion["data"]["run"]["steps"][0]["result"]["error_type"],
+        json!("visual_evidence_incomplete"),
+        "{assertion}"
     );
     session
         .call(

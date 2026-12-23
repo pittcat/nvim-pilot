@@ -761,9 +761,9 @@ markers. Truncated responses never claim to be complete.
       `visual_issue` and makes visual assertions fail with
       `visual_evidence_incomplete` (no automatic redraw key). `capture`
       validates an exported PNG into the bounded session image store;
-      `export_recording` validates a bounded WebM into an expiring session
-      media reference (with source sequence range and no inferred video
-      timestamps); `read_image` and `read_media` are owner-session only, with
+      `export_recording` validates a bounded WebM container (DocType, video
+      track and media cluster) into an expiring session media reference (with
+      source sequence range and no inferred video timestamps); `read_image` and `read_media` are owner-session only, with
       corrupt, symlinked, escaped and expired artifacts rejected. A run with
       `capture_on_failure: true` attempts a best-effort screenshot after a
       failure: failure becomes an `evidence_gap` warning while the original
@@ -813,7 +813,9 @@ markers. Truncated responses never claim to be complete.
     and gaps; `revoke` clears unpublished data and prevents publishing.
   - Notes: recording never changes step verdicts or results. Only authorized
     metadata, assertions, sampled frames, Lua messages and optional approved
-    media are stored; no variable values or host paths are recorded. Output
+    media are stored; raw variable values are replaced by summaries and
+    absolute host paths are sanitized, so no variable values or host paths are
+    recorded. Output
     paths are server-selected. Exported archives are validated and viewed
     offline with `nvim-pilot trace validate|export|compare`; exported copies
     cannot be withdrawn after sharing.

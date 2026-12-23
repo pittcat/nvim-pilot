@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicI64, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::Mutex as AsyncMutex;
 
+use super::recovery::{self, ProcessQuery, ProcessVerdict};
 use crate::neovim::ui::grid::{Cell, Cursor, Frame, MAX_GRID_COLS, MAX_GRID_ROWS};
 use crate::neovim::ui::{HistoryError, UiRuntime};
 
@@ -269,8 +269,7 @@ async fn read_bounded<R: AsyncRead + Unpin>(
     Ok((output, truncated))
 }
 
-fn cli_command(program: &Path, home: Option<&Path>, args: &[String]) -> tokio::process::Command {
-    let mut command = tokio::process::Command::new(program);
+fn cli_args(home: Option<&Path>, args: &[String]) -> Vec<OsString> {
     let mut all_args: Vec<OsString> = Vec::new();
     if let Some(home) = home {
         all_args.push(OsString::from("--home"));
@@ -280,44 +279,75 @@ fn cli_command(program: &Path, home: Option<&Path>, args: &[String]) -> tokio::p
     for arg in args {
         all_args.push(OsString::from(arg));
     }
-    command.args(&all_args);
+    all_args
+}
+
+const CLI_ENV_WHITELIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_CACHE_HOME",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+];
+
+fn cli_env_values() -> Vec<(String, OsString)> {
+    let mut envs: Vec<(String, OsString)> = Vec::new();
+    for key in CLI_ENV_WHITELIST {
+        if let Some(value) = std::env::var_os(key) {
+            envs.push(((*key).to_string(), value));
+        }
+    }
+    envs.push(("NO_COLOR".to_string(), OsString::from("1")));
+    if !envs
+        .iter()
+        .any(|(key, _)| key == "PLAYWRIGHT_BROWSERS_PATH")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        let cache = PathBuf::from(home).join(".cache/ms-playwright");
+        if cache.is_dir() {
+            envs.push((
+                "PLAYWRIGHT_BROWSERS_PATH".to_string(),
+                cache.into_os_string(),
+            ));
+        }
+    }
+    envs
+}
+
+fn cli_command(program: &Path, home: Option<&Path>, args: &[String]) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command.args(cli_args(home, args));
     // Whitelist the inherited environment. Neovim-specific variables and
     // caller-authored values never leak through the CLI host.
     command.env_clear();
-    for key in [
-        "PATH",
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "TMPDIR",
-        "TMP",
-        "TEMP",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "XDG_CACHE_HOME",
-        "PLAYWRIGHT_BROWSERS_PATH",
-        "SYSTEMROOT",
-        "COMSPEC",
-        "PATHEXT",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
-        }
-    }
-    command.env("NO_COLOR", "1");
-    if let Some(path) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
-        command.env("PLAYWRIGHT_BROWSERS_PATH", path);
-    } else if let Some(home) = std::env::var_os("HOME") {
-        let cache = PathBuf::from(home).join(".cache/ms-playwright");
-        if cache.is_dir() {
-            command.env("PLAYWRIGHT_BROWSERS_PATH", cache);
-        }
+    for (key, value) in cli_env_values() {
+        command.env(key, value);
     }
     command
 }
 
-/// Invoke one fixed agent-tty command and parse its JSON envelope.
+fn cli_command_std(program: &Path, home: Option<&Path>, args: &[String]) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.args(cli_args(home, args));
+    command.env_clear();
+    for (key, value) in cli_env_values() {
+        command.env(key, value);
+    }
+    command
+}
+
+/// Invoke one fixed agent-tty command and parse its JSON envelope. One
+/// absolute deadline covers process start, wait and pipe draining.
 pub async fn run_cli(
     program: &Path,
     home: Option<&Path>,
@@ -330,6 +360,7 @@ pub async fn run_cli(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let deadline = tokio::time::Instant::from_std(Instant::now() + timeout);
     let mut child = command.spawn().map_err(|error| {
         AgentTtyError::new(
             "cli_spawn_failed",
@@ -342,41 +373,31 @@ pub async fn run_cli(
     let stderr = child.stderr.take().ok_or_else(|| {
         AgentTtyError::new("cli_spawn_failed", "agent-tty stderr pipe was not captured")
     })?;
-    let stdout_task = tokio::spawn(read_bounded(stdout, MAX_CLI_OUTPUT_BYTES));
-    let stderr_task = tokio::spawn(read_bounded(stderr, 64 * 1024));
-    let deadline = Instant::now() + timeout;
+    let mut stdout_task = tokio::spawn(read_bounded(stdout, MAX_CLI_OUTPUT_BYTES));
+    let mut stderr_task = tokio::spawn(read_bounded(stderr, 64 * 1024));
     let mut timed_out = false;
-    let status =
-        match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), child.wait()).await
-        {
-            Ok(Ok(status)) => Some(status),
-            Ok(Err(error)) => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                let _ = stdout_task.await;
-                let _ = stderr_task.await;
-                return Err(AgentTtyError::new(
-                    "cli_wait_failed",
-                    format!("agent-tty wait failed: {error}"),
-                ));
-            }
-            Err(_) => {
-                timed_out = true;
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                None
-            }
-        };
-    let (stdout_bytes, stdout_truncated) = match stdout_task.await {
-        Ok(Ok(value)) => value,
-        _ => (Vec::new(), false),
+    let status = match tokio::time::timeout_at(deadline, child.wait()).await {
+        Ok(Ok(status)) => Some(status),
+        Ok(Err(error)) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            stdout_task.abort();
+            stderr_task.abort();
+            return Err(AgentTtyError::new(
+                "cli_wait_failed",
+                format!("agent-tty wait failed: {error}"),
+            ));
+        }
+        Err(_) => {
+            timed_out = true;
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            None
+        }
     };
-    let (stderr_bytes, stderr_truncated) = match stderr_task.await {
-        Ok(Ok(value)) => value,
-        _ => (Vec::new(), false),
-    };
-    let exit_code = status.and_then(|status| status.code());
     if timed_out {
+        stdout_task.abort();
+        stderr_task.abort();
         return Err(AgentTtyError::new(
             "cli_timeout",
             format!(
@@ -386,6 +407,38 @@ pub async fn run_cli(
             ),
         ));
     }
+    // Pipe readers share the same absolute deadline: a descendant holding a
+    // pipe open must not extend the operation deadline.
+    let pipes = tokio::time::timeout_at(deadline, async {
+        let stdout = (&mut stdout_task).await;
+        let stderr = (&mut stderr_task).await;
+        (stdout, stderr)
+    })
+    .await;
+    let (stdout_result, stderr_result) = match pipes {
+        Ok(value) => value,
+        Err(_) => {
+            stdout_task.abort();
+            stderr_task.abort();
+            return Err(AgentTtyError::new(
+                "cli_timeout",
+                format!(
+                    "agent-tty {} timed out while draining output after {} ms",
+                    args.first().map(String::as_str).unwrap_or("command"),
+                    timeout.as_millis()
+                ),
+            ));
+        }
+    };
+    let (stdout_bytes, stdout_truncated) = match stdout_result {
+        Ok(Ok(value)) => value,
+        _ => (Vec::new(), false),
+    };
+    let (stderr_bytes, stderr_truncated) = match stderr_result {
+        Ok(Ok(value)) => value,
+        _ => (Vec::new(), false),
+    };
+    let exit_code = status.and_then(|status| status.code());
     if stdout_truncated {
         return Err(AgentTtyError::new(
             "cli_output_too_large",
@@ -1402,21 +1455,30 @@ pub struct AgentTtySession {
     pub session_id: String,
     pub cli_version: String,
     pub preflight: Arc<PreflightReport>,
-    cols: AtomicU16,
-    rows: AtomicU16,
-    last_seq: AtomicI64,
-    last_published_seq: AtomicI64,
+    observation: StdMutex<ObservationState>,
     input_lock: AsyncMutex<()>,
     state: StdMutex<SessionState>,
     visual_issue: StdMutex<Option<Value>>,
-    shutdown_done: std::sync::atomic::AtomicBool,
+    shutdown_lock: AsyncMutex<()>,
+    shutdown_result: StdMutex<Option<AgentTtyShutdown>>,
+    identities: StdMutex<Vec<recovery::ProcessIdentity>>,
 }
 
 #[derive(Debug, Clone)]
 enum SessionState {
     Ready,
     Uncertain(String),
+    Closing,
     Closed,
+    Residual(String),
+}
+
+#[derive(Debug)]
+struct ObservationState {
+    last_seq: i64,
+    last_published_seq: i64,
+    cols: u16,
+    rows: u16,
 }
 
 impl std::fmt::Debug for AgentTtySession {
@@ -1425,8 +1487,8 @@ impl std::fmt::Debug for AgentTtySession {
             .field("experiment_id", &self.experiment_id)
             .field("session_id", &self.session_id)
             .field("cli_version", &self.cli_version)
-            .field("cols", &self.cols.load(Ordering::SeqCst))
-            .field("rows", &self.rows.load(Ordering::SeqCst))
+            .field("cols", &self.size().0)
+            .field("rows", &self.size().1)
             .finish()
     }
 }
@@ -1449,14 +1511,18 @@ impl AgentTtySession {
             home,
             session_id,
             preflight,
-            cols: AtomicU16::new(cols),
-            rows: AtomicU16::new(rows),
-            last_seq: AtomicI64::new(-2),
-            last_published_seq: AtomicI64::new(-2),
+            observation: StdMutex::new(ObservationState {
+                last_seq: -2,
+                last_published_seq: -2,
+                cols,
+                rows,
+            }),
             input_lock: AsyncMutex::new(()),
             state: StdMutex::new(SessionState::Ready),
             visual_issue: StdMutex::new(None),
-            shutdown_done: std::sync::atomic::AtomicBool::new(false),
+            shutdown_lock: AsyncMutex::new(()),
+            shutdown_result: StdMutex::new(None),
+            identities: StdMutex::new(Vec::new()),
         })
     }
 
@@ -1469,15 +1535,40 @@ impl AgentTtySession {
     }
 
     pub fn size(&self) -> (u16, u16) {
-        (
-            self.cols.load(Ordering::SeqCst),
-            self.rows.load(Ordering::SeqCst),
-        )
+        let observation = self
+            .observation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (observation.cols, observation.rows)
     }
 
     pub fn output_seq(&self) -> u64 {
-        let seq = self.last_seq.load(Ordering::SeqCst);
-        if seq < 0 { 0 } else { seq as u64 }
+        let observation = self
+            .observation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if observation.last_seq < 0 {
+            0
+        } else {
+            observation.last_seq as u64
+        }
+    }
+
+    /// Record live process identities observed at handshake so cleanup can
+    /// verify exit instead of trusting a CLI success flag.
+    pub fn record_live_process(&self, pid: u32) {
+        if let Some(identity) = recovery::process_identity(pid)
+            && !self
+                .identities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&identity)
+        {
+            self.identities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(identity);
+        }
     }
 
     pub fn is_ready(&self) -> bool {
@@ -1509,7 +1600,9 @@ impl AgentTtySession {
         {
             SessionState::Ready => "ready",
             SessionState::Uncertain(_) => "uncertain",
+            SessionState::Closing => "closing",
             SessionState::Closed => "closed",
+            SessionState::Residual(_) => "residual",
         }
     }
 
@@ -1537,11 +1630,41 @@ impl AgentTtySession {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
-            SessionState::Closed => Err(AgentTtyError::new(
+            SessionState::Closed | SessionState::Closing => Err(AgentTtyError::new(
                 "session_closed",
                 "agent-tty session is closed",
             )),
+            SessionState::Residual(reason) => Err(AgentTtyError::new(
+                "session_residual",
+                format!("agent-tty session cleanup was not confirmed: {reason}"),
+            )),
             _ => Ok(()),
+        }
+    }
+
+    /// Ordinary input is refused while a previous acknowledgement is
+    /// uncertain. The caller must explicitly observe or recover first.
+    fn ensure_ready_for_input(&self) -> Result<(), AgentTtyError> {
+        match &*self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            SessionState::Ready => Ok(()),
+            SessionState::Uncertain(reason) => Err(AgentTtyError::new(
+                "session_uncertain",
+                format!(
+                    "previous input outcome is uncertain ({reason}); observe the terminal or send one explicit recovery key before more input"
+                ),
+            )),
+            SessionState::Closed | SessionState::Closing => Err(AgentTtyError::new(
+                "session_closed",
+                "agent-tty session is closed",
+            )),
+            SessionState::Residual(reason) => Err(AgentTtyError::new(
+                "session_residual",
+                format!("agent-tty session cleanup was not confirmed: {reason}"),
+            )),
         }
     }
 
@@ -1584,24 +1707,33 @@ impl AgentTtySession {
             .await?;
         let result = envelope.require_result("snapshot")?;
         let snapshot = parse_snapshot(&result)?;
-        let previous = self.last_seq.load(Ordering::SeqCst);
-        if previous >= -1 && snapshot.seq < previous {
-            return Err(AgentTtyError::new(
-                "stale_snapshot_sequence",
-                format!(
-                    "snapshot sequence {} is older than the last observed sequence {previous}",
-                    snapshot.seq
-                ),
-            )
-            .with_details(json!({
-                "seq": snapshot.seq,
-                "last_seq": previous,
-                "session_id": self.session_id,
-            })));
+        {
+            let mut observation = self
+                .observation
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let previous = observation.last_seq;
+            if previous >= -1 && snapshot.seq < previous {
+                return Err(AgentTtyError::new(
+                    "stale_snapshot_sequence",
+                    format!(
+                        "snapshot sequence {} is older than the last observed sequence {previous}",
+                        snapshot.seq
+                    ),
+                )
+                .with_details(json!({
+                    "seq": snapshot.seq,
+                    "last_seq": previous,
+                    "session_id": self.session_id,
+                })));
+            }
+            observation.last_seq = snapshot.seq;
+            observation.cols = snapshot.cols;
+            observation.rows = snapshot.rows;
         }
-        self.last_seq.store(snapshot.seq, Ordering::SeqCst);
-        self.cols.store(snapshot.cols, Ordering::SeqCst);
-        self.rows.store(snapshot.rows, Ordering::SeqCst);
+        // A successful explicit observation reconciles an uncertain input
+        // acknowledgement without resending anything.
+        self.resolve_uncertain();
         Ok(snapshot)
     }
 
@@ -1619,11 +1751,14 @@ impl AgentTtySession {
             .map_err(|error| error.message)?;
         let mut frame = snapshot.frame();
         let seq = snapshot.seq;
-        if let Some(issue) = self.visual_issue() {
+        if self.visual_issue().is_some() {
             frame.basis = "resize_visual_incomplete".to_string();
-            let _ = issue;
         }
-        let last_published = self.last_published_seq.load(Ordering::SeqCst);
+        let mut observation = self
+            .observation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let last_published = observation.last_published_seq;
         if seq >= 0 {
             if seq < last_published {
                 return Err(format!(
@@ -1632,11 +1767,13 @@ impl AgentTtySession {
             }
             frame.seq = seq as u64;
         }
+        // Sequence check and frame publication share one critical section so
+        // an older concurrent observation can never overwrite a newer frame.
         let (published, changed) = ui
             .publish_external(frame, force)
             .map_err(|error: HistoryError| error.message())?;
         if seq >= 0 && changed {
-            self.last_published_seq.store(seq, Ordering::SeqCst);
+            observation.last_published_seq = seq;
         }
         Ok(published)
     }
@@ -1683,8 +1820,19 @@ impl AgentTtySession {
         if keys.is_empty() {
             return Err(AgentTtyError::new("invalid_keys", "keys must not be empty"));
         }
-        let _guard = self.input_lock.lock().await;
-        self.ensure_open()?;
+        let deadline = Instant::now() + timeout;
+        let _guard = tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
+            self.input_lock.lock(),
+        )
+        .await
+        .map_err(|_| {
+            AgentTtyError::new(
+                "input_timeout",
+                "timed out waiting for the serialized terminal input path",
+            )
+        })?;
+        self.ensure_ready_for_input()?;
         let chunks = tokenize_input(keys)?;
         let total_bytes = keys.len();
         let mut accepted_bytes = 0usize;
@@ -1692,6 +1840,35 @@ impl AgentTtySession {
         let mut seqs = Vec::new();
         let mut writes = Vec::new();
         for chunk in chunks {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                if accepted_keys.is_empty() {
+                    return Err(AgentTtyError::new(
+                        "input_timeout",
+                        format!(
+                            "terminal input deadline expired after {} ms before the first chunk",
+                            timeout.as_millis()
+                        ),
+                    ));
+                }
+                self.mark_uncertain("input deadline expired before remaining chunks");
+                writes.push(json!({
+                    "kind": "remaining",
+                    "status": "not_sent",
+                    "reason": "the shared input deadline expired before this chunk",
+                    "auto_retry": false,
+                }));
+                return Ok(InputReport {
+                    status: "uncertain".to_string(),
+                    accepted_bytes,
+                    total_bytes,
+                    uncertain: true,
+                    accepted_keys,
+                    seqs,
+                    writes,
+                    auto_retry: false,
+                });
+            }
             let (args, bytes, kind) = match chunk {
                 InputChunk::Text(text) => {
                     let bytes = text.len();
@@ -1717,7 +1894,7 @@ impl AgentTtySession {
                     "key",
                 ),
             };
-            let envelope = match run_cli(&self.program, Some(&self.home), &args, timeout).await {
+            let envelope = match run_cli(&self.program, Some(&self.home), &args, remaining).await {
                 Ok(envelope) => envelope,
                 Err(error) => {
                     self.mark_uncertain(format!("input outcome unknown: {}", error.message));
@@ -1771,10 +1948,30 @@ impl AgentTtySession {
                 return Err(error);
             }
             let result = envelope.require_result("input")?;
-            let seq = result.get("seq").and_then(Value::as_i64);
-            if let Some(seq) = seq {
-                seqs.push(seq);
-            }
+            let Some(seq) = result.get("seq").and_then(Value::as_i64) else {
+                self.mark_uncertain("input response did not confirm a sequence number");
+                writes.push(json!({
+                    "kind": kind,
+                    "status": "uncertain",
+                    "error": {
+                        "code": "cli_protocol_error",
+                        "message": "input acknowledgement lacks a sequence number",
+                        "auto_retry": false,
+                    },
+                    "result": result,
+                }));
+                return Ok(InputReport {
+                    status: "uncertain".to_string(),
+                    accepted_bytes,
+                    total_bytes,
+                    uncertain: true,
+                    accepted_keys,
+                    seqs,
+                    writes,
+                    auto_retry: false,
+                });
+            };
+            seqs.push(seq);
             accepted_bytes += bytes;
             accepted_keys.push(args[2].clone());
             writes.push(json!({
@@ -1799,7 +1996,13 @@ impl AgentTtySession {
     /// Send one allowed control key through the same serialized input path.
     pub async fn recover(&self, key: &str, timeout: Duration) -> Result<Value, String> {
         let mapped = map_control_key(key)?;
-        let _guard = self.input_lock.lock().await;
+        let deadline = Instant::now() + timeout;
+        let _guard = tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
+            self.input_lock.lock(),
+        )
+        .await
+        .map_err(|_| "timed out waiting for the serialized terminal input path".to_string())?;
         self.ensure_open().map_err(|error| error.message)?;
         let args = vec![
             "send-keys".to_string(),
@@ -1807,12 +2010,32 @@ impl AgentTtySession {
             mapped.clone(),
             "--json".to_string(),
         ];
-        match run_cli(&self.program, Some(&self.home), &args, timeout).await {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("recovery key deadline expired before sending".to_string());
+        }
+        match run_cli(&self.program, Some(&self.home), &args, remaining).await {
             Ok(envelope) if envelope.ok => {
                 let result = envelope
                     .require_result("send-keys")
                     .map_err(|e| e.message)?;
-                let seq = result.get("seq").cloned().unwrap_or(Value::Null);
+                let Some(seq) = result.get("seq").and_then(Value::as_i64) else {
+                    self.mark_uncertain("recovery key response did not confirm a sequence number");
+                    return Ok(json!({
+                        "status": "uncertain",
+                        "control_key": key,
+                        "mapped_key": mapped,
+                        "error": {
+                            "code": "cli_protocol_error",
+                            "message": "recovery key acknowledgement lacks a sequence number",
+                            "auto_retry": false,
+                        },
+                        "result": result,
+                        "auto_retry": false,
+                        "input_replayed": false,
+                    }));
+                };
+                self.resolve_uncertain();
                 Ok(json!({
                     "status": "sent",
                     "control_key": key,
@@ -1862,6 +2085,16 @@ impl AgentTtySession {
                 format!("resize dimensions {cols}x{rows} are outside the supported bounds"),
             ));
         }
+        // Mark visual trust unverified before the RPC/snapshot comparison so a
+        // concurrent assertion cannot pass while resize verification is
+        // pending or blocked.
+        self.set_visual_issue(Some(json!({
+            "error_type": "visual_evidence_incomplete",
+            "reason": "resize verification is in progress",
+            "requested": { "cols": cols, "rows": rows },
+            "auto_redraw": false,
+            "auto_retry": false,
+        })));
         let args = vec![
             "resize".to_string(),
             self.session_id.clone(),
@@ -1883,8 +2116,14 @@ impl AgentTtySession {
             .and_then(Value::as_u64)
             .map(|value| value as u16)
             .unwrap_or(rows);
-        self.cols.store(actual_cols, Ordering::SeqCst);
-        self.rows.store(actual_rows, Ordering::SeqCst);
+        {
+            let mut observation = self
+                .observation
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            observation.cols = actual_cols;
+            observation.rows = actual_rows;
+        }
         let snapshot = self.snapshot(timeout).await?;
         Ok(json!({
             "resized": true,
@@ -2005,12 +2244,12 @@ impl AgentTtySession {
             MAX_MEDIA_BYTES,
             "recording",
         )?;
-        if !bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-            return Err(AgentTtyError::new(
+        crate::trace::validate_webm_container(&bytes).map_err(|reason| {
+            AgentTtyError::new(
                 "media_invalid",
-                "exported recording does not start with the WebM/EBML header",
-            ));
-        }
+                format!("exported recording is not a valid WebM container: {reason}"),
+            )
+        })?;
         let metadata = json!({
             "duration_ms": result.get("durationMs").cloned().unwrap_or(Value::Null),
             "captured_at_seq": result.get("capturedAtSeq").cloned().unwrap_or(Value::Null),
@@ -2068,136 +2307,146 @@ impl AgentTtySession {
         self.try_wait_exit().is_some()
     }
 
-    /// Destroy the owned session through the CLI and record whether its
-    /// process was confirmed gone. This never signals a PID directly.
+    /// Destroy the owned session through the CLI and verify that the
+    /// recorded processes actually exited before reporting success. Repeated
+    /// calls return the cached result instead of a blind success.
     pub async fn destroy(&self, timeout: Duration) -> AgentTtyShutdown {
-        let mut shutdown = AgentTtyShutdown::default();
-        if self.shutdown_done.swap(true, Ordering::SeqCst) {
-            shutdown.process_reaped = true;
-            shutdown.reader_stopped = true;
-            return shutdown;
+        let _guard = self.shutdown_lock.lock().await;
+        if let Some(cached) = self
+            .shutdown_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            return cached;
         }
+        let mut shutdown = AgentTtyShutdown::default();
+        *self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = SessionState::Closing;
         let args = vec![
-            "--home".to_string(),
-            self.home.display().to_string(),
-            "--no-color".to_string(),
             "destroy".to_string(),
             self.session_id.clone(),
             "--json".to_string(),
         ];
-        let _ = args;
-        let envelope = match run_cli(
-            &self.program,
-            Some(&self.home),
-            &[
-                "destroy".to_string(),
-                self.session_id.clone(),
-                "--json".to_string(),
-            ],
-            timeout,
-        )
-        .await
-        {
-            Ok(envelope) => envelope,
-            Err(error) => {
-                *self
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = SessionState::Closed;
-                shutdown
-                    .notes
-                    .push(format!("agent-tty destroy failed: {}", error.message));
-                return shutdown;
-            }
-        };
-        match envelope {
-            envelope if envelope.ok => {
+        let mut cli_confirmed = false;
+        match run_cli(&self.program, Some(&self.home), &args, timeout).await {
+            Ok(envelope) if envelope.ok => {
                 let destroyed = envelope
                     .result
                     .as_ref()
                     .and_then(|result| result.get("destroyed"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                shutdown.process_reaped = destroyed;
-                if !destroyed {
+                if destroyed {
+                    cli_confirmed = true;
+                } else {
                     shutdown
                         .notes
                         .push("agent-tty destroy did not confirm destroyed=true".to_string());
                 }
             }
-            envelope => {
+            Ok(envelope) => {
                 let error = envelope.error_type();
-                // Already destroyed is an idempotent success.
                 if error.code == "SESSION_ALREADY_DESTROYED" {
-                    shutdown.process_reaped = true;
+                    cli_confirmed = true;
                 } else {
                     shutdown
                         .notes
                         .push(format!("agent-tty destroy failed: {}", error.message));
                 }
             }
+            Err(error) => {
+                shutdown
+                    .notes
+                    .push(format!("agent-tty destroy failed: {}", error.message));
+            }
         }
+        if cli_confirmed {
+            let identities = self
+                .identities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            let grace = Instant::now() + Duration::from_secs(5);
+            let mut last_notes;
+            loop {
+                let (confirmed, notes) =
+                    verify_session_stopped(&self.home, &self.session_id, &identities);
+                if confirmed {
+                    shutdown.process_reaped = true;
+                    break;
+                }
+                last_notes = notes;
+                if Instant::now() >= grace {
+                    shutdown.notes.extend(last_notes);
+                    shutdown.notes.push(
+                        "agent-tty destroy did not prove the session process exited".to_string(),
+                    );
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        shutdown.reader_stopped = true;
+        let reason = shutdown.notes.join("; ");
         *self
             .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = SessionState::Closed;
-        shutdown.reader_stopped = true;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = if shutdown.process_reaped {
+            SessionState::Closed
+        } else {
+            SessionState::Residual(reason)
+        };
+        *self
+            .shutdown_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shutdown.clone());
         shutdown
     }
 
-    /// Blocking fallback used by Drop and synchronous abort paths.
+    /// Blocking fallback used by Drop and synchronous abort paths. It uses the
+    /// same CLI argument/env contract and the same exit verification as the
+    /// async path.
     pub fn shutdown_blocking(&self) -> AgentTtyShutdown {
-        if self.shutdown_done.load(Ordering::SeqCst) {
-            return AgentTtyShutdown {
-                process_reaped: true,
-                reader_stopped: true,
-                notes: Vec::new(),
-            };
+        if let Some(cached) = self
+            .shutdown_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            return cached;
         }
-        let mut command = std::process::Command::new(&self.program);
+        let args = vec![
+            "destroy".to_string(),
+            self.session_id.clone(),
+            "--json".to_string(),
+        ];
+        let mut command = cli_command_std(&self.program, Some(&self.home), &args);
         command
-            .args([
-                "--home",
-                &self.home.display().to_string(),
-                "--no-color",
-                "destroy",
-                &self.session_id,
-                "--json",
-            ])
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
-            if let Some(value) = std::env::var_os(key) {
-                command.env(key, value);
-            }
-        }
         let mut shutdown = AgentTtyShutdown {
             reader_stopped: true,
             ..Default::default()
         };
+        let mut cli_confirmed = false;
         match command.spawn() {
             Ok(mut child) => {
                 let deadline = Instant::now() + Duration::from_secs(10);
+                let mut status = None;
                 loop {
                     match child.try_wait() {
-                        Ok(Some(status)) => {
-                            shutdown.process_reaped = status.success();
-                            if !status.success() {
-                                shutdown
-                                    .notes
-                                    .push(format!("agent-tty destroy exited with {status}"));
-                            }
+                        Ok(Some(exit)) => {
+                            status = Some(exit);
                             break;
                         }
                         Ok(None) => {
                             if Instant::now() >= deadline {
                                 let _ = child.kill();
                                 let _ = child.wait();
-                                if let Ok(Some(status)) = child.try_wait() {
-                                    // Wait returned status above after kill.
-                                    let _ = status;
-                                }
                                 shutdown.notes.push(
                                     "agent-tty destroy timed out and was terminated".to_string(),
                                 );
@@ -2211,18 +2460,200 @@ impl AgentTtySession {
                         }
                     }
                 }
+                if let Some(exit) = status {
+                    let mut stdout = Vec::new();
+                    if let Some(pipe) = child.stdout.take() {
+                        use std::io::Read;
+                        let _ = pipe
+                            .take((MAX_CLI_OUTPUT_BYTES + 1) as u64)
+                            .read_to_end(&mut stdout);
+                    }
+                    let output = CliOutput {
+                        stdout,
+                        stderr: Vec::new(),
+                        exit_code: exit.code(),
+                    };
+                    match parse_envelope(&output, "destroy") {
+                        Ok(envelope) if envelope.ok => {
+                            let destroyed = envelope
+                                .result
+                                .as_ref()
+                                .and_then(|result| result.get("destroyed"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            if destroyed {
+                                cli_confirmed = true;
+                            } else {
+                                shutdown.notes.push(
+                                    "agent-tty destroy did not confirm destroyed=true".to_string(),
+                                );
+                            }
+                        }
+                        Ok(envelope) => {
+                            let error = envelope.error_type();
+                            if error.code == "SESSION_ALREADY_DESTROYED" {
+                                cli_confirmed = true;
+                            } else {
+                                shutdown
+                                    .notes
+                                    .push(format!("agent-tty destroy failed: {}", error.message));
+                            }
+                        }
+                        Err(error) => {
+                            if exit.success() {
+                                // Some builds print no envelope on success; an
+                                // exit code alone is still not proof of exit.
+                                shutdown.notes.push(format!(
+                                    "agent-tty destroy response could not be verified: {}",
+                                    error.message
+                                ));
+                            } else {
+                                shutdown
+                                    .notes
+                                    .push(format!("agent-tty destroy failed: {}", error.message));
+                            }
+                        }
+                    }
+                }
             }
             Err(error) => shutdown
                 .notes
                 .push(format!("cannot start agent-tty destroy: {error}")),
         }
-        self.shutdown_done.store(true, Ordering::SeqCst);
+        if cli_confirmed {
+            let identities = self
+                .identities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            let grace = Instant::now() + Duration::from_secs(5);
+            loop {
+                let (confirmed, notes) =
+                    verify_session_stopped(&self.home, &self.session_id, &identities);
+                if confirmed {
+                    shutdown.process_reaped = true;
+                    break;
+                }
+                if Instant::now() >= grace {
+                    shutdown.notes.extend(notes);
+                    shutdown.notes.push(
+                        "agent-tty destroy did not prove the session process exited".to_string(),
+                    );
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        let reason = shutdown.notes.join("; ");
         *self
             .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = SessionState::Closed;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = if shutdown.process_reaped {
+            SessionState::Closed
+        } else {
+            SessionState::Residual(reason)
+        };
+        *self
+            .shutdown_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shutdown.clone());
         shutdown
     }
+}
+
+/// Verify that a destroyed agent-tty session's recorded manifest is terminal
+/// and every recorded process identity is gone (or the PID was reused).
+pub(crate) fn verify_session_stopped(
+    home: &Path,
+    session_id: &str,
+    identities: &[recovery::ProcessIdentity],
+) -> (bool, Vec<String>) {
+    let mut notes = Vec::new();
+    let mut confirmed = true;
+    let manifest_path = home.join("sessions").join(session_id).join("session.json");
+    let mut manifest_terminal = false;
+    let mut manifest_present = false;
+    match std::fs::read_to_string(&manifest_path) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(value) => {
+                manifest_present = true;
+                let status = value
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                if matches!(status, "exited" | "failed" | "destroyed") {
+                    manifest_terminal = true;
+                } else {
+                    notes.push(format!(
+                        "agent-tty session manifest status is still {status:?}"
+                    ));
+                }
+                for key in ["childPid", "hostPid"] {
+                    if let Some(pid) = value.get(key).and_then(Value::as_u64)
+                        && pid > 0
+                    {
+                        match recovery::query_process(pid as u32) {
+                            ProcessQuery::Exited => {}
+                            ProcessQuery::Running(_) => {
+                                confirmed = false;
+                                notes.push(format!(
+                                    "agent-tty session {key} {pid} is still running"
+                                ));
+                            }
+                            ProcessQuery::Unknown(detail) => {
+                                confirmed = false;
+                                notes.push(format!(
+                                    "agent-tty session {key} {pid} exit could not be verified: {detail}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                confirmed = false;
+                notes.push(format!("agent-tty session manifest is invalid: {error}"));
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            notes.push("agent-tty session manifest was removed after destroy".to_string());
+        }
+        Err(error) => {
+            confirmed = false;
+            notes.push(format!(
+                "agent-tty session manifest could not be read: {error}"
+            ));
+        }
+    }
+    for identity in identities {
+        match recovery::inspect_process(identity) {
+            ProcessVerdict::Exited | ProcessVerdict::Reused => {}
+            ProcessVerdict::Alive => {
+                confirmed = false;
+                notes.push(format!(
+                    "recorded agent-tty process {} is still running",
+                    identity.pid
+                ));
+            }
+            ProcessVerdict::Unknown(detail) => {
+                confirmed = false;
+                notes.push(format!(
+                    "recorded agent-tty process {} exit could not be verified: {detail}",
+                    identity.pid
+                ));
+            }
+        }
+    }
+    if !manifest_present && identities.is_empty() {
+        confirmed = false;
+        notes.push(
+            "no session manifest or process identity was available to verify exit".to_string(),
+        );
+    }
+    if manifest_present && !manifest_terminal {
+        confirmed = false;
+    }
+    (confirmed, notes)
 }
 
 enum InputChunk {
@@ -2342,88 +2773,280 @@ fn map_control_key(key: &str) -> Result<String, String> {
     }
 }
 
-/// Validate that an exported artifact is a bounded regular file inside the
-/// experiment's private agent-tty home and not a symlink.
+/// Validate and read an exported artifact through one open file descriptor:
+/// no symlinks, no path escapes, bounded size and bounded read on the same
+/// handle so a replacement between check and read cannot bypass validation.
 pub fn read_controlled_artifact(
     path: &Path,
     home: &Path,
     limit: usize,
     kind: &str,
 ) -> Result<Vec<u8>, AgentTtyError> {
-    let meta = std::fs::symlink_metadata(path).map_err(|error| {
-        AgentTtyError::new(
-            "media_missing",
-            format!(
-                "{kind} artifact {} is not readable: {error}",
-                path.display()
-            ),
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::io::Read;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::io::{FromRawFd, OwnedFd, RawFd};
+
+        let canonical_home = home.canonicalize().map_err(|error| {
+            AgentTtyError::new(
+                "media_invalid",
+                format!("cannot resolve agent-tty home {}: {error}", home.display()),
+            )
+        })?;
+        let relative = path
+            .strip_prefix(home)
+            .or_else(|_| path.strip_prefix(&canonical_home))
+            .map_err(|_| {
+                AgentTtyError::new(
+                    "media_invalid",
+                    format!(
+                        "{kind} artifact {} escapes the controlled home {}",
+                        path.display(),
+                        canonical_home.display()
+                    ),
+                )
+            })?;
+        let mut components = Vec::new();
+        for component in relative.components() {
+            match component {
+                std::path::Component::Normal(part) => components.push(part.to_os_string()),
+                _ => {
+                    return Err(AgentTtyError::new(
+                        "media_invalid",
+                        format!("{kind} artifact path contains a non-normal component"),
+                    ));
+                }
+            }
+        }
+        let Some((file_name, parents)) = components.split_last() else {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact path names no file"),
+            ));
+        };
+        fn open_at(
+            dir: RawFd,
+            name: &std::ffi::OsStr,
+            flags: libc::c_int,
+        ) -> Result<OwnedFd, std::io::Error> {
+            let c = CString::new(name.as_bytes()).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "NUL in path")
+            })?;
+            let fd = unsafe { libc::openat(dir, c.as_ptr(), flags | libc::O_CLOEXEC) };
+            if fd < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+            }
+        }
+        let home_c = CString::new(canonical_home.as_os_str().as_bytes())
+            .map_err(|_| AgentTtyError::new("media_invalid", "agent-tty home contains NUL"))?;
+        let home_fd = unsafe {
+            libc::open(
+                home_c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if home_fd < 0 {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!(
+                    "cannot open agent-tty home {}: {}",
+                    canonical_home.display(),
+                    std::io::Error::last_os_error()
+                ),
+            ));
+        }
+        let mut dir_fd = unsafe { OwnedFd::from_raw_fd(home_fd) };
+        for parent in parents {
+            let next = open_at(
+                {
+                    use std::os::unix::io::AsRawFd;
+                    dir_fd.as_raw_fd()
+                },
+                parent,
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+            )
+            .map_err(|error| {
+                let code = if error.kind() == std::io::ErrorKind::NotFound {
+                    "media_missing"
+                } else {
+                    "media_invalid"
+                };
+                AgentTtyError::new(
+                    code,
+                    format!(
+                        "{kind} artifact directory {} is not usable: {error}",
+                        path.display()
+                    ),
+                )
+            })?;
+            dir_fd = next;
+        }
+        let file_fd = open_at(
+            {
+                use std::os::unix::io::AsRawFd;
+                dir_fd.as_raw_fd()
+            },
+            file_name,
+            libc::O_RDONLY | libc::O_NOFOLLOW,
         )
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(AgentTtyError::new(
-            "media_invalid",
-            format!("{kind} artifact {} is a symbolic link", path.display()),
-        ));
+        .map_err(|error| {
+            let code = if error.kind() == std::io::ErrorKind::NotFound {
+                "media_missing"
+            } else {
+                "media_invalid"
+            };
+            let message = if error.raw_os_error() == Some(libc::ELOOP) {
+                format!("{kind} artifact {} is a symbolic link", path.display())
+            } else {
+                format!(
+                    "{kind} artifact {} is not readable: {error}",
+                    path.display()
+                )
+            };
+            AgentTtyError::new(code, message)
+        })?;
+        let file = std::fs::File::from(file_fd);
+        let metadata = file.metadata().map_err(|error| {
+            AgentTtyError::new(
+                "media_invalid",
+                format!("cannot stat {kind} artifact {}: {error}", path.display()),
+            )
+        })?;
+        if !metadata.is_file() {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact {} is not a regular file", path.display()),
+            ));
+        }
+        if metadata.len() > limit as u64 {
+            return Err(AgentTtyError::new(
+                "media_too_large",
+                format!(
+                    "{kind} artifact is {} bytes, exceeding the {limit} byte limit",
+                    metadata.len()
+                ),
+            ));
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        file.take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                AgentTtyError::new(
+                    "media_missing",
+                    format!("cannot read {kind} artifact {}: {error}", path.display()),
+                )
+            })?;
+        if bytes.len() > limit {
+            return Err(AgentTtyError::new(
+                "media_too_large",
+                format!("{kind} artifact grew past the {limit} byte limit"),
+            ));
+        }
+        if bytes.is_empty() {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact is empty"),
+            ));
+        }
+        Ok(bytes)
     }
-    if !meta.is_file() {
-        return Err(AgentTtyError::new(
-            "media_invalid",
-            format!("{kind} artifact {} is not a regular file", path.display()),
-        ));
+    #[cfg(not(unix))]
+    {
+        use std::io::Read;
+        let meta = std::fs::symlink_metadata(path).map_err(|error| {
+            AgentTtyError::new(
+                "media_missing",
+                format!(
+                    "{kind} artifact {} is not readable: {error}",
+                    path.display()
+                ),
+            )
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact {} is not a regular file", path.display()),
+            ));
+        }
+        let canonical_home = home.canonicalize().map_err(|error| {
+            AgentTtyError::new(
+                "media_invalid",
+                format!("cannot resolve agent-tty home {}: {error}", home.display()),
+            )
+        })?;
+        let canonical_path = path.canonicalize().map_err(|error| {
+            AgentTtyError::new(
+                "media_invalid",
+                format!("cannot resolve {kind} artifact {}: {error}", path.display()),
+            )
+        })?;
+        if !canonical_path.starts_with(&canonical_home) {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!(
+                    "{kind} artifact {} escapes the controlled home {}",
+                    path.display(),
+                    canonical_home.display()
+                ),
+            ));
+        }
+        let mut file = std::fs::File::open(&canonical_path).map_err(|error| {
+            AgentTtyError::new(
+                "media_missing",
+                format!(
+                    "cannot read {kind} artifact {}: {error}",
+                    canonical_path.display()
+                ),
+            )
+        })?;
+        let handle_meta = file.metadata().map_err(|error| {
+            AgentTtyError::new(
+                "media_invalid",
+                format!("cannot stat {kind} artifact: {error}"),
+            )
+        })?;
+        if !handle_meta.is_file() {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact is not a regular file"),
+            ));
+        }
+        if handle_meta.len() > limit as u64 {
+            return Err(AgentTtyError::new(
+                "media_too_large",
+                format!(
+                    "{kind} artifact is {} bytes, exceeding the {limit} byte limit",
+                    handle_meta.len()
+                ),
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                AgentTtyError::new(
+                    "media_missing",
+                    format!("cannot read {kind} artifact: {error}"),
+                )
+            })?;
+        if bytes.len() > limit {
+            return Err(AgentTtyError::new(
+                "media_too_large",
+                format!("{kind} artifact grew past the {limit} byte limit"),
+            ));
+        }
+        if bytes.is_empty() {
+            return Err(AgentTtyError::new(
+                "media_invalid",
+                format!("{kind} artifact is empty"),
+            ));
+        }
+        Ok(bytes)
     }
-    let canonical_home = home.canonicalize().map_err(|error| {
-        AgentTtyError::new(
-            "media_invalid",
-            format!("cannot resolve agent-tty home {}: {error}", home.display()),
-        )
-    })?;
-    let canonical_path = path.canonicalize().map_err(|error| {
-        AgentTtyError::new(
-            "media_invalid",
-            format!("cannot resolve {kind} artifact {}: {error}", path.display()),
-        )
-    })?;
-    if !canonical_path.starts_with(&canonical_home) {
-        return Err(AgentTtyError::new(
-            "media_invalid",
-            format!(
-                "{kind} artifact {} escapes the controlled home {}",
-                path.display(),
-                canonical_home.display()
-            ),
-        ));
-    }
-    if meta.len() > limit as u64 {
-        return Err(AgentTtyError::new(
-            "media_too_large",
-            format!(
-                "{kind} artifact is {} bytes, exceeding the {limit} byte limit",
-                meta.len()
-            ),
-        ));
-    }
-    let bytes = std::fs::read(&canonical_path).map_err(|error| {
-        AgentTtyError::new(
-            "media_missing",
-            format!(
-                "cannot read {kind} artifact {}: {error}",
-                canonical_path.display()
-            ),
-        )
-    })?;
-    if bytes.is_empty() {
-        return Err(AgentTtyError::new(
-            "media_invalid",
-            format!("{kind} artifact is empty"),
-        ));
-    }
-    if bytes.len() > limit {
-        return Err(AgentTtyError::new(
-            "media_too_large",
-            format!("{kind} artifact grew past the {limit} byte limit"),
-        ));
-    }
-    Ok(bytes)
 }
 
 /// Create a session through the released CLI. On a lost create response the
@@ -2536,6 +3159,7 @@ pub fn sessions_in_home(home: &Path) -> Vec<String> {
 pub async fn cleanup_private_home(program: &Path, home: &Path, timeout: Duration) -> Vec<String> {
     let mut notes = Vec::new();
     for session_id in sessions_in_home(home) {
+        let mut cli_confirmed = false;
         match run_cli(
             program,
             Some(home),
@@ -2548,10 +3172,26 @@ pub async fn cleanup_private_home(program: &Path, home: &Path, timeout: Duration
         )
         .await
         {
-            Ok(envelope) if envelope.ok => notes.push(format!("destroyed session {session_id}")),
+            Ok(envelope) if envelope.ok => {
+                let destroyed = envelope
+                    .result
+                    .as_ref()
+                    .and_then(|result| result.get("destroyed"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if destroyed {
+                    cli_confirmed = true;
+                } else {
+                    notes.push(format!(
+                        "session {session_id} destroy could not confirm destroyed=true"
+                    ));
+                }
+            }
             Ok(envelope) => {
                 let error = envelope.error_type();
-                if error.code != "SESSION_ALREADY_DESTROYED" {
+                if error.code == "SESSION_ALREADY_DESTROYED" {
+                    cli_confirmed = true;
+                } else {
                     notes.push(format!(
                         "session {session_id} could not be destroyed: {}",
                         error.message
@@ -2563,8 +3203,148 @@ pub async fn cleanup_private_home(program: &Path, home: &Path, timeout: Duration
                 error.message
             )),
         }
+        if cli_confirmed {
+            let (confirmed, verify_notes) = verify_session_stopped(home, &session_id, &[]);
+            if confirmed {
+                notes.push(format!("destroyed session {session_id}"));
+            } else {
+                notes.push(format!(
+                    "session {session_id} destroy could not confirm exit: {}",
+                    verify_notes.join("; ")
+                ));
+            }
+        }
     }
     notes
+}
+
+/// Evaluate RPC-confirmed screen state against the post-resize snapshot,
+/// update the session's visual trust state and return the shared evidence
+/// envelope. Missing or differing evidence keeps visual assertions failing.
+pub fn evaluate_resize_verification(
+    session: &AgentTtySession,
+    cols: u16,
+    rows: u16,
+    last_probe: &Value,
+    last_error: Option<String>,
+    rpc_verified: bool,
+    snapshot: &Result<AgentSnapshot, AgentTtyError>,
+) -> Value {
+    let snapshot_json = match snapshot {
+        Ok(snapshot) => snapshot.to_json(),
+        Err(error) => json!({ "error": error.to_json() }),
+    };
+    let rpc_lines: Vec<String> = last_probe
+        .get("text_lines")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|line| line.trim_end().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut mismatch_rows = Vec::new();
+    let mut visual_verified = false;
+    if let Ok(snapshot) = snapshot {
+        let snap_trimmed: Vec<String> = snapshot
+            .lines
+            .iter()
+            .map(|line| line.trim_end().to_string())
+            .collect();
+        if snapshot.cols == cols && snapshot.rows == rows && rpc_verified {
+            if snap_trimmed == rpc_lines {
+                visual_verified = true;
+            } else {
+                let max_rows = snap_trimmed.len().max(rpc_lines.len());
+                for row in 0..max_rows {
+                    let visual = snap_trimmed.get(row).cloned().unwrap_or_default();
+                    let semantic = rpc_lines.get(row).cloned().unwrap_or_default();
+                    if visual != semantic {
+                        mismatch_rows.push(json!({
+                            "row": row,
+                            "snapshot": visual,
+                            "rpc_screen": semantic,
+                        }));
+                        if mismatch_rows.len() >= 8 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let issue = if visual_verified {
+        None
+    } else {
+        Some(json!({
+            "error_type": "visual_evidence_incomplete",
+            "reason": if !rpc_verified {
+                last_error.clone().unwrap_or_else(|| "RPC screen dimensions did not confirm the resize within the deadline".to_string())
+            } else if snapshot.is_err() {
+                "post-resize snapshot could not be read".to_string()
+            } else {
+                "post-resize snapshot differs from RPC-confirmed screen text; visual assertions cannot pass".to_string()
+            },
+            "requested": { "cols": cols, "rows": rows },
+            "snapshot": snapshot_json,
+            "rpc_confirmation": {
+                "dimensions_confirmed": rpc_verified,
+                "columns": last_probe.get("columns").cloned().unwrap_or(Value::Null),
+                "lines": last_probe.get("lines").cloned().unwrap_or(Value::Null),
+                "mode": last_probe.get("mode").cloned().unwrap_or(Value::Null),
+                "buffer": last_probe.get("buffer").cloned().unwrap_or(Value::Null),
+                "line_count": last_probe.get("line_count").cloned().unwrap_or(Value::Null),
+                "rpc_screen_lines": rpc_lines.iter().take(rows as usize).cloned().collect::<Vec<_>>(),
+                "error": last_error,
+            },
+            "mismatch_rows": mismatch_rows,
+            "auto_redraw": false,
+            "auto_retry": false,
+        }))
+    };
+    session.set_visual_issue(issue.clone());
+    json!({
+        "available": true,
+        "verified": visual_verified,
+        "dimensions_confirmed": rpc_verified,
+        "rpc": last_probe,
+        "snapshot": snapshot_json,
+        "mismatch_rows": mismatch_rows,
+        "issue": issue,
+        "auto_redraw": false,
+    })
+}
+
+/// Build and record the unverified visual state when the RPC confirmation
+/// lock is busy; visual assertions must not pass while verification is
+/// incomplete.
+pub fn busy_resize_verification(
+    session: &AgentTtySession,
+    cols: u16,
+    rows: u16,
+    reason: &str,
+) -> Value {
+    let issue = json!({
+        "error_type": "visual_evidence_incomplete",
+        "reason": reason,
+        "requested": { "cols": cols, "rows": rows },
+        "busy": true,
+        "snapshot_only": true,
+        "auto_redraw": false,
+        "auto_retry": false,
+    });
+    session.set_visual_issue(Some(issue.clone()));
+    json!({
+        "available": false,
+        "verified": false,
+        "reason": reason,
+        "busy": true,
+        "snapshot_only": true,
+        "issue": issue,
+        "auto_redraw": false,
+    })
 }
 
 /// Resolve the fixed Neovim executable once. The request cannot choose it.

@@ -1641,13 +1641,6 @@ async fn agent_tty_rpc_screen(sandbox: &Sandbox, timeout: Duration) -> Result<Va
     Ok(value.get("data").cloned().unwrap_or(Value::Null))
 }
 
-fn agent_tty_trimmed_lines(lines: &[String]) -> Vec<String> {
-    lines
-        .iter()
-        .map(|line| line.trim_end().to_string())
-        .collect()
-}
-
 async fn sync_agent_tty_frame(
     sandbox: &Sandbox,
     session: &super::agent_tty::AgentTtySession,
@@ -1766,88 +1759,15 @@ async fn verify_agent_tty_resize_sandbox(
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let snapshot = session.snapshot(timeout.min(Duration::from_secs(2))).await;
-    let snapshot_json = match &snapshot {
-        Ok(snapshot) => snapshot.to_json(),
-        Err(error) => json!({ "error": error.to_json() }),
-    };
-    let rpc_lines: Vec<String> = last_probe
-        .get("text_lines")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let rpc_trimmed = agent_tty_trimmed_lines(&rpc_lines);
-    let mut mismatch_rows = Vec::new();
-    let mut visual_verified = false;
-    if let Ok(snapshot) = &snapshot {
-        let snap_trimmed = agent_tty_trimmed_lines(&snapshot.lines);
-        if snapshot.cols == cols && snapshot.rows == rows && rpc_verified {
-            if snap_trimmed == rpc_trimmed {
-                visual_verified = true;
-            } else {
-                let max_rows = snap_trimmed.len().max(rpc_trimmed.len());
-                for row in 0..max_rows {
-                    let visual = snap_trimmed.get(row).cloned().unwrap_or_default();
-                    let semantic = rpc_trimmed.get(row).cloned().unwrap_or_default();
-                    if visual != semantic {
-                        mismatch_rows.push(json!({
-                            "row": row,
-                            "snapshot": visual,
-                            "rpc_screen": semantic,
-                        }));
-                        if mismatch_rows.len() >= 8 {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let issue = if visual_verified {
-        None
-    } else {
-        Some(json!({
-            "error_type": "visual_evidence_incomplete",
-            "reason": if !rpc_verified {
-                last_error.clone().unwrap_or_else(|| "RPC screen dimensions did not confirm the resize within the deadline".to_string())
-            } else if snapshot.is_err() {
-                "post-resize snapshot could not be read".to_string()
-            } else {
-                "post-resize snapshot differs from RPC-confirmed screen text; visual assertions cannot pass".to_string()
-            },
-            "requested": { "cols": cols, "rows": rows },
-            "snapshot": snapshot_json,
-            "rpc_confirmation": {
-                "dimensions_confirmed": rpc_verified,
-                "columns": last_probe.get("columns").cloned().unwrap_or(Value::Null),
-                "lines": last_probe.get("lines").cloned().unwrap_or(Value::Null),
-                "mode": last_probe.get("mode").cloned().unwrap_or(Value::Null),
-                "buffer": last_probe.get("buffer").cloned().unwrap_or(Value::Null),
-                "line_count": last_probe.get("line_count").cloned().unwrap_or(Value::Null),
-                "rpc_screen_lines": rpc_trimmed.iter().take(rows as usize).cloned().collect::<Vec<_>>(),
-                "error": last_error,
-            },
-            "mismatch_rows": mismatch_rows,
-            "auto_redraw": false,
-            "auto_retry": false,
-        }))
-    };
-    session.set_visual_issue(issue.clone());
-    json!({
-        "available": true,
-        "verified": visual_verified,
-        "dimensions_confirmed": rpc_verified,
-        "rpc": last_probe,
-        "snapshot": snapshot_json,
-        "mismatch_rows": mismatch_rows,
-        "issue": issue,
-        "auto_redraw": false,
-    })
+    super::agent_tty::evaluate_resize_verification(
+        session,
+        cols,
+        rows,
+        &last_probe,
+        last_error,
+        rpc_verified,
+        &snapshot,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4443,12 +4363,15 @@ fn authorize_source_location(
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn build_failure_context(
     sandbox: &Sandbox,
     index: usize,
     outcome: &StepOutcome,
     messages: &[String],
     run_context: Option<&RunContext>,
+    execution_id: Option<&str>,
+    event_seqs: &[u64],
 ) -> Value {
     let message = outcome.message.clone().unwrap_or_default();
     let mut searched = vec![message.clone()];
@@ -4517,8 +4440,10 @@ async fn build_failure_context(
             "available": true,
             "attached": true,
             "recording_id": run_context.and_then(|context| context.trace_recording_id.clone()),
+            "execution_id": execution_id,
+            "event_seqs": event_seqs,
             "causal_inference": false,
-            "basis": "explicit recording id supplied by the run context; timing is not treated as causality",
+            "basis": "server-linked authorized recording and recorded step events; timing is not treated as causality",
         })
     } else {
         json!({
@@ -4714,8 +4639,18 @@ async fn execute_step(
                 .min(remaining_ms.max(1));
             let wait_limit = deadline.saturating_duration_since(Instant::now());
             let limit = wait_limit
-                .min(Duration::from_millis(wait_ms) + Duration::from_millis(250))
-                .max(Duration::from_millis(100));
+                .min(Duration::from_millis(wait_ms).saturating_add(Duration::from_millis(250)));
+            if limit.is_zero() {
+                fail_step!(
+                    StepStatus::Timeout,
+                    "wait deadline expired before the condition could be evaluated".to_string(),
+                    Some(json!({
+                        "error_type": "wait_timeout",
+                        "message": "wait deadline expired before the condition could be evaluated",
+                        "auto_retry": false,
+                    }))
+                );
+            }
             match eval_step(
                 sandbox,
                 WAIT_LUA,
@@ -4766,9 +4701,18 @@ async fn execute_step(
                     Err((status, message, evidence)) => fail_step!(status, message, evidence),
                 }
             }
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .max(Duration::from_millis(100));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                fail_step!(
+                    StepStatus::Timeout,
+                    "step deadline expired before the query could run".to_string(),
+                    Some(json!({
+                        "error_type": "step_timeout",
+                        "message": "step deadline expired before the query could run",
+                        "auto_retry": false,
+                    }))
+                );
+            }
             match run_probe_step(sandbox, probe, &effective, remaining).await {
                 Ok(mut data) => {
                     if let Some(map) = data.as_object_mut() {
@@ -4807,88 +4751,111 @@ async fn execute_step(
                     Err((status, message, evidence)) => fail_step!(status, message, evidence),
                 }
             }
-            let action_timeout = timeout
-                .saturating_sub(started.elapsed())
-                .max(Duration::from_millis(100));
-            let mode_str = mode.as_str();
-            if let Some(session) = sandbox.agent_tty_session() {
-                if matches!(mode, KeyInputMode::Input) {
-                    match session.write_keys(keys, action_timeout).await {
-                        Ok(report) if report.status == "sent" => {
-                            outcome.result = Some(json!({
-                                "mode": mode_str,
-                                "keys": keys,
-                                "sent": keys,
-                                "write": report.to_json(),
-                                "output_seq": session.output_seq(),
-                                "source": session.source(),
-                                "input_kind": "terminal_keys",
-                                "auto_retry": false,
-                            }));
-                            Ok(Value::Null)
-                        }
-                        Ok(report) => {
-                            outcome.result = Some(json!({
-                                "mode": mode_str,
-                                "keys": keys,
-                                "write": report.to_json(),
-                                "accepted_bytes": report.accepted_bytes,
-                                "total_bytes": report.total_bytes,
-                                "status": report.status,
-                                "uncertain": report.uncertain,
-                                "auto_retry": false,
-                                "error_type": "input_outcome_unknown",
-                                "source": session.source(),
-                            }));
-                            Err((
-                                StepStatus::Error,
-                                format!(
-                                    "terminal input outcome is uncertain: accepted {} of {} bytes; not retried",
-                                    report.accepted_bytes, report.total_bytes
-                                ),
-                            ))
-                        }
-                        Err(error) => {
-                            outcome.result = Some(json!({
-                                "mode": mode_str,
-                                "keys": keys,
-                                "error_type": if error.code == "invalid_keys" { "invalid_keys" } else { "input_failed" },
-                                "error": error.to_json(),
-                                "auto_retry": false,
-                                "source": session.source(),
-                            }));
-                            Err((StepStatus::Error, error.message))
-                        }
-                    }
-                } else if !matches!(mode, KeyInputMode::Insert)
-                    && let Err(message) = validate_keys(keys)
-                {
-                    outcome.result = Some(json!({ "mode": mode_str, "keys": keys }));
-                    Err((StepStatus::Error, message))
-                } else {
-                    // Explicit normal/insert operations keep Neovim editor
-                    // semantics; they are not sent as terminal key input.
-                    match eval_step(
-                        sandbox,
-                        KEYS_LUA,
-                        json!({ "mode": mode_str, "keys": keys }),
-                        action_timeout,
-                    )
-                    .await
-                    {
-                        Ok(value) => probe_data(value).map(|mut data| {
-                            if let Some(map) = data.as_object_mut() {
-                                map.insert("input_kind".to_string(), json!("editor_operation"));
+            let action_timeout = timeout.saturating_sub(started.elapsed());
+            if action_timeout.is_zero() {
+                let message = format!(
+                    "terminal input deadline expired after {} ms before the action could start",
+                    timeout.as_millis()
+                );
+                outcome.result = Some(json!({
+                    "error_type": "step_timeout",
+                    "message": message,
+                    "auto_retry": false,
+                }));
+                Err((StepStatus::Timeout, message))
+            } else {
+                let mode_str = mode.as_str();
+                if let Some(session) = sandbox.agent_tty_session() {
+                    if matches!(mode, KeyInputMode::Input) {
+                        match session.write_keys(keys, action_timeout).await {
+                            Ok(report) if report.status == "sent" => {
+                                outcome.result = Some(json!({
+                                    "mode": mode_str,
+                                    "keys": keys,
+                                    "sent": keys,
+                                    "write": report.to_json(),
+                                    "output_seq": session.output_seq(),
+                                    "source": session.source(),
+                                    "input_kind": "terminal_keys",
+                                    "auto_retry": false,
+                                }));
+                                Ok(Value::Null)
                             }
-                            data
-                        }),
-                        Err(e) => Err((StepStatus::Error, e)),
+                            Ok(report) => {
+                                outcome.result = Some(json!({
+                                    "mode": mode_str,
+                                    "keys": keys,
+                                    "write": report.to_json(),
+                                    "accepted_bytes": report.accepted_bytes,
+                                    "total_bytes": report.total_bytes,
+                                    "status": report.status,
+                                    "uncertain": report.uncertain,
+                                    "auto_retry": false,
+                                    "error_type": "input_outcome_unknown",
+                                    "source": session.source(),
+                                }));
+                                Err((
+                                    StepStatus::Error,
+                                    format!(
+                                        "terminal input outcome is uncertain: accepted {} of {} bytes; not retried",
+                                        report.accepted_bytes, report.total_bytes
+                                    ),
+                                ))
+                            }
+                            Err(error) => {
+                                outcome.result = Some(json!({
+                                    "mode": mode_str,
+                                    "keys": keys,
+                                    "error_type": if error.code == "invalid_keys" { "invalid_keys" } else { "input_failed" },
+                                    "error": error.to_json(),
+                                    "auto_retry": false,
+                                    "source": session.source(),
+                                }));
+                                Err((StepStatus::Error, error.message))
+                            }
+                        }
+                    } else if !matches!(mode, KeyInputMode::Insert)
+                        && let Err(message) = validate_keys(keys)
+                    {
+                        outcome.result = Some(json!({ "mode": mode_str, "keys": keys }));
+                        Err((StepStatus::Error, message))
+                    } else {
+                        // Explicit normal/insert operations keep Neovim editor
+                        // semantics; they are not sent as terminal key input.
+                        match eval_step(
+                            sandbox,
+                            KEYS_LUA,
+                            json!({ "mode": mode_str, "keys": keys }),
+                            action_timeout,
+                        )
+                        .await
+                        {
+                            Ok(value) => probe_data(value).map(|mut data| {
+                                if let Some(map) = data.as_object_mut() {
+                                    map.insert("input_kind".to_string(), json!("editor_operation"));
+                                }
+                                data
+                            }),
+                            Err(e) => Err((StepStatus::Error, e)),
+                        }
                     }
-                }
-            } else if !matches!(mode, KeyInputMode::Insert) {
-                if let Err(message) = validate_keys(keys) {
-                    outcome.result = Some(json!({ "mode": mode_str, "keys": keys }));
-                    Err((StepStatus::Error, message))
+                } else if !matches!(mode, KeyInputMode::Insert) {
+                    if let Err(message) = validate_keys(keys) {
+                        outcome.result = Some(json!({ "mode": mode_str, "keys": keys }));
+                        Err((StepStatus::Error, message))
+                    } else {
+                        match eval_step(
+                            sandbox,
+                            KEYS_LUA,
+                            json!({ "mode": mode_str, "keys": keys }),
+                            action_timeout,
+                        )
+                        .await
+                        {
+                            Ok(value) => probe_data(value),
+                            Err(e) => Err((StepStatus::Error, e)),
+                        }
+                    }
                 } else {
                     match eval_step(
                         sandbox,
@@ -4901,18 +4868,6 @@ async fn execute_step(
                         Ok(value) => probe_data(value),
                         Err(e) => Err((StepStatus::Error, e)),
                     }
-                }
-            } else {
-                match eval_step(
-                    sandbox,
-                    KEYS_LUA,
-                    json!({ "mode": mode_str, "keys": keys }),
-                    action_timeout,
-                )
-                .await
-                {
-                    Ok(value) => probe_data(value),
-                    Err(e) => Err((StepStatus::Error, e)),
                 }
             }
         }
@@ -5424,9 +5379,18 @@ async fn execute_step(
                     Err((status, message, evidence)) => fail_step!(status, message, evidence),
                 }
             }
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .max(Duration::from_millis(100));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                fail_step!(
+                    StepStatus::Timeout,
+                    "step deadline expired before the assertion could run".to_string(),
+                    Some(json!({
+                        "error_type": "step_timeout",
+                        "message": "step deadline expired before the assertion could run",
+                        "auto_retry": false,
+                    }))
+                );
+            }
             let subject = if let Some(query) = query {
                 let params = match locator_resolution.as_ref() {
                     Some(resolved) => merge_locator_params(query.params.clone(), resolved),
@@ -5638,6 +5602,24 @@ pub async fn run_steps_with_context(
         std::collections::HashMap::new();
 
     let recorder = sandbox.trace_recorder();
+    let execution_id = recorder
+        .as_ref()
+        .filter(|recorder| recorder.is_active())
+        .map(|recorder| recorder.begin_execution());
+    let mut effective_context = run_context.cloned().unwrap_or_default();
+    if let Some(recorder) = recorder.as_ref()
+        && effective_context.trace_recording_id.is_none()
+    {
+        effective_context.trace_recording_id = Some(recorder.id.clone());
+    }
+    let effective_context = if effective_context.trace_recording_id.is_some()
+        || effective_context.reduction_id.is_some()
+        || effective_context.reduction_trial_id.is_some()
+    {
+        Some(&effective_context)
+    } else {
+        None
+    };
     for (index, original) in steps.iter().enumerate() {
         let mut step = original.clone();
         if let Err((status, message, result)) =
@@ -5652,8 +5634,19 @@ pub async fn run_steps_with_context(
                 duration_ms: 0,
                 context: None,
             };
-            if let Some(recorder) = recorder.as_ref() {
-                recorder.record_step(sandbox, &step, index, &outcome, None, None);
+            if let (Some(recorder), Some(execution_id)) =
+                (recorder.as_ref(), execution_id.as_deref())
+            {
+                recorder.record_step(
+                    sandbox,
+                    &step,
+                    index,
+                    execution_id,
+                    &outcome,
+                    None,
+                    None,
+                    None,
+                );
             }
             outcomes.push(outcome);
             failed_index = Some(index);
@@ -5663,26 +5656,64 @@ pub async fn run_steps_with_context(
             .as_ref()
             .filter(|recorder| recorder.is_active())
             .and_then(|_| sandbox.ui.latest().ok());
+        let before_identity = before_frame
+            .as_ref()
+            .map(|frame| (frame.frame_id.clone(), frame.seq, frame.generation));
         let outcome = execute_step(sandbox, index, &step, timeout).await;
-        if let Some(recorder) = recorder.as_ref() {
-            let after_frame = if recorder.is_active() {
-                outcome
-                    .result
-                    .as_ref()
-                    .and_then(|result| result.get("frame_id"))
-                    .and_then(Value::as_str)
-                    .and_then(|frame_id| sandbox.ui.get(frame_id).ok())
-                    .or_else(|| sandbox.ui.latest().ok())
+        if let (Some(recorder), Some(execution_id)) = (recorder.as_ref(), execution_id.as_deref())
+            && recorder.is_active()
+        {
+            let mut after_gap = None;
+            let after_frame = if let Some(frame_id) = outcome
+                .result
+                .as_ref()
+                .and_then(|result| result.get("frame_id"))
+                .and_then(Value::as_str)
+            {
+                match sandbox.ui.get(frame_id) {
+                    Ok(frame) => Some(frame),
+                    Err(error) => {
+                        after_gap = Some(json!({
+                            "kind": "frame_unavailable",
+                            "frame": frame_id,
+                            "reason": format!("the frame named by this step is no longer available: {}", error.message()),
+                        }));
+                        None
+                    }
+                }
             } else {
-                None
+                match sandbox.ui.latest() {
+                    Ok(latest) => {
+                        let identity = (latest.frame_id.clone(), latest.seq, latest.generation);
+                        if before_identity
+                            .as_ref()
+                            .is_none_or(|before| *before != identity)
+                        {
+                            Some(latest)
+                        } else {
+                            // The observation interval produced no new frame;
+                            // the baseline frame is still current for this step.
+                            before_frame.clone()
+                        }
+                    }
+                    Err(_) => {
+                        after_gap = Some(json!({
+                            "kind": "frame_unavailable",
+                            "reason": "no frame was available after the step",
+                        }));
+                        None
+                    }
+                }
             };
             recorder.record_step(
                 sandbox,
                 &step,
                 index,
+                execution_id,
                 &outcome,
                 before_frame.as_deref(),
                 after_frame.as_deref(),
+                after_gap,
             );
         }
         let status = outcome.status;
@@ -5704,13 +5735,26 @@ pub async fn run_steps_with_context(
 
     let messages = messages_tail(sandbox).await;
     if let Some(index) = failed_index {
+        let event_seqs: Vec<u64> = match (recorder.as_ref(), execution_id.as_deref()) {
+            (Some(recorder), Some(execution_id)) => recorder.event_seqs_for_execution(execution_id),
+            _ => Vec::new(),
+        };
         let context = if let Some(outcome) = outcomes.get(index) {
-            build_failure_context(sandbox, index, outcome, &messages, run_context).await
+            build_failure_context(
+                sandbox,
+                index,
+                outcome,
+                &messages,
+                effective_context,
+                execution_id.as_deref(),
+                &event_seqs,
+            )
+            .await
         } else {
             Value::Null
         };
-        if let Some(recorder) = recorder.as_ref() {
-            recorder.attach_failure_context(index, &context);
+        if let (Some(recorder), Some(execution_id)) = (recorder.as_ref(), execution_id.as_deref()) {
+            recorder.attach_failure_context(execution_id, index, &context);
         }
         if let Some(outcome) = outcomes.get_mut(index) {
             outcome.context = Some(context);
