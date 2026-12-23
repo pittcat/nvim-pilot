@@ -570,6 +570,10 @@ pub struct SandboxRequest {
     /// Media artifact id for `read_media`
     #[serde(default, alias = "media_id", alias = "recording_id")]
     pub artifact_id: Option<String>,
+    /// Best-effort capture of a screenshot when a `run` step fails; capture
+    /// failures preserve the original assertion result and add an evidence gap.
+    #[serde(default, alias = "capture_on_error")]
+    pub capture_on_failure: Option<bool>,
     /// Explicit control key for `recover` (enter, ctrl-c, ctrl-d, escape, tab)
     #[serde(default, alias = "key")]
     pub control_key: Option<String>,
@@ -1546,6 +1550,7 @@ impl NvimPilotServer {
             terminal,
             image_id,
             artifact_id,
+            capture_on_failure,
             control_key,
             keys,
             cursor,
@@ -2276,6 +2281,14 @@ impl NvimPilotServer {
                         "time_mapping".to_string(),
                         json!("media is linked to the step and session sequence; no per-frame video timestamp is inferred"),
                     );
+                    map.insert(
+                        "sequence_range".to_string(),
+                        json!({
+                            "end_seq": captured_at_seq,
+                            "basis": "agent_tty session event log up to capturedAtSeq",
+                            "start_verified": false,
+                        }),
+                    );
                 }
                 tool_result(envelope(
                     json!({ "experiment_id": id, "source": "agent_tty_record_export" }),
@@ -2700,6 +2713,7 @@ impl NvimPilotServer {
                 };
                 inner.status = SandboxStatus::Ready;
                 let verdict = report.verdict();
+                drop(inner);
                 let mut warnings = Vec::new();
                 if !report.completed {
                     warnings.push(format!(
@@ -2707,19 +2721,132 @@ impl NvimPilotServer {
                         report.failed_index.unwrap_or(0)
                     ));
                 }
-                tool_result(envelope(
-                    target,
-                    json!({
-                        "run": report.to_json(),
-                        "verdict": match verdict {
-                            super::replay::Verdict::Pass => "pass",
-                            super::replay::Verdict::Fail(_) => "fail",
-                            super::replay::Verdict::Invalid(_) => "invalid",
-                        },
-                    }),
-                    warnings,
-                    None,
-                ))
+                let mut run_json = report.to_json();
+                let mut failure_media: Option<Value> = None;
+                let mut evidence_gap: Option<Value> = None;
+                if capture_on_failure == Some(true)
+                    && let Some(failed_index) = report.failed_index
+                {
+                    let capture_result = if let Some(session) = handle.agent_tty.as_ref() {
+                        let budget = timeout_ms
+                            .map(|ms| Duration::from_millis(ms.clamp(100, 120_000)))
+                            .unwrap_or(Duration::from_secs(30));
+                        match session.screenshot(budget).await {
+                            Ok((bytes, extra)) => {
+                                let expected = match (
+                                    extra.get("width").and_then(Value::as_u64),
+                                    extra.get("height").and_then(Value::as_u64),
+                                ) {
+                                    (Some(width), Some(height)) => {
+                                        Some((width as u32, height as u32))
+                                    }
+                                    _ => None,
+                                };
+                                match super::artifacts::decode_and_validate_png(
+                                    &bytes,
+                                    expected,
+                                ) {
+                                    Ok(decoded) => {
+                                        let mut metadata = extra
+                                            .get("metadata")
+                                            .cloned()
+                                            .unwrap_or_else(|| json!({}));
+                                        if let Some(map) = metadata.as_object_mut() {
+                                            map.insert(
+                                                "source".to_string(),
+                                                json!("agent_tty_screenshot"),
+                                            );
+                                            map.insert(
+                                                "backend".to_string(),
+                                                json!("agent_tty"),
+                                            );
+                                            map.insert(
+                                                "capture_purpose".to_string(),
+                                                json!("failure_evidence"),
+                                            );
+                                        }
+                                        self.debug_session
+                                            .artifacts
+                                            .insert(
+                                                &id,
+                                                "agent_tty_screenshot",
+                                                bytes,
+                                                decoded.width,
+                                                decoded.height,
+                                                metadata,
+                                            )
+                                            .map(|artifact| {
+                                                json!({
+                                                    "artifact": artifact.describe(),
+                                                    "source": "agent_tty_screenshot",
+                                                    "step": failed_index,
+                                                    "captured_at_seq": extra.get("metadata").and_then(|m| m.get("captured_at_seq")).cloned().unwrap_or(Value::Null),
+                                                })
+                                            })
+                                            .map_err(|error| (error.code().to_string(), error.message()))
+                                    }
+                                    Err(error) => {
+                                        Err((error.code().to_string(), error.message()))
+                                    }
+                                }
+                            }
+                            Err(error) => Err((error.code.clone(), error.message)),
+                        }
+                    } else {
+                        Err((
+                            "unsupported_capability".to_string(),
+                            "this backend does not support media capture".to_string(),
+                        ))
+                    };
+                    match capture_result {
+                        Ok(media) => {
+                            failure_media = Some(media.clone());
+                            if let Some(step) = run_json
+                                .get_mut("steps")
+                                .and_then(Value::as_array_mut)
+                                .and_then(|steps| steps.get_mut(failed_index))
+                            {
+                                step["failure_media"] = media;
+                            }
+                        }
+                        Err((code, message)) => {
+                            let gap = json!({
+                                "error_type": "evidence_gap",
+                                "capability": "media_capture",
+                                "code": code,
+                                "message": message,
+                                "step": failed_index,
+                                "original_result_preserved": true,
+                            });
+                            warnings.push(format!(
+                                "failure media capture failed ({code}): {message}; the original assertion result is preserved"
+                            ));
+                            if let Some(step) = run_json
+                                .get_mut("steps")
+                                .and_then(Value::as_array_mut)
+                                .and_then(|steps| steps.get_mut(failed_index))
+                            {
+                                step["evidence_gaps"] = json!([gap.clone()]);
+                            }
+                            evidence_gap = Some(gap);
+                        }
+                    }
+                }
+                let mut data = json!({
+                    "run": run_json,
+                    "verdict": match verdict {
+                        super::replay::Verdict::Pass => "pass",
+                        super::replay::Verdict::Fail(_) => "fail",
+                        super::replay::Verdict::Invalid(_) => "invalid",
+                    },
+                });
+                if let Some(media) = failure_media {
+                    data["failure_media"] = media;
+                }
+                if let Some(gap) = evidence_gap {
+                    data["evidence_gaps"] = json!([gap]);
+                }
+                tool_result(envelope(target, data, warnings, None))
             }
             SandboxAction::Compare => {
                 let first = experiment_id

@@ -77,7 +77,14 @@ availability table and media scope. A CLI version change between `plan` and
   into a controlled directory, requires a regular file inside the private home
   (symlinks and path escapes are rejected), validates the EBML header and
   stores an expiring session media reference (`read_media`). `read_image` and
-  `read_media` are session-scoped.
+  `read_media` are session-scoped. Recording references record the session
+  event-log end sequence and explicitly mark the start as unverified; no
+  per-frame video timestamp is inferred. Corrupt media, symlinks, paths
+  outside the private home, oversized payloads and expired references are
+  rejected. A `run` request with `capture_on_failure: true` attempts a
+  best-effort screenshot only after a step fails: a capture error becomes an
+  `evidence_gap` warning while the original assertion result and verdict stay
+  unchanged.
 
 ## Migration from removed terminal fields
 

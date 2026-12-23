@@ -1204,3 +1204,123 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
     stale_session.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let cases = [
+        ("corrupt_png", "capture", "media_invalid"),
+        ("symlink_artifact", "capture", "media_invalid"),
+        ("media_missing", "capture", "media_missing"),
+        ("corrupt_webm", "export_recording", "media_invalid"),
+    ];
+    for (index, (mode, action, expected)) in cases.into_iter().enumerate() {
+        let session_env = format!("FAKEMEDIAERR{index:021}");
+        let cli = fake_wrapper(
+            dir.path(),
+            mode,
+            Some(mode),
+            &[
+                ("FAKE_AGENT_TTY_SPAWN", "1"),
+                ("FAKE_AGENT_TTY_SESSION", &session_env),
+                ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+            ],
+        );
+        let mut session = start_with_cli(&cli, &[]).await;
+        let plan = plan_agent_tty(&mut session, 40, 12).await;
+        let digest = plan["data"]["plan"]["trust_digest"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let created = create_agent_tty(&mut session, &digest, 40, 12)
+            .await
+            .expect("fake media error session");
+        let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+        let error = session
+            .call_response(
+                "debug_sandbox",
+                json!({"action": action, "experiment_id": id}),
+            )
+            .await
+            .expect_err("invalid media must be rejected");
+        assert!(
+            error.contains(expected),
+            "{mode}: expected {expected} in {error}"
+        );
+        session
+            .call(
+                "debug_sandbox",
+                json!({"action": "destroy", "experiment_id": id}),
+            )
+            .await?;
+        session.close().await;
+    }
+
+    // Failure-attached capture error leaves the original assertion result.
+    let lines = dir.path().join("wrong-lines.txt");
+    std::fs::write(&lines, "WRONG\n")?;
+    let cli = fake_wrapper(
+        dir.path(),
+        "corrupt-failure-capture",
+        Some("corrupt_png"),
+        &[
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKEFAILCAP0000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+            ("FAKE_AGENT_TTY_LINES_FILE", lines.to_str().unwrap()),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 20, 4).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 20, 4)
+        .await
+        .expect("failure capture session");
+    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let run = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "run",
+                "experiment_id": id,
+                "capture_on_failure": true,
+                "steps": [{"type": "screen_assert", "text": "EXPECTED"}]
+            }),
+        )
+        .await?;
+    assert_eq!(run["data"]["verdict"], json!("fail"), "{run}");
+    let step = &run["data"]["run"]["steps"][0];
+    assert_eq!(step["result"]["error_type"], json!("screen_assertion_failed"));
+    assert_eq!(step["status"], json!("failed"));
+    assert!(
+        run["data"]["evidence_gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|gap| gap["error_type"] == json!("evidence_gap")
+                && gap["original_result_preserved"] == json!(true)),
+        "{run}"
+    );
+    assert!(
+        run["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|warning| warning
+                .as_str()
+                .is_some_and(|text| text.contains("original assertion result is preserved"))),
+        "{run}"
+    );
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}

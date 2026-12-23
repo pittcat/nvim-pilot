@@ -1048,3 +1048,59 @@ impl MediaStore {
         items
     }
 }
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    #[test]
+    fn media_store_expires_budget_evicts_and_removes_owner() {
+        let store = MediaStore::new("session-a").with_limits(4, 6);
+        let first = store
+            .insert("exp-1", "test", "webm", vec![1, 2, 3], json!({}), 60_000)
+            .unwrap();
+        let second = store
+            .insert("exp-1", "test", "webm", vec![4, 5, 6], json!({}), 60_000)
+            .unwrap();
+        assert_eq!(store.len(), 2);
+        let third = store
+            .insert("exp-2", "test", "webm", vec![7, 8, 9], json!({}), 60_000)
+            .unwrap();
+        assert_eq!(store.len(), 2);
+        assert!(matches!(
+            store.get(&first.id),
+            Err(ArtifactError::Evicted(_) | ArtifactError::NotFound(_))
+        ));
+        assert!(store.get(&second.id).is_ok());
+        assert!(store.get(&third.id).is_ok());
+        let too_large = store.insert("exp-3", "test", "webm", vec![0; 5], json!({}), 60_000);
+        assert!(matches!(too_large, Err(ArtifactError::TooLarge { .. })));
+        let expired = store
+            .insert("exp-3", "test", "webm", vec![9, 9], json!({}), 1)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(matches!(
+            store.get(&expired.id),
+            Err(ArtifactError::Evicted(_))
+        ));
+        let removed = store.remove_owner("exp-1");
+        assert_eq!(removed, 0, "second was already evicted above");
+        let exp2 = store.insert("exp-2", "test", "webm", vec![1], json!({}), 60_000);
+        assert!(exp2.is_ok());
+        assert!(store.remove_owner("exp-2") >= 1);
+        assert_eq!(store.len(), 0);
+    }
+
+    #[test]
+    fn media_store_distinguishes_missing_and_cross_session_ids() {
+        let store = MediaStore::new("session-a");
+        assert_eq!(
+            store.get("media-0001").unwrap_err().code(),
+            "image_not_found"
+        );
+        assert_eq!(
+            store.get("other-session:media-0001").unwrap_err().code(),
+            "cross_session_image"
+        );
+    }
+}
