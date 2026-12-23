@@ -357,8 +357,8 @@ async fn b3_b4_display_columns_text_at_and_stacked_graphemes()
 }
 
 #[tokio::test]
-async fn b4_grapheme_matrix_and_cursor_columns_persistent()
--> Result<(), Box<dyn std::error::Error>> {
+async fn b4_grapheme_matrix_and_cursor_columns_persistent() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut session = McpSession::start().await?;
     let line = "e\u{301}😀👨‍👩‍👧‍👦\u{e0b0}\u{f000}中  X";
     for backend in ["persistent"] {

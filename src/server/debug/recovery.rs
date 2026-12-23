@@ -84,6 +84,7 @@ pub enum ProcessVerdict {
     Unknown(String),
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordRead {
     Missing,

@@ -25,8 +25,8 @@ use super::recording::{RecordingSession, invalidate_all_recordings, invalidate_r
 use super::recovery::{DirectoryIdentity, OrphanGrant, compute_grant_digest, random_hex};
 use super::sandbox::{CleanupReport, Sandbox, SandboxSpec, UiBackend};
 use super::snapshot::Snapshot;
-use crate::trace::{TracePlan, TraceRecorder};
 use crate::neovim::ui::UiRuntime;
+use crate::trace::{TracePlan, TraceRecorder};
 
 /// Idle time after which a record is released.
 pub const IDLE_EXPIRY: Duration = Duration::from_secs(15 * 60);
@@ -514,10 +514,7 @@ impl DebugSession {
             .filter_map(|entry| {
                 let handle = entry.value();
                 let backend = handle.spec.ui_backend();
-                if !matches!(
-                    backend,
-                    UiBackend::Persistent | UiBackend::AgentTty
-                ) {
+                if !matches!(backend, UiBackend::Persistent | UiBackend::AgentTty) {
                     return None;
                 }
                 let alive = match handle.inner.try_lock() {
@@ -882,14 +879,11 @@ impl DebugSession {
     }
 
     pub fn take_trace_plan(&self, plan_id: &str) -> Option<TracePlan> {
-        self.trace_plans
-            .remove(plan_id)
-            .map(|(_, plan)| plan)
+        self.trace_plans.remove(plan_id).map(|(_, plan)| plan)
     }
 
     pub fn insert_trace_recording(&self, recorder: Arc<TraceRecorder>) {
-        self.trace_recordings
-            .insert(recorder.id.clone(), recorder);
+        self.trace_recordings.insert(recorder.id.clone(), recorder);
     }
 
     pub fn trace_recording(&self, recording_id: &str) -> Option<Arc<TraceRecorder>> {
@@ -1393,7 +1387,11 @@ mod tests {
     fn orphan_grants_are_session_bound_single_use_and_expiring() {
         let session = DebugSession::new();
         let other = DebugSession::new();
-        let identity = DirectoryIdentity { dev: 1, ino: 42, mtime_ns: 0 };
+        let identity = DirectoryIdentity {
+            dev: 1,
+            ino: 42,
+            mtime_ns: 0,
+        };
         let (digest, ttl_ms) = session.issue_orphan_grant(
             "abc123".to_string(),
             "nvim-pilot-dbg-abc123".to_string(),

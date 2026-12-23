@@ -242,7 +242,10 @@ fn read_zip(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
             "archive has {entries_total} entries, exceeding the {MAX_ENTRIES} entry limit"
         ));
     }
-    if cd_offset.checked_add(cd_size).is_none_or(|end| end > eocd_pos) {
+    if cd_offset
+        .checked_add(cd_size)
+        .is_none_or(|end| end > eocd_pos)
+    {
         return Err("central directory lies outside the archive".to_string());
     }
     let mut entries = Vec::new();
@@ -331,13 +334,17 @@ fn read_zip(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
         let local_name_len = read_u16(data, local_offset + 26)? as usize;
         let local_extra_len = read_u16(data, local_offset + 28)? as usize;
         if local_flags != flags || local_method != method {
-            return Err(format!("local header disagrees with central directory for {name}"));
+            return Err(format!(
+                "local header disagrees with central directory for {name}"
+            ));
         }
         if local_crc != crc_expected
             || local_compressed != compressed_size
             || local_uncompressed != uncompressed_size
         {
-            return Err(format!("local header sizes or checksum disagree for {name}"));
+            return Err(format!(
+                "local header sizes or checksum disagree for {name}"
+            ));
         }
         let local_name_start = local_offset + 30;
         let local_name = data
@@ -354,7 +361,9 @@ fn read_zip(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
             .checked_add(compressed_size)
             .ok_or_else(|| "compressed payload overflow".to_string())?;
         if payload_end > cd_offset {
-            return Err(format!("compressed payload for {name} overlaps the central directory"));
+            return Err(format!(
+                "compressed payload for {name} overlaps the central directory"
+            ));
         }
         let payload = &data[payload_start..payload_end];
         let mut output = Vec::with_capacity(uncompressed_size.min(1024 * 1024) as usize);
@@ -404,7 +413,9 @@ fn validate_entry_name(name: &str) -> Result<(), String> {
         return Err(format!("unsafe archive path: {name:?}"));
     }
     if name.as_bytes().get(1) == Some(&b':') {
-        return Err(format!("drive-qualified archive path is not accepted: {name}"));
+        return Err(format!(
+            "drive-qualified archive path is not accepted: {name}"
+        ));
     }
     let path = Path::new(name);
     if path.is_absolute() {
@@ -506,8 +517,7 @@ fn json_depth(value: &Value) -> usize {
 }
 
 fn parse_json_bounded(name: &str, bytes: &[u8]) -> Result<Value, String> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| format!("{name} is not valid UTF-8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{name} is not valid UTF-8"))?;
     let value: Value =
         serde_json::from_str(text).map_err(|error| format!("{name} is invalid JSON: {error}"))?;
     let depth = json_depth(&value);
@@ -549,7 +559,9 @@ fn validate_and_normalize_png(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Strin
         .next_frame(&mut buffer)
         .map_err(|error| format!("{name} cannot be decoded: {error}"))?;
     if frame.width != width || frame.height != height {
-        return Err(format!("{name} decoded dimensions disagree with its header"));
+        return Err(format!(
+            "{name} decoded dimensions disagree with its header"
+        ));
     }
     let raw = &buffer[..frame.buffer_size()];
     let rgba = match frame.color_type {
@@ -564,7 +576,7 @@ fn validate_and_normalize_png(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Strin
                 return Err(format!("{name} uses unsupported PNG depth"));
             }
             let mut out = Vec::with_capacity(raw.len() / 3 * 4);
-            for chunk in raw.chunks_exact(3) {
+            for chunk in raw.as_chunks::<3>().0 {
                 out.extend_from_slice(chunk);
                 out.push(255);
             }
@@ -585,7 +597,7 @@ fn validate_and_normalize_png(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Strin
                 return Err(format!("{name} uses unsupported PNG depth"));
             }
             let mut out = Vec::with_capacity(raw.len() * 2);
-            for chunk in raw.chunks_exact(2) {
+            for chunk in raw.as_chunks::<2>().0 {
                 out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
             }
             out
@@ -613,7 +625,10 @@ fn validate_and_normalize_png(name: &str, bytes: &[u8]) -> Result<Vec<u8>, Strin
 /// Read, validate and normalize one trace archive.
 pub fn load_archive(path: &Path) -> Result<TraceArchive, TraceCliError> {
     let metadata = std::fs::metadata(path).map_err(|error| {
-        TraceCliError::io(format!("cannot read trace archive {}: {error}", path.display()))
+        TraceCliError::io(format!(
+            "cannot read trace archive {}: {error}",
+            path.display()
+        ))
     })?;
     if !metadata.is_file() {
         return Err(TraceCliError::invalid(format!(
@@ -628,7 +643,10 @@ pub fn load_archive(path: &Path) -> Result<TraceArchive, TraceCliError> {
         )));
     }
     let bytes = std::fs::read(path).map_err(|error| {
-        TraceCliError::io(format!("cannot read trace archive {}: {error}", path.display()))
+        TraceCliError::io(format!(
+            "cannot read trace archive {}: {error}",
+            path.display()
+        ))
     })?;
     load_archive_bytes(&bytes)
 }
@@ -642,8 +660,8 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
     let manifest_bytes = map
         .remove("manifest.json")
         .ok_or_else(|| TraceCliError::invalid("archive lacks manifest.json"))?;
-    let manifest = parse_json_bounded("manifest.json", &manifest_bytes)
-        .map_err(TraceCliError::invalid)?;
+    let manifest =
+        parse_json_bounded("manifest.json", &manifest_bytes).map_err(TraceCliError::invalid)?;
     let manifest_obj = manifest
         .as_object()
         .ok_or_else(|| TraceCliError::invalid("manifest.json must be an object"))?;
@@ -774,13 +792,15 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                 }
                 let event = parse_json_bounded("events.jsonl", line.as_bytes())
                     .map_err(TraceCliError::invalid)?;
-                let obj = event
-                    .as_object()
-                    .ok_or_else(|| TraceCliError::invalid(format!("events.jsonl line {} is not an object", line_no + 1)))?;
-                let seq = obj
-                    .get("seq")
-                    .and_then(Value::as_u64)
-                    .ok_or_else(|| TraceCliError::invalid(format!("events.jsonl line {} lacks seq", line_no + 1)))?;
+                let obj = event.as_object().ok_or_else(|| {
+                    TraceCliError::invalid(format!(
+                        "events.jsonl line {} is not an object",
+                        line_no + 1
+                    ))
+                })?;
+                let seq = obj.get("seq").and_then(Value::as_u64).ok_or_else(|| {
+                    TraceCliError::invalid(format!("events.jsonl line {} lacks seq", line_no + 1))
+                })?;
                 if let Some(previous) = previous_seq
                     && seq <= previous
                 {
@@ -789,12 +809,12 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                     )));
                 }
                 previous_seq = Some(seq);
-                if let Some(parent) = obj.get("parent_id").and_then(Value::as_u64) {
-                    if !parents.contains_key(&parent) {
-                        return Err(TraceCliError::invalid(format!(
-                            "events.jsonl seq {seq} references unknown parent_id {parent}"
-                        )));
-                    }
+                if let Some(parent) = obj.get("parent_id").and_then(Value::as_u64)
+                    && !parents.contains_key(&parent)
+                {
+                    return Err(TraceCliError::invalid(format!(
+                        "events.jsonl seq {seq} references unknown parent_id {parent}"
+                    )));
                 }
                 parents.insert(seq, seq);
                 events.push(event);
@@ -807,7 +827,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
             }
             let frame = parse_json_bounded(name, data).map_err(TraceCliError::invalid)?;
             let Some(obj) = frame.as_object() else {
-                return Err(TraceCliError::invalid(format!("frame {name} is not an object")));
+                return Err(TraceCliError::invalid(format!(
+                    "frame {name} is not an object"
+                )));
             };
             let stem = rest.trim_end_matches(".json").to_string();
             let id = obj
@@ -818,7 +840,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                 .map(str::to_string)
                 .unwrap_or(stem);
             if id.contains('/') || id.contains('\\') || id.contains("..") {
-                return Err(TraceCliError::invalid(format!("frame {name} has an unsafe id")));
+                return Err(TraceCliError::invalid(format!(
+                    "frame {name} has an unsafe id"
+                )));
             }
             if frames.contains_key(&id) {
                 return Err(TraceCliError::invalid(format!("duplicate frame id {id}")));
@@ -840,7 +864,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
             if let Some(lines) = obj.get("lines")
                 && !lines.is_array()
             {
-                return Err(TraceCliError::invalid(format!("frame {id} lines must be an array")));
+                return Err(TraceCliError::invalid(format!(
+                    "frame {id} lines must be an array"
+                )));
             }
             if obj.get("missing_reason").is_some() {
                 partial = true;
@@ -866,7 +892,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                 .map(str::to_string)
                 .unwrap_or(stem);
             if evidence.contains_key(&id) {
-                return Err(TraceCliError::invalid(format!("duplicate evidence id {id}")));
+                return Err(TraceCliError::invalid(format!(
+                    "duplicate evidence id {id}"
+                )));
             }
             evidence.insert(id, value);
         } else if name == "trials.json" {
@@ -877,7 +905,8 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
                     "asset entry {name} must be a .png file"
                 )));
             }
-            let normalized = validate_and_normalize_png(name, data).map_err(TraceCliError::invalid)?;
+            let normalized =
+                validate_and_normalize_png(name, data).map_err(TraceCliError::invalid)?;
             assets.insert(name.clone(), normalized);
         } else if let Some(rest) = name.strip_prefix("media/") {
             if rest != "recording.webm" {
@@ -921,7 +950,10 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
         for key in ["before", "after"] {
             if let Some(frame_id) = event.get(key).and_then(Value::as_str)
                 && !frames.contains_key(frame_id)
-                && event.get("missing_reason").and_then(Value::as_str).is_none()
+                && event
+                    .get("missing_reason")
+                    .and_then(Value::as_str)
+                    .is_none()
             {
                 return Err(TraceCliError::invalid(format!(
                     "event seq {seq} {key} references missing frame {frame_id}"
@@ -930,7 +962,9 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
         }
     }
     if !events.is_empty() && events.iter().all(|event| event.get("seq").is_none()) {
-        return Err(TraceCliError::invalid("events.jsonl has no sequenced events"));
+        return Err(TraceCliError::invalid(
+            "events.jsonl has no sequenced events",
+        ));
     }
     if gaps.is_empty() && partial {
         gaps.push(json!({
@@ -938,7 +972,11 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
             "reason": "manifest marked the archive partial",
         }));
     }
-    if gaps.is_empty() && events.iter().any(|event| event.get("missing_reason").is_some()) {
+    if gaps.is_empty()
+        && events
+            .iter()
+            .any(|event| event.get("missing_reason").is_some())
+    {
         gaps.push(json!({
             "kind": "event_evidence_gap",
             "reason": "one or more events declare a missing reason",
@@ -961,6 +999,7 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
 }
 
 /// Build a normalized archive from prepared entries and write it.
+#[allow(clippy::too_many_arguments)]
 pub fn build_archive_bytes(
     manifest_base: &Value,
     events: &[Value],
@@ -976,7 +1015,8 @@ pub fn build_archive_bytes(
     let mut event_lines = String::new();
     for event in events {
         event_lines.push_str(
-            &serde_json::to_string(event).map_err(|error| format!("cannot encode event: {error}"))?,
+            &serde_json::to_string(event)
+                .map_err(|error| format!("cannot encode event: {error}"))?,
         );
         event_lines.push('\n');
     }
@@ -1059,10 +1099,7 @@ pub fn build_archive_bytes(
     );
     map.insert("complete".to_string(), json!(!partial));
     map.insert("partial".to_string(), json!(partial));
-    map.insert(
-        "gaps".to_string(),
-        Value::Array(gaps.to_vec()),
-    );
+    map.insert("gaps".to_string(), Value::Array(gaps.to_vec()));
     files.insert(
         "manifest.json".to_string(),
         serde_json::to_vec_pretty(&manifest)
@@ -1116,10 +1153,7 @@ pub fn render_viewer_html(payload: &Value, title: &str) -> String {
     // already contains the exact viewer script inline so its hash is stable.
     html = html.replace("/*__VIEWER_STYLE__*/", "");
     html = html.replace("/*__VIEWER_STYLE_END__*/", "");
-    html = html.replace(
-        "/*__VIEWER_SCRIPT_PLACEHOLDER__*/",
-        script,
-    );
+    html = html.replace("/*__VIEWER_SCRIPT_PLACEHOLDER__*/", script);
     html = html.replace("__VIEWER_DATA__", &data);
     html
 }
@@ -1175,11 +1209,7 @@ pub fn validate_cli(path: &Path) -> Result<(Value, u8), TraceCliError> {
 }
 
 /// Export CLI command.
-pub fn export_cli(
-    path: &Path,
-    output: &Path,
-    compact: bool,
-) -> Result<(Value, u8), TraceCliError> {
+pub fn export_cli(path: &Path, output: &Path, compact: bool) -> Result<(Value, u8), TraceCliError> {
     let archive = load_archive(path)?;
     let payload = archive.viewer_payload(!compact);
     let excluded_assets = payload
@@ -1197,7 +1227,10 @@ pub fn export_cli(
     write_new_output(output, html.as_bytes())?;
     let mut media_path = None;
     if let Some((name, bytes)) = &archive.media {
-        let stem = output.file_stem().and_then(|value| value.to_str()).unwrap_or("trace");
+        let stem = output
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("trace");
         let _ = name;
         let sibling = output.with_file_name(format!("{stem}.media.webm"));
         write_new_output(&sibling, bytes)?;
@@ -1251,11 +1284,7 @@ fn pair_events(left: &[Value], right: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<
     let mut pairs = Vec::new();
     let mut matched_left = BTreeSet::new();
     let mut matched_right = BTreeSet::new();
-    let keys: BTreeSet<String> = left_map
-        .keys()
-        .chain(right_map.keys())
-        .cloned()
-        .collect();
+    let keys: BTreeSet<String> = left_map.keys().chain(right_map.keys()).cloned().collect();
     for key in keys {
         let left_indices = left_map.get(&key).cloned().unwrap_or_default();
         let right_indices = right_map.get(&key).cloned().unwrap_or_default();
@@ -1266,7 +1295,8 @@ fn pair_events(left: &[Value], right: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<
             let r = &right[right_index];
             let left_status = l.get("status").and_then(Value::as_str).unwrap_or("");
             let right_status = r.get("status").and_then(Value::as_str).unwrap_or("");
-            let same_frames = l.get("before") == r.get("before") && l.get("after") == r.get("after");
+            let same_frames =
+                l.get("before") == r.get("before") && l.get("after") == r.get("after");
             let mapping = l
                 .get("original_step_id")
                 .or_else(|| l.get("mapped_from"))
@@ -1383,4 +1413,3 @@ pub fn archive_manifest_summary(path: &Path) -> Result<Value, TraceCliError> {
         "notes": archive.notes,
     }))
 }
-

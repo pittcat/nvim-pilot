@@ -864,6 +864,32 @@ fn legacy_nvim_mcp_install_reports_conflicts_and_is_not_auto_removed() {
     // creates the new main skill and keeps the old main directory untouched.
     let forced = install(&target, &["--force"]);
     assert_ok(&forced);
+    for role in [
+        "nvim-pilot",
+        "nvim-debug",
+        "nvim-plugin-dev",
+        "nvim-theme-dev",
+        "nvim-config-fix",
+    ] {
+        let installed = target
+            .join(role)
+            .join("references")
+            .join("ui-automation.md");
+        let updated = fs::read_to_string(&installed).unwrap();
+        assert_eq!(
+            updated,
+            fs::read_to_string(source_root().join("shared").join("ui-automation.md")).unwrap(),
+            "{role} did not receive the upgraded shared UI guidance"
+        );
+        assert!(
+            updated.contains("agent_tty"),
+            "{role} missing agent_tty guidance"
+        );
+        assert!(
+            !updated.contains("ui_backend: \"pty\"") && !updated.contains("ui_backend: \"kitty\""),
+            "{role} still carries old backend examples"
+        );
+    }
     for skill in unchanged {
         assert_eq!(
             fs::read(target.join(skill).join("SKILL.md")).unwrap(),

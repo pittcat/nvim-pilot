@@ -13,8 +13,7 @@ use common::McpSession;
 use serde_json::{Value, json};
 
 fn fixture_cli() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/agent_tty/fake-agent-tty")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent_tty/fake-agent-tty")
 }
 
 fn real_cli() -> Option<PathBuf> {
@@ -29,12 +28,7 @@ fn real_cli() -> Option<PathBuf> {
     (output.status.success() && path.is_file()).then_some(path)
 }
 
-fn fake_wrapper(
-    dir: &Path,
-    name: &str,
-    mode: Option<&str>,
-    extra: &[(&str, &str)],
-) -> PathBuf {
+fn fake_wrapper(dir: &Path, name: &str, mode: Option<&str>, extra: &[(&str, &str)]) -> PathBuf {
     let script = dir.join(format!("{name}.sh"));
     let mut body = String::from("#!/bin/sh\n");
     if let Some(mode) = mode {
@@ -62,7 +56,12 @@ fn command_log(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter_map(|value| value.get("command").and_then(Value::as_str).map(str::to_string))
+        .filter_map(|value| {
+            value
+                .get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .collect()
 }
 
@@ -161,11 +160,7 @@ async fn u2_preflight_distinguishes_text_and_media_and_refuses_unconfirmed_creat
         plan_data["capabilities"]["supports"]["continuous_screen"],
         json!(false)
     );
-    assert_eq!(
-        plan_data["agent_tty"]["status"],
-        json!("ok"),
-        "{plan}"
-    );
+    assert_eq!(plan_data["agent_tty"]["status"], json!("ok"), "{plan}");
     assert!(!command_log(dir.path()).iter().any(|c| c == "create"));
 
     // Confirmation and digest are mandatory even in clean mode.
@@ -359,7 +354,10 @@ async fn u2_version_change_between_plan_and_create_is_refused()
         "version-file",
         None,
         &[
-            ("FAKE_AGENT_TTY_VERSION_FILE", version_file.to_str().unwrap()),
+            (
+                "FAKE_AGENT_TTY_VERSION_FILE",
+                version_file.to_str().unwrap(),
+            ),
             ("FAKE_AGENT_TTY_LOG", log.to_str().unwrap()),
         ],
     );
@@ -404,7 +402,10 @@ async fn u3_lost_create_response_is_reconciled_only_inside_private_home()
     assert!(error.contains("private home check"), "{error}");
     let commands = command_log(dir.path());
     assert_eq!(
-        commands.iter().filter(|command| *command == "create").count(),
+        commands
+            .iter()
+            .filter(|command| *command == "create")
+            .count(),
         1,
         "create must never be retried: {commands:?}"
     );
@@ -442,7 +443,10 @@ async fn u4_fake_session_routes_input_observation_resize_and_recovery()
         .await
         .expect("fake agent_tty session");
     assert_eq!(created["data"]["status"], json!("ready"));
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let pid = created["data"]["pid"].as_u64().unwrap();
     assert!(pid > 0);
 
@@ -486,7 +490,10 @@ async fn u4_fake_session_routes_input_observation_resize_and_recovery()
         )
         .await
         .expect_err("normal editor operation must not be terminal input");
-    assert!(editor.contains("editor_operation_not_terminal_input"), "{editor}");
+    assert!(
+        editor.contains("editor_operation_not_terminal_input"),
+        "{editor}"
+    );
 
     // Resize with a deliberately dropped snapshot: evidence includes both
     // sides and visual assertions cannot pass.
@@ -585,7 +592,10 @@ async fn u5_fake_media_capture_export_and_read_are_session_scoped()
     let created = create_agent_tty(&mut session, &digest, 40, 12)
         .await
         .expect("fake media session");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let captured = session
         .call(
@@ -615,7 +625,10 @@ async fn u5_fake_media_capture_export_and_read_are_session_scoped()
     assert_eq!(exported["data"]["format"], json!("webm"));
     assert_eq!(exported["data"]["media_kind"], json!("webm_recording"));
     assert!(exported["data"]["expires_in_ms"].as_u64().unwrap() > 0);
-    let artifact_id = exported["data"]["artifact_id"].as_str().unwrap().to_string();
+    let artifact_id = exported["data"]["artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let media = session
         .call_response(
             "debug_sandbox",
@@ -623,7 +636,11 @@ async fn u5_fake_media_capture_export_and_read_are_session_scoped()
         )
         .await?;
     let contents = media["result"]["content"].as_array().unwrap();
-    assert!(contents.iter().any(|item| item["type"] == json!("resource")));
+    assert!(
+        contents
+            .iter()
+            .any(|item| item["type"] == json!("resource"))
+    );
 
     // A second MCP session cannot read the first session's media reference.
     let mut other = start_with_cli(&cli, &[]).await;
@@ -676,7 +693,10 @@ async fn u1_native_backend_never_launches_the_external_cli()
                 }),
             )
             .await?;
-        let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+        let id = created["data"]["experiment_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let run = session
             .call(
                 "debug_sandbox",
@@ -712,7 +732,9 @@ async fn u1_native_backend_never_launches_the_external_cli()
 async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
 -> Result<(), Box<dyn std::error::Error>> {
     let Some(cli) = real_cli() else {
-        eprintln!("skipping real agent-tty test: set NVIM_PILOT_AGENT_TTY_BIN or install agent-tty 0.5.x");
+        eprintln!(
+            "skipping real agent-tty test: set NVIM_PILOT_AGENT_TTY_BIN or install agent-tty 0.5.x"
+        );
         return Ok(());
     };
     let mut session = start_with_cli(&cli, &[]).await;
@@ -733,8 +755,14 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
     let created = create_agent_tty(&mut session, &digest, 40, 12)
         .await
         .expect("real agent_tty create");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
-    let private_root = created["data"]["private_root"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let private_root = created["data"]["private_root"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(created["data"]["pid"].as_u64().unwrap() > 0);
 
     let observed = session
@@ -844,7 +872,10 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
             )
             .await?;
         assert_eq!(exported["data"]["format"], json!("webm"));
-        let artifact = exported["data"]["artifact_id"].as_str().unwrap().to_string();
+        let artifact = exported["data"]["artifact_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let media = session
             .call_response(
                 "debug_sandbox",
@@ -909,7 +940,10 @@ async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
     let created = create_agent_tty(&mut session, &digest, 40, 12)
         .await
         .expect("fake lifecycle session");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let private_root = PathBuf::from(created["data"]["private_root"].as_str().unwrap());
     let pid = created["data"]["pid"].as_u64().unwrap() as u32;
     let record_path = private_root.join(".nvim-pilot-ownership.json");
@@ -933,10 +967,7 @@ async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
         )
         .await?;
     assert_eq!(destroyed["data"]["status"], json!("cleanup_failed"));
-    assert_eq!(
-        destroyed["data"]["cleanup"]["process_reaped"],
-        json!(false)
-    );
+    assert_eq!(destroyed["data"]["cleanup"]["process_reaped"], json!(false));
     assert_eq!(
         destroyed["data"]["cleanup"]["directory_removed"],
         json!(false)
@@ -947,9 +978,7 @@ async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
             .as_array()
             .unwrap()
             .iter()
-            .any(|note| note
-                .as_str()
-                .is_some_and(|text| text.contains("kept"))),
+            .any(|note| note.as_str().is_some_and(|text| text.contains("kept"))),
         "{destroyed}"
     );
     assert!(
@@ -973,9 +1002,7 @@ async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
     session.close().await;
 
     // Test cleanup: stop the leftover fake child and remove the preserved dir.
-    let _ = Command::new("kill")
-        .args(["-9", &pid.to_string()])
-        .status();
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
     let _ = std::fs::remove_dir_all(&private_root);
     Ok(())
 }
@@ -1006,7 +1033,10 @@ async fn u4_lost_input_ack_is_uncertain_and_recovery_does_not_replay_input()
     let created = create_agent_tty(&mut session, &digest, 40, 12)
         .await
         .expect("fake input session");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let lost = session
         .call_response(
@@ -1077,7 +1107,10 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
     let created = create_agent_tty(&mut session, &digest, 20, 4)
         .await
         .expect("fake screen session");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let first = session
         .call(
@@ -1096,10 +1129,7 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
     assert_eq!(screen_step["result"]["source"], json!("agent_tty_snapshot"));
     assert_eq!(screen_step["result"]["sampled"], json!(true));
     assert_eq!(screen_step["result"]["visual_trusted"], json!(true));
-    assert_eq!(
-        screen_step["result"]["backend"],
-        json!("agent_tty")
-    );
+    assert_eq!(screen_step["result"]["backend"], json!("agent_tty"));
     let wait_step = &first["data"]["run"]["steps"][2];
     assert_eq!(wait_step["result"]["matched"], json!(true));
     assert_eq!(wait_step["result"]["sampled"], json!(true));
@@ -1161,7 +1191,10 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
         )
         .await
         .expect_err("continuous subscription must be refused");
-    assert!(subscription.contains("unsupported_capability"), "{subscription}");
+    assert!(
+        subscription.contains("unsupported_capability"),
+        "{subscription}"
+    );
     assert!(subscription.contains("continuous_screen"), "{subscription}");
     session.close().await;
 
@@ -1185,7 +1218,10 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
     let created = create_agent_tty(&mut stale_session, &digest, 20, 4)
         .await
         .expect("fake stale session");
-    let stale_id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let stale_id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let first = stale_session
         .call(
             "debug_sandbox",
@@ -1236,7 +1272,10 @@ async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions
         let created = create_agent_tty(&mut session, &digest, 40, 12)
             .await
             .expect("fake media error session");
-        let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+        let id = created["data"]["experiment_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let error = session
             .call_response(
                 "debug_sandbox",
@@ -1280,7 +1319,10 @@ async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions
     let created = create_agent_tty(&mut session, &digest, 20, 4)
         .await
         .expect("failure capture session");
-    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let run = session
         .call(
             "debug_sandbox",
@@ -1294,7 +1336,10 @@ async fn u5_media_failures_are_rejected_and_failure_capture_preserves_assertions
         .await?;
     assert_eq!(run["data"]["verdict"], json!("fail"), "{run}");
     let step = &run["data"]["run"]["steps"][0];
-    assert_eq!(step["result"]["error_type"], json!("screen_assertion_failed"));
+    assert_eq!(
+        step["result"]["error_type"],
+        json!("screen_assertion_failed")
+    );
     assert_eq!(step["status"], json!("failed"));
     assert!(
         run["data"]["evidence_gaps"]

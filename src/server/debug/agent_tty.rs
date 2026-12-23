@@ -179,7 +179,10 @@ fn validate_program(path: PathBuf) -> Result<PathBuf, AgentTtyError> {
     let metadata = std::fs::metadata(&path).map_err(|error| {
         AgentTtyError::new(
             "cli_missing",
-            format!("agent-tty executable {} is not usable: {error}", path.display()),
+            format!(
+                "agent-tty executable {} is not usable: {error}",
+                path.display()
+            ),
         )
     })?;
     if !metadata.is_file() {
@@ -343,30 +346,27 @@ pub async fn run_cli(
     let stderr_task = tokio::spawn(read_bounded(stderr, 64 * 1024));
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
-    let status = match tokio::time::timeout_at(
-        tokio::time::Instant::from_std(deadline),
-        child.wait(),
-    )
-    .await
-    {
-        Ok(Ok(status)) => Some(status),
-        Ok(Err(error)) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            let _ = stdout_task.await;
-            let _ = stderr_task.await;
-            return Err(AgentTtyError::new(
-                "cli_wait_failed",
-                format!("agent-tty wait failed: {error}"),
-            ));
-        }
-        Err(_) => {
-            timed_out = true;
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            None
-        }
-    };
+    let status =
+        match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), child.wait()).await
+        {
+            Ok(Ok(status)) => Some(status),
+            Ok(Err(error)) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let _ = stdout_task.await;
+                let _ = stderr_task.await;
+                return Err(AgentTtyError::new(
+                    "cli_wait_failed",
+                    format!("agent-tty wait failed: {error}"),
+                ));
+            }
+            Err(_) => {
+                timed_out = true;
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                None
+            }
+        };
     let (stdout_bytes, stdout_truncated) = match stdout_task.await {
         Ok(Ok(value)) => value,
         _ => (Vec::new(), false),
@@ -401,7 +401,10 @@ pub async fn run_cli(
         stderr: stderr_bytes,
         exit_code,
     };
-    parse_envelope(&output, args.first().map(String::as_str).unwrap_or("command"))
+    parse_envelope(
+        &output,
+        args.first().map(String::as_str).unwrap_or("command"),
+    )
 }
 
 fn parse_envelope(output: &CliOutput, command: &str) -> Result<CliEnvelope, AgentTtyError> {
@@ -495,11 +498,7 @@ fn parse_envelope(output: &CliOutput, command: &str) -> Result<CliEnvelope, Agen
             }),
         });
     }
-    Ok(CliEnvelope {
-        ok,
-        result,
-        error,
-    })
+    Ok(CliEnvelope { ok, result, error })
 }
 
 fn truncate_message(text: &str) -> String {
@@ -741,7 +740,10 @@ fn sanitize_capabilities(capabilities: &Value) -> Value {
             .iter()
             .filter_map(|item| {
                 let name = item.get("name").and_then(Value::as_str)?;
-                let status = item.get("status").and_then(Value::as_str).unwrap_or("unknown");
+                let status = item
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
                 let reason = item
                     .get("reason")
                     .and_then(Value::as_str)
@@ -770,8 +772,10 @@ fn sanitize_checks(checks: &Value) -> Value {
                         .iter()
                         .filter_map(|item| {
                             let name = item.get("name").and_then(Value::as_str)?;
-                            let status =
-                                item.get("status").and_then(Value::as_str).unwrap_or("unknown");
+                            let status = item
+                                .get("status")
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown");
                             let message = item
                                 .get("message")
                                 .and_then(Value::as_str)
@@ -873,9 +877,7 @@ async fn preflight_program(
             format!("agent-tty reported an invalid protocol version: {protocol_version}"),
         )
     })?;
-    if (protocol_major, protocol_minor)
-        != (SUPPORTED_PROTOCOL_MAJOR, SUPPORTED_PROTOCOL_MINOR)
-    {
+    if (protocol_major, protocol_minor) != (SUPPORTED_PROTOCOL_MAJOR, SUPPORTED_PROTOCOL_MINOR) {
         return Err(AgentTtyError::new(
             "unsupported_protocol",
             format!(
@@ -956,28 +958,22 @@ async fn preflight_program(
 
     let capabilities_present = capabilities_raw.as_array().is_some();
     let cap_status = |name: &str| -> Option<bool> {
-        capability_entry(&capabilities_raw, name).map(|entry| {
-            entry.get("status").and_then(Value::as_str) == Some("available")
-        })
+        capability_entry(&capabilities_raw, name)
+            .map(|entry| entry.get("status").and_then(Value::as_str) == Some("available"))
     };
     let cap_reason = |name: &str| -> Option<String> {
         let entry = capability_entry(&capabilities_raw, name)?;
-        let status = entry.get("status").and_then(Value::as_str).unwrap_or("unknown");
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
         let reason = entry.get("reason").and_then(Value::as_str).unwrap_or("");
         Some(format!("{name} {status}: {}", truncate_message(reason)))
     };
 
     let snapshot_check = cap_status("snapshot");
-    let ghostty_check = check_status(find_check(
-        &checks,
-        "renderer",
-        "ghostty_web_available",
-    ));
-    let native_check = check_status(find_check(
-        &checks,
-        "renderer",
-        "libghostty_vt_available",
-    ));
+    let ghostty_check = check_status(find_check(&checks, "renderer", "ghostty_web_available"));
+    let native_check = check_status(find_check(&checks, "renderer", "libghostty_vt_available"));
     let text_available = match snapshot_check {
         Some(available) => available,
         None if capabilities_present => false,
@@ -995,10 +991,7 @@ async fn preflight_program(
                     if status == Some("pass") {
                         None
                     } else {
-                        Some(
-                            check_reason(check)
-                                .unwrap_or_else(|| format!("{name} not reported")),
-                        )
+                        Some(check_reason(check).unwrap_or_else(|| format!("{name} not reported")))
                     }
                 })
                 .collect();
@@ -1032,23 +1025,14 @@ async fn preflight_program(
     let screenshot_cap = cap_status("screenshot");
     let screenshot_available = match screenshot_cap {
         Some(available) => {
-            available
-                && matches!(
-                    check_status(screenshot_viable),
-                    Some("pass") | None
-                )
+            available && matches!(check_status(screenshot_viable), Some("pass") | None)
         }
         None if capabilities_present => false,
         None => {
-            check_status(find_check(&checks, "renderer", "playwright_available"))
-                == Some("pass")
-                && check_status(find_check(&checks, "renderer", "browser_launch"))
+            check_status(find_check(&checks, "renderer", "playwright_available")) == Some("pass")
+                && check_status(find_check(&checks, "renderer", "browser_launch")) == Some("pass")
+                && check_status(find_check(&checks, "renderer", "ghostty_web_available"))
                     == Some("pass")
-                && check_status(find_check(
-                    &checks,
-                    "renderer",
-                    "ghostty_web_available",
-                )) == Some("pass")
                 && check_status(screenshot_viable) == Some("pass")
         }
     };
@@ -1077,10 +1061,7 @@ async fn preflight_program(
     }
 
     let recording_cap = cap_status("record-export-webm");
-    let recording_available = match recording_cap {
-        Some(available) => available,
-        None => false,
-    };
+    let recording_available = recording_cap.unwrap_or_default();
     if !recording_available {
         reasons.insert(
             "recording".to_string(),
@@ -1125,10 +1106,7 @@ async fn preflight_program(
                 .or_else(|| reasons.values().next().cloned())
                 .or_else(|| Some("capability unavailable".to_string()))
         };
-        availability.insert(
-            name.to_string(),
-            Availability { available, reason },
-        );
+        availability.insert(name.to_string(), Availability { available, reason });
     };
     insert("core", core_available);
     insert("text", text_available && pty_ok);
@@ -1226,10 +1204,9 @@ impl AgentSnapshot {
             let text = self.lines.get(row).cloned().unwrap_or_default();
             let mut raw = String::new();
             let mut width_used = 0usize;
-            for grapheme in unicode_segmentation::UnicodeSegmentation::graphemes(
-                text.as_str(),
-                true,
-            ) {
+            for grapheme in
+                unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true)
+            {
                 let width = unicode_width::UnicodeWidthStr::width(grapheme).max(1);
                 if width_used >= usize::from(cols) {
                     break;
@@ -1317,14 +1294,8 @@ pub fn parse_snapshot(result: &Value) -> Result<AgentSnapshot, AgentTtyError> {
             format!("snapshot dimensions {cols}x{rows} are outside the supported bounds"),
         ));
     }
-    let cursor_row = result
-        .get("cursorRow")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let cursor_col = result
-        .get("cursorCol")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
+    let cursor_row = result.get("cursorRow").and_then(Value::as_u64).unwrap_or(0);
+    let cursor_col = result.get("cursorCol").and_then(Value::as_u64).unwrap_or(0);
     let lines = result
         .get("visibleLines")
         .and_then(Value::as_array)
@@ -1362,10 +1333,7 @@ pub fn parse_snapshot(result: &Value) -> Result<AgentSnapshot, AgentTtyError> {
     if out_lines.len() != rows as usize {
         return Err(AgentTtyError::new(
             "snapshot_incomplete",
-            format!(
-                "snapshot returned {} of {rows} rows",
-                out_lines.len()
-            ),
+            format!("snapshot returned {} of {rows} rows", out_lines.len()),
         ));
     }
     out_lines.sort_by_key(|(row, _)| *row);
@@ -1645,7 +1613,10 @@ impl AgentTtySession {
         force: bool,
         timeout: Duration,
     ) -> Result<Arc<Frame>, String> {
-        let snapshot = self.snapshot(timeout).await.map_err(|error| error.message)?;
+        let snapshot = self
+            .snapshot(timeout)
+            .await
+            .map_err(|error| error.message)?;
         let mut frame = snapshot.frame();
         let seq = snapshot.seq;
         if let Some(issue) = self.visual_issue() {
@@ -1805,11 +1776,7 @@ impl AgentTtySession {
                 seqs.push(seq);
             }
             accepted_bytes += bytes;
-            if kind == "key" {
-                accepted_keys.push(args[2].clone());
-            } else {
-                accepted_keys.push(args[2].clone());
-            }
+            accepted_keys.push(args[2].clone());
             writes.push(json!({
                 "kind": kind,
                 "status": "sent",
@@ -1842,7 +1809,9 @@ impl AgentTtySession {
         ];
         match run_cli(&self.program, Some(&self.home), &args, timeout).await {
             Ok(envelope) if envelope.ok => {
-                let result = envelope.require_result("send-keys").map_err(|e| e.message)?;
+                let result = envelope
+                    .require_result("send-keys")
+                    .map_err(|e| e.message)?;
                 let seq = result.get("seq").cloned().unwrap_or(Value::Null);
                 Ok(json!({
                     "status": "sent",
@@ -1939,10 +1908,7 @@ impl AgentTtySession {
 
     /// Export a PNG screenshot into the controlled session directory and
     /// validate the regular file and PNG structure.
-    pub async fn screenshot(
-        &self,
-        timeout: Duration,
-    ) -> Result<(Vec<u8>, Value), AgentTtyError> {
+    pub async fn screenshot(&self, timeout: Duration) -> Result<(Vec<u8>, Value), AgentTtyError> {
         if !self.preflight.screenshot_available() {
             return Err(AgentTtyError::new(
                 "capability_unavailable",
@@ -1953,15 +1919,16 @@ impl AgentTtySession {
                     .unwrap_or_else(|| "screenshot capability is unavailable".to_string()),
             ));
         }
-        let envelope = self.run_session_cli(
-            vec![
-                "screenshot".to_string(),
-                self.session_id.clone(),
-                "--json".to_string(),
-            ],
-            timeout,
-        )
-        .await?;
+        let envelope = self
+            .run_session_cli(
+                vec![
+                    "screenshot".to_string(),
+                    self.session_id.clone(),
+                    "--json".to_string(),
+                ],
+                timeout,
+            )
+            .await?;
         let result = envelope.require_result("screenshot")?;
         let artifact_path = result
             .get("artifactPath")
@@ -1991,7 +1958,10 @@ impl AgentTtySession {
             "png_size_bytes": result.get("pngSizeBytes").cloned().unwrap_or(Value::Null),
             "reported_sha256": result.get("sha256").cloned().unwrap_or(Value::Null),
         });
-        Ok((bytes, json!({ "width": width, "height": height, "metadata": metadata })))
+        Ok((
+            bytes,
+            json!({ "width": width, "height": height, "metadata": metadata }),
+        ))
     }
 
     /// Export the recorded WebM into the controlled session directory.
@@ -2009,18 +1979,19 @@ impl AgentTtySession {
                     .unwrap_or_else(|| "recording export is unavailable".to_string()),
             ));
         }
-        let envelope = self.run_session_cli(
-            vec![
-                "record".to_string(),
-                "export".to_string(),
-                self.session_id.clone(),
-                "--format".to_string(),
-                "webm".to_string(),
-                "--json".to_string(),
-            ],
-            timeout.max(RECORD_EXPORT_TIMEOUT),
-        )
-        .await?;
+        let envelope = self
+            .run_session_cli(
+                vec![
+                    "record".to_string(),
+                    "export".to_string(),
+                    self.session_id.clone(),
+                    "--format".to_string(),
+                    "webm".to_string(),
+                    "--json".to_string(),
+                ],
+                timeout.max(RECORD_EXPORT_TIMEOUT),
+            )
+            .await?;
         let result = envelope.require_result("record export")?;
         let artifact_path = result
             .get("artifactPath")
@@ -2101,10 +2072,7 @@ impl AgentTtySession {
     /// process was confirmed gone. This never signals a PID directly.
     pub async fn destroy(&self, timeout: Duration) -> AgentTtyShutdown {
         let mut shutdown = AgentTtyShutdown::default();
-        if self
-            .shutdown_done
-            .swap(true, Ordering::SeqCst)
-        {
+        if self.shutdown_done.swap(true, Ordering::SeqCst) {
             shutdown.process_reaped = true;
             shutdown.reader_stopped = true;
             return shutdown;
@@ -2230,9 +2198,9 @@ impl AgentTtySession {
                                     // Wait returned status above after kill.
                                     let _ = status;
                                 }
-                                shutdown
-                                    .notes
-                                    .push("agent-tty destroy timed out and was terminated".to_string());
+                                shutdown.notes.push(
+                                    "agent-tty destroy timed out and was terminated".to_string(),
+                                );
                                 break;
                             }
                             std::thread::sleep(Duration::from_millis(20));
@@ -2345,7 +2313,10 @@ fn map_key_token(token: &str) -> Result<Option<String>, AgentTtyError> {
     if let Some(key) = named {
         return Ok(Some(key.to_string()));
     }
-    if let Some(rest) = lower.strip_prefix("c-").or_else(|| lower.strip_prefix("ctrl-")) {
+    if let Some(rest) = lower
+        .strip_prefix("c-")
+        .or_else(|| lower.strip_prefix("ctrl-"))
+    {
         if rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Ok(Some(format!("Ctrl+{}", rest.to_ascii_uppercase())));
         }
@@ -2382,7 +2353,10 @@ pub fn read_controlled_artifact(
     let meta = std::fs::symlink_metadata(path).map_err(|error| {
         AgentTtyError::new(
             "media_missing",
-            format!("{kind} artifact {} is not readable: {error}", path.display()),
+            format!(
+                "{kind} artifact {} is not readable: {error}",
+                path.display()
+            ),
         )
     })?;
     if meta.file_type().is_symlink() {
@@ -2431,7 +2405,10 @@ pub fn read_controlled_artifact(
     let bytes = std::fs::read(&canonical_path).map_err(|error| {
         AgentTtyError::new(
             "media_missing",
-            format!("cannot read {kind} artifact {}: {error}", canonical_path.display()),
+            format!(
+                "cannot read {kind} artifact {}: {error}",
+                canonical_path.display()
+            ),
         )
     })?;
     if bytes.is_empty() {
@@ -2451,6 +2428,7 @@ pub fn read_controlled_artifact(
 
 /// Create a session through the released CLI. On a lost create response the
 /// caller must inspect the private home instead of creating again.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_session(
     program: &Path,
     home: &Path,
@@ -2510,7 +2488,10 @@ pub async fn create_session(
         .get("sessionId")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            AgentTtyError::new("cli_protocol_error", "agent-tty create result lacks sessionId")
+            AgentTtyError::new(
+                "cli_protocol_error",
+                "agent-tty create result lacks sessionId",
+            )
         })?
         .to_string();
     if session_id.is_empty()
@@ -2552,11 +2533,7 @@ pub fn sessions_in_home(home: &Path) -> Vec<String> {
 
 /// Destroy sessions that belong to a private home whose create call may have
 /// been lost. Never touches a session outside that home.
-pub async fn cleanup_private_home(
-    program: &Path,
-    home: &Path,
-    timeout: Duration,
-) -> Vec<String> {
+pub async fn cleanup_private_home(program: &Path, home: &Path, timeout: Duration) -> Vec<String> {
     let mut notes = Vec::new();
     for session_id in sessions_in_home(home) {
         match run_cli(
@@ -2623,10 +2600,7 @@ mod tests {
                 InputChunk::Key(key) => format!("K:{key}"),
             })
             .collect();
-        assert_eq!(
-            rendered,
-            vec!["T:ihello", "K:Escape", "T::wq", "K:Enter"]
-        );
+        assert_eq!(rendered, vec!["T:ihello", "K:Escape", "T::wq", "K:Enter"]);
     }
 
     #[test]
@@ -2679,7 +2653,10 @@ mod tests {
             "cursorRow": 0, "cursorCol": 0,
             "visibleLines": [{"row": 0, "text": "a"}]
         });
-        assert_eq!(parse_snapshot(&gap).unwrap_err().code, "snapshot_incomplete");
+        assert_eq!(
+            parse_snapshot(&gap).unwrap_err().code,
+            "snapshot_incomplete"
+        );
     }
 
     #[test]

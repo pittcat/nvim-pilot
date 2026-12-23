@@ -84,8 +84,8 @@ The named reference holds the full contract. Key requirements:
   `path_outside_scope`, `denied_variable`, `hit_evicted` and `invalid_ref`.
   Never inject hooks through `exec_lua`.
 - **Observation and UI:** `debug_trace` proves an event fired, not the callback;
-  `debug_snapshot` compares states. Prefer isolated UI experiments with waits,
-  diffs and assertions; `debug_ui` needs its own explicit target/scope prompt.
+  `debug_snapshot` compares states. Prefer isolated UI experiments; `debug_ui` needs explicit target/scope consent.
+  Failures add `failure_context`; see `references/ui-automation.md`.
 - **Minimization and regression:** `debug_reduce_repro` minimizes a gap-free draft or reviewed steps with fresh isolated trials. Run `plan`, then `start` with `plan_id`, `plan_digest` and `confirm: true`; never reuse a stale confirmation. Gaps, invalid trials, OTHER failures and FLAKY results are not proof of the same fault; export previews a patch, and writing requires `project_root`.
 - **Lists and marks:** read without changing the editor; publish only on
   request and only when advertised, otherwise return copyable text. Review

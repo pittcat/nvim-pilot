@@ -55,10 +55,12 @@ records and explicit negative tests (`tests/instances_cli.rs`,
   instances_cli --test surface_cli` passed 7 + 15 + 4; legacy
   `NVIM_MCP_PLUGIN_DIR` and `require("nvim-mcp")` were rejected while
   `nvim-pilot` worked.
-- **UI/PTY integration**: `terminal_pty` 4, `terminal_png` 1, `ui_regions` 7
-  (1 ignored Kitty), `ui_scenarios` 3 (3 ignored Kitty), `ui_contract` 2,
-  `ui_protocol` 4, `live_ui` 2 passed; one statusline timing case passed on
-  rerun.
+- **Native UI and optional terminal integration**: `ui_regions` 6,
+  `ui_scenarios` 3, `ui_contract` 2, `ui_protocol` 4, `ui_stress` 4,
+  `resource_subscriptions` 5, `agent_tty_backend` 13 (fake CLI plus real
+  agent-tty 0.5.0 when installed) passed; legacy `terminal_pty`,
+  `terminal_png`, `desktop_capture` and `desktop_terminal` were retired with
+  their backend implementations.
 - **Offline package and install**: `scripts/check-skills-package.sh` passed the
   Cargo crate and 71 unpacked lib terminal/UI tests, ten-entry offline install,
   conflicts and old-name rejection; the Nix binary is **BLOCKED** because
@@ -463,11 +465,12 @@ full evidence table and blocked items.
 | --- | --- | --- |
 | Skill catalog and install | `cargo test --test skills_catalog --test skills_cli --test skills_install` verifies nine entries, the shared reference in the four role skills, standalone single-skill installs, full byte-identical install, conflict preservation, preview and reinstall; `python3 tests/skills_lua.py` and `python3 tests/plugin_dev_eval.py` pass | verified |
 | Installed example replay | `cargo test --test ui_scenarios installed_ui_automation_example_matches_schema_and_replays` installs `nvim-plugin-dev` offline, extracts the JSON example from `references/ui-automation.md`, validates it against the advertised tool schema and replays it | verified |
-| Scenario matrix (Persistent + PTY) | `cargo test --test ui_scenarios scenario_matrix_persistent_and_pty` runs six scenarios and planted counterexamples on both backends (12 combinations) | verified |
-| Scenario matrix (Kitty, virtual X11) | `xvfb-run -a cargo test --test ui_scenarios scenario_matrix_kitty_visible_text -- --ignored` passes all six scenarios on Kitty 0.51.1 under Xvfb; native screenshot capture is blocked because ImageMagick `convert` is absent | verified (visible text) / BLOCKED (native capture) |
-| Twenty-round repeat | `a7_and_async_loading_repeat_twenty_rounds` (Persistent + PTY) and `..._kitty` under Xvfb pass 20/20 rounds for the float and async-loading scenarios on each backend | verified |
-| Regions, matching and evidence | `cargo test --test ui_regions --test ui_protocol --test terminal_pty` covers B1-B8 (including a cross-backend grapheme/ZWJ/Nerd-font column and cursor matrix), capability declarations and terminal steps; Kitty B4 matrix runs under Xvfb; `cargo test --test ui_contract` covers C1-C3 over stdio and HTTP | verified |
-| Resources and subscriptions | `cargo test --test resource_subscriptions` covers C4-C8 on stdio and HTTP, PTY resource reads, Kitty resource reads/subscriptions under Xvfb, eviction/pagination, TTL non-renewal, isolation and slow consumers; `cargo test --test ui_stress` covers 20 create/destroy rounds and A8 | verified |
+| Scenario matrix (native persistent) | `cargo test --test ui_scenarios scenario_matrix_persistent` runs six scenarios and planted counterexamples on the native persistent backend | verified |
+| Optional external terminal matrix | `cargo test --test agent_tty_backend` covers fake CLI failure modes plus real agent-tty 0.5.0 input/snapshot/resize/RPC/screenshot/WebM and cleanup when the CLI is available; missing CLI or renderer reports unsupported capability without fallback | verified (fake); real CLI required for real media |
+| Twenty-round repeat | `a7_and_async_loading_repeat_twenty_rounds` passes 20/20 rounds for the float and async-loading scenarios on the native persistent backend | verified |
+| Regions, matching and evidence | `cargo test --test ui_regions --test ui_protocol --test ui_contract` covers regions, matching, locators, capability declarations and stdio/HTTP contracts; legacy PTY/Kitty matrices retired with the terminal backend removal | verified |
+| Resources and subscriptions | `cargo test --test resource_subscriptions` covers C4-C8 on stdio and HTTP for persistent screens, `agent_tty` on-demand reads and explicit subscription refusal, eviction/pagination, TTL non-renewal and isolation; `cargo test --test ui_stress` covers create/destroy cycles and missing-CLI residue refusal | verified |
+| Offline trace viewer | `python3 tests/accept_trace_viewer.py --all --json` validates archives, CSP/offline HTML, injection escaping, corruption rejection, compact exports, media sibling attachment and logical compare pairing | verified |
 | Desktop and blind Agent gates | Real macOS/Wayland desktop runs and independent blind Agent D3-D7 tasks were not executed in this environment | BLOCKED / unverified |
 
 

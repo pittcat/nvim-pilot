@@ -29,10 +29,7 @@ impl Drop for PtyTarget {
     }
 }
 
-pub fn start_pty_target(
-    dir: &Path,
-    name: &str,
-) -> Result<PtyTarget, Box<dyn std::error::Error>> {
+pub fn start_pty_target(dir: &Path, name: &str) -> Result<PtyTarget, Box<dyn std::error::Error>> {
     let socket = dir.join(format!("{name}.sock"));
     let socket_text = socket.display().to_string();
     let repo = env!("CARGO_MANIFEST_DIR");

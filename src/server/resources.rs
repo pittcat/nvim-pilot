@@ -498,11 +498,7 @@ impl ServerHandler for NvimPilotServer {
                         ));
                     }
                     self.subscriptions
-                        .subscribe_sandbox_screen(
-                            request.uri,
-                            context,
-                            Arc::clone(&handle.ui),
-                        )
+                        .subscribe_sandbox_screen(request.uri, context, Arc::clone(&handle.ui))
                         .await
                 }
             };

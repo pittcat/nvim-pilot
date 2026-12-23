@@ -82,7 +82,10 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
         )
         .await
         .expect_err("start must require confirmation");
-    assert!(missing_confirm.contains("confirmation_required"), "{missing_confirm}");
+    assert!(
+        missing_confirm.contains("confirmation_required"),
+        "{missing_confirm}"
+    );
 
     let started = session
         .call(
@@ -96,7 +99,10 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
         )
         .await?;
     assert_eq!(started["data"]["status"], json!("active"), "{started}");
-    let recording_id = started["data"]["recording_id"].as_str().unwrap().to_string();
+    let recording_id = started["data"]["recording_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // A second MCP session cannot inspect this recording.
     let mut other = start().await;
@@ -149,14 +155,21 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
             }),
         )
         .await?;
-    assert_eq!(stopped["data"]["integrity"]["valid"], json!(true), "{stopped}");
+    assert_eq!(
+        stopped["data"]["integrity"]["valid"],
+        json!(true),
+        "{stopped}"
+    );
     assert!(stopped["data"]["integrity"]["events"].as_u64().unwrap() >= 3);
     assert!(
         stopped["data"]["integrity"]["frames"].as_u64().unwrap() >= 1,
         "{stopped}"
     );
     assert_eq!(stopped["data"]["integrity"]["has_trials"], json!(true));
-    let package_path = stopped["data"]["package_path"].as_str().unwrap().to_string();
+    let package_path = stopped["data"]["package_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(std::path::Path::new(&package_path).is_file());
     let repeated = session
         .call(
@@ -164,7 +177,10 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
             json!({"action": "stop", "recording_id": recording_id}),
         )
         .await?;
-    assert_eq!(repeated["data"]["package_id"], stopped["data"]["package_id"]);
+    assert_eq!(
+        repeated["data"]["package_id"],
+        stopped["data"]["package_id"]
+    );
 
     // Validate and export via the offline CLI.
     let validate = Command::new(BIN)
@@ -198,8 +214,14 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
     assert!(html.contains("TRACE-FAIL"), "failure message missing");
     assert!(html.contains("work/"), "relative source path missing");
     assert!(html.contains("original-run"), "trials metadata missing");
-    assert!(!html.contains("<script src="), "external script must not exist");
-    assert!(!html.contains("https://"), "offline page must not reference external URLs");
+    assert!(
+        !html.contains("<script src="),
+        "external script must not exist"
+    );
+    assert!(
+        !html.contains("https://"),
+        "offline page must not reference external URLs"
+    );
     // Export never overwrites an existing output.
     let conflict = Command::new(BIN)
         .args([
@@ -295,7 +317,10 @@ async fn u7_explicit_trace_recording_exports_validated_offline_viewer()
         )
         .await?;
     assert_eq!(expired["data"]["status"], json!("revoked"), "{expired}");
-    assert_eq!(expired["data"]["revoked_reason"], json!("recording expired"));
+    assert_eq!(
+        expired["data"]["revoked_reason"],
+        json!("recording expired")
+    );
 
     session
         .call(

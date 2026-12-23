@@ -107,10 +107,7 @@ return { data = {
 } }
 "#;
 
-async fn rpc_screen_probe(
-    sandbox: &Sandbox,
-    timeout: Duration,
-) -> Result<Value, String> {
+async fn rpc_screen_probe(sandbox: &Sandbox, timeout: Duration) -> Result<Value, String> {
     let value = sandbox.eval(RPC_SCREEN_LUA, &json!({}), timeout).await?;
     if let Some(error) = value.get("error") {
         return Err(error
@@ -123,7 +120,10 @@ async fn rpc_screen_probe(
 }
 
 fn trimmed_screen_lines(lines: &[String]) -> Vec<String> {
-    lines.iter().map(|line| line.trim_end().to_string()).collect()
+    lines
+        .iter()
+        .map(|line| line.trim_end().to_string())
+        .collect()
 }
 
 async fn verify_agent_tty_resize(
@@ -165,12 +165,10 @@ async fn verify_agent_tty_resize(
             Ok(data) => {
                 last_probe = data;
                 last_error = None;
-                let cols_match = last_probe
-                    .get("columns")
-                    .and_then(Value::as_u64)
-                    == Some(u64::from(cols));
-                let rows_match = last_probe.get("lines").and_then(Value::as_u64)
-                    == Some(u64::from(rows));
+                let cols_match =
+                    last_probe.get("columns").and_then(Value::as_u64) == Some(u64::from(cols));
+                let rows_match =
+                    last_probe.get("lines").and_then(Value::as_u64) == Some(u64::from(rows));
                 if cols_match && rows_match {
                     rpc_verified = true;
                     break;
@@ -1796,10 +1794,9 @@ impl NvimPilotServer {
                 let preflight = if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
                     match super::agent_tty::preflight(Duration::from_secs(30)).await {
                         Ok(report) => Some(report),
-                        Err(error) => Some(super::agent_tty::PreflightReport::unavailable(
-                            &error,
-                            None,
-                        )),
+                        Err(error) => {
+                            Some(super::agent_tty::PreflightReport::unavailable(&error, None))
+                        }
                     }
                 } else {
                     None
@@ -1807,13 +1804,12 @@ impl NvimPilotServer {
                 let plan = resolved.plan_with_preflight(&spec, preflight.as_ref());
                 if action == SandboxAction::Plan {
                     let mut plan_value = serde_json::to_value(&plan).unwrap_or(Value::Null);
-                    if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
-                        if let Some(report) = preflight.as_ref()
-                            && let Some(map) = plan_value.as_object_mut()
-                            && let Some(agent) = map.get_mut("agent_tty")
-                        {
-                            *agent = serde_json::to_value(report).unwrap_or(Value::Null);
-                        }
+                    if spec.ui_backend() == super::sandbox::UiBackend::AgentTty
+                        && let Some(report) = preflight.as_ref()
+                        && let Some(map) = plan_value.as_object_mut()
+                        && let Some(agent) = map.get_mut("agent_tty")
+                    {
+                        *agent = serde_json::to_value(report).unwrap_or(Value::Null);
                     }
                     return tool_result(envelope(
                         session_target,
@@ -2083,16 +2079,16 @@ impl NvimPilotServer {
                         extra.get("width").and_then(Value::as_u64),
                         extra.get("height").and_then(Value::as_u64),
                     ) {
-                        (Some(width), Some(height)) => Some((
-                            width as u32,
-                            height as u32,
-                        )),
+                        (Some(width), Some(height)) => Some((width as u32, height as u32)),
                         _ => None,
                     };
                     let decoded = super::artifacts::decode_and_validate_png(&bytes, expected)
                         .map_err(|error| {
                             McpError::internal_error(
-                                format!("agent-tty screenshot is not a valid image: {}", error.message()),
+                                format!(
+                                    "agent-tty screenshot is not a valid image: {}",
+                                    error.message()
+                                ),
                                 Some(json!({
                                     "error_type": "media_invalid",
                                     "code": error.code(),
@@ -2102,10 +2098,7 @@ impl NvimPilotServer {
                                 })),
                             )
                         })?;
-                    let mut metadata = extra
-                        .get("metadata")
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
+                    let mut metadata = extra.get("metadata").cloned().unwrap_or_else(|| json!({}));
                     if let Some(map) = metadata.as_object_mut() {
                         map.insert("source".to_string(), json!("agent_tty_screenshot"));
                         map.insert("backend".to_string(), json!("agent_tty"));
@@ -2129,10 +2122,7 @@ impl NvimPilotServer {
                     let mut data = artifact.describe();
                     if let Some(map) = data.as_object_mut() {
                         map.insert("experiment_id".to_string(), json!(id));
-                        map.insert(
-                            "source".to_string(),
-                            json!("agent_tty_screenshot"),
-                        );
+                        map.insert("source".to_string(), json!("agent_tty_screenshot"));
                         map.insert(
                             "visual_pass".to_string(),
                             json!(decoded.non_background_pixels > 0),
@@ -2178,8 +2168,9 @@ impl NvimPilotServer {
                 Ok(CallToolResult::success(contents))
             }
             SandboxAction::ExportRecording => {
-                let id = experiment_id
-                    .ok_or_else(|| invalid_params("experiment_id is required for export_recording"))?;
+                let id = experiment_id.ok_or_else(|| {
+                    invalid_params("experiment_id is required for export_recording")
+                })?;
                 let handle = self
                     .debug_session
                     .sandbox(&id)
@@ -2201,7 +2192,9 @@ impl NvimPilotServer {
                         .reasons
                         .get("recording")
                         .cloned()
-                        .unwrap_or_else(|| "recording export capability is unavailable".to_string());
+                        .unwrap_or_else(|| {
+                            "recording export capability is unavailable".to_string()
+                        });
                     return Err(McpError::invalid_request(
                         format!("agent_tty recording export is unavailable: {reason}"),
                         Some(json!({
@@ -2216,22 +2209,21 @@ impl NvimPilotServer {
                 let budget = timeout_ms
                     .map(|ms| Duration::from_millis(ms.clamp(100, 300_000)))
                     .unwrap_or(super::agent_tty::RECORD_EXPORT_TIMEOUT);
-                let (bytes, metadata) = session.export_recording(budget).await.map_err(|error| {
-                    McpError::internal_error(
-                        format!("agent-tty recording export failed: {}", error.message),
-                        Some(json!({
-                            "error_type": "media_export_failed",
-                            "code": error.code,
-                            "message": error.message,
-                            "experiment_id": id,
-                            "backend": "agent_tty",
-                            "auto_retry": false,
-                        })),
-                    )
-                })?;
-                let captured_at_seq = metadata
-                    .get("captured_at_seq")
-                    .and_then(Value::as_i64);
+                let (bytes, metadata) =
+                    session.export_recording(budget).await.map_err(|error| {
+                        McpError::internal_error(
+                            format!("agent-tty recording export failed: {}", error.message),
+                            Some(json!({
+                                "error_type": "media_export_failed",
+                                "code": error.code,
+                                "message": error.message,
+                                "experiment_id": id,
+                                "backend": "agent_tty",
+                                "auto_retry": false,
+                            })),
+                        )
+                    })?;
+                let captured_at_seq = metadata.get("captured_at_seq").and_then(Value::as_i64);
                 let artifact = self
                     .debug_session
                     .media
@@ -2251,18 +2243,12 @@ impl NvimPilotServer {
                     map.insert("experiment_id".to_string(), json!(id));
                     map.insert("source".to_string(), json!("agent_tty_record_export"));
                     map.insert("owner_experiment".to_string(), json!(id));
-                    map.insert(
-                        "captured_at_seq".to_string(),
-                        json!(captured_at_seq),
-                    );
+                    map.insert("captured_at_seq".to_string(), json!(captured_at_seq));
                     map.insert(
                         "duration_ms".to_string(),
                         metadata.get("duration_ms").cloned().unwrap_or(Value::Null),
                     );
-                    map.insert(
-                        "media_kind".to_string(),
-                        json!("webm_recording"),
-                    );
+                    map.insert("media_kind".to_string(), json!("webm_recording"));
                     map.insert(
                         "time_mapping".to_string(),
                         json!("media is linked to the step and session sequence; no per-frame video timestamp is inferred"),
@@ -2287,9 +2273,13 @@ impl NvimPilotServer {
                 let artifact_id = artifact_id
                     .or(image_id)
                     .ok_or_else(|| invalid_params("artifact_id is required for read_media"))?;
-                let artifact = self.debug_session.media.get(&artifact_id).map_err(|error| {
-                    McpError::invalid_request(error.message(), Some(error.to_json()))
-                })?;
+                let artifact = self
+                    .debug_session
+                    .media
+                    .get(&artifact_id)
+                    .map_err(|error| {
+                        McpError::invalid_request(error.message(), Some(error.to_json()))
+                    })?;
                 let meta = envelope(
                     json!({ "session_id": self.debug_session.id() }),
                     artifact.describe(),
@@ -2332,7 +2322,9 @@ impl NvimPilotServer {
                     let recovered = session.recover(&key, budget).await.map_err(|message| {
                         McpError::invalid_request(
                             message.clone(),
-                            Some(json!({ "error_type": "invalid_control_key", "message": message })),
+                            Some(
+                                json!({ "error_type": "invalid_control_key", "message": message }),
+                            ),
                         )
                     })?;
                     if recovered.get("status").and_then(Value::as_str) != Some("sent") {
@@ -2433,14 +2425,8 @@ impl NvimPilotServer {
                             "rpc_confirmation".to_string(),
                             verification.get("rpc").cloned().unwrap_or(Value::Null),
                         );
-                        map.insert(
-                            "visual_verified".to_string(),
-                            json!(visual_verified),
-                        );
-                        map.insert(
-                            "visual_verification".to_string(),
-                            verification.clone(),
-                        );
+                        map.insert("visual_verified".to_string(), json!(visual_verified));
+                        map.insert("visual_verification".to_string(), verification.clone());
                         map.insert(
                             "visual_issue".to_string(),
                             visual_issue.clone().unwrap_or(Value::Null),
@@ -2500,7 +2486,9 @@ impl NvimPilotServer {
                             .availability
                             .get("input")
                             .and_then(|item| item.reason.clone())
-                            .unwrap_or_else(|| "terminal input capability is unavailable".to_string());
+                            .unwrap_or_else(|| {
+                                "terminal input capability is unavailable".to_string()
+                            });
                         return Err(McpError::invalid_request(
                             format!("agent_tty input is unavailable: {reason}"),
                             Some(json!({
@@ -2622,10 +2610,7 @@ impl NvimPilotServer {
                                     }
                                     _ => None,
                                 };
-                                match super::artifacts::decode_and_validate_png(
-                                    &bytes,
-                                    expected,
-                                ) {
+                                match super::artifacts::decode_and_validate_png(&bytes, expected) {
                                     Ok(decoded) => {
                                         let mut metadata = extra
                                             .get("metadata")
@@ -2636,10 +2621,7 @@ impl NvimPilotServer {
                                                 "source".to_string(),
                                                 json!("agent_tty_screenshot"),
                                             );
-                                            map.insert(
-                                                "backend".to_string(),
-                                                json!("agent_tty"),
-                                            );
+                                            map.insert("backend".to_string(), json!("agent_tty"));
                                             map.insert(
                                                 "capture_purpose".to_string(),
                                                 json!("failure_evidence"),
@@ -2665,9 +2647,7 @@ impl NvimPilotServer {
                                             })
                                             .map_err(|error| (error.code().to_string(), error.message()))
                                     }
-                                    Err(error) => {
-                                        Err((error.code().to_string(), error.message()))
-                                    }
+                                    Err(error) => Err((error.code().to_string(), error.message())),
                                 }
                             }
                             Err(error) => Err((error.code.clone(), error.message)),
@@ -2900,10 +2880,9 @@ impl NvimPilotServer {
                     .ok_or_else(|| invalid(format!("unknown experiment: {experiment_id}")))?;
                 handle.touch(now);
                 {
-                    let inner = handle
-                        .inner
-                        .try_lock()
-                        .map_err(|_| invalid("experiment is busy; retry plan after the run completes"))?;
+                    let inner = handle.inner.try_lock().map_err(|_| {
+                        invalid("experiment is busy; retry plan after the run completes")
+                    })?;
                     if inner.sandbox.is_none() {
                         return Err(invalid(format!("experiment {experiment_id} is closed")));
                     }
@@ -2930,16 +2909,11 @@ impl NvimPilotServer {
                 let mut description = plan.describe();
                 description["expires_in_ms"] = json!(plan.expires_at_ms.saturating_sub(now));
                 self.debug_session.insert_trace_plan(plan);
-                tool_result(envelope(
-                    session_target,
-                    description,
-                    Vec::new(),
-                    None,
-                ))
+                tool_result(envelope(session_target, description, Vec::new(), None))
             }
             TraceRecordAction::Start => {
-                let plan_id = plan_id
-                    .ok_or_else(|| invalid_params("plan_id is required for trace start"))?;
+                let plan_id =
+                    plan_id.ok_or_else(|| invalid_params("plan_id is required for trace start"))?;
                 let digest = trust_digest
                     .ok_or_else(|| invalid_params("trust_digest is required for trace start"))?;
                 if confirm_trusted != Some(true) {
@@ -2984,7 +2958,9 @@ impl NvimPilotServer {
                 let handle = self
                     .debug_session
                     .sandbox(&plan.experiment_id)
-                    .ok_or_else(|| invalid(format!("unknown experiment: {}", plan.experiment_id)))?;
+                    .ok_or_else(|| {
+                        invalid(format!("unknown experiment: {}", plan.experiment_id))
+                    })?;
                 handle.touch(now);
                 let recorder = Arc::new(crate::trace::TraceRecorder::new(
                     self.debug_session.next_id("trace"),
@@ -3000,7 +2976,10 @@ impl NvimPilotServer {
                 {
                     let mut inner = handle.inner.lock().await;
                     let Some(sandbox) = inner.sandbox.as_mut() else {
-                        return Err(invalid(format!("experiment {} is closed", plan.experiment_id)));
+                        return Err(invalid(format!(
+                            "experiment {} is closed",
+                            plan.experiment_id
+                        )));
                     };
                     if sandbox.spec.ui_backend().as_str() != plan.backend {
                         return Err(invalid("experiment backend changed after trace plan"));
@@ -3069,7 +3048,9 @@ impl NvimPilotServer {
                                     extra.get("width").and_then(Value::as_u64),
                                     extra.get("height").and_then(Value::as_u64),
                                 ) {
-                                    (Some(width), Some(height)) => Some((width as u32, height as u32)),
+                                    (Some(width), Some(height)) => {
+                                        Some((width as u32, height as u32))
+                                    }
                                     _ => None,
                                 };
                                 match super::artifacts::decode_and_validate_png(&bytes, expected) {
@@ -3112,18 +3093,16 @@ impl NvimPilotServer {
                 {
                     return Err(invalid_params(message));
                 }
-                let package = recorder
-                    .stop(now_rfc3339())
-                    .map_err(|message| {
-                        McpError::invalid_request(
-                            message.clone(),
-                            Some(json!({
-                                "error_type": "trace_stop_failed",
-                                "recording_id": recording_id,
-                                "message": message,
-                            })),
-                        )
-                    })?;
+                let package = recorder.stop(now_rfc3339()).map_err(|message| {
+                    McpError::invalid_request(
+                        message.clone(),
+                        Some(json!({
+                            "error_type": "trace_stop_failed",
+                            "recording_id": recording_id,
+                            "message": message,
+                        })),
+                    )
+                })?;
                 if let Some(handle) = self.debug_session.sandbox(&recorder.experiment_id) {
                     let mut inner = handle.inner.lock().await;
                     if let Some(sandbox) = inner.sandbox.as_mut() {

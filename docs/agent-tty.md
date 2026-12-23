@@ -35,6 +35,19 @@ reported as residual. The managed terminal transcript may contain typed input,
 terminal output and rendered screens, and CLI arguments can appear in the
 process list: use isolated fixtures and never type credentials.
 
+## Choosing the backend
+
+- Native `persistent` is the default for plugin, config and theme UI work
+  (grid cells, floating geometry, mode, cursor and color attributes).
+- `temporary` remains the legacy one-shot sampling default.
+- Select `agent_tty` explicitly only for terminal TUI checks. Show the plan and
+  its per-item availability first: a missing CLI, unsupported CLI/protocol
+  version, missing semantic/visual renderer, or unavailable screenshot/recording
+  capability is reported with its reason and never silently replaced by
+  another backend. Core text capability can remain available when only media
+  is missing. Refused create, resize or input returns the capability reason and
+  no session/input side effect. Never install the CLI automatically.
+
 ## Capabilities and confirmation
 
 Every `agent_tty` plan/create result includes `capabilities.availability` and
@@ -85,6 +98,17 @@ availability table and media scope. A CLI version change between `plan` and
   best-effort screenshot only after a step fails: a capture error becomes an
   `evidence_gap` warning while the original assertion result and verdict stay
   unchanged.
+
+## Trace records and offline viewing
+
+Use `debug_trace_record` (`plan`, `start` with confirmation, `status`, `stop`,
+`revoke`) to capture a failing reproduction from the same experiment without
+changing its verdict. Stop validates and writes a private trace archive with
+bounded frames/evidence and explicit gaps. Export it offline with
+`nvim-pilot trace export <archive> --output report.html` and compare runs with
+`nvim-pilot trace compare`; see the main README for CLI exit codes and viewer
+behavior. Missing media or unavailable renderer is shown as a gap; an
+exported HTML copy cannot be withdrawn.
 
 ## Migration from removed terminal fields
 

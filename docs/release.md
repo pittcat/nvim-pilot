@@ -195,3 +195,13 @@
   仍可能由平台保留至回收清理，不影响 `main` 分支历史与提交列表。
 
 本次未公开 Release、未执行 `cargo publish`。
+
+## Optional external backend and trace records
+
+The release does not bundle, download or auto-install `agent-tty`; terminal
+TUI support is an explicitly selected optional integration against the
+released 0.5.x CLI. The offline trace viewer exports are self-contained HTML
+files produced by the release binary and require no Node, browser service or
+network. Release gates run fake-CLI and archive acceptance without external
+runtime dependencies; the separate external integration job verifies the
+released CLI and real media when available.

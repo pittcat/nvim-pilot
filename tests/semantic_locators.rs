@@ -142,7 +142,11 @@ async fn locator_reports_ambiguous_stale_focus_mode_and_timeout_results()
         1500,
     )
     .await?;
-    assert_eq!(duplicate["data"]["verdict"], json!("invalid"), "{duplicate}");
+    assert_eq!(
+        duplicate["data"]["verdict"],
+        json!("invalid"),
+        "{duplicate}"
+    );
     let step = &duplicate["data"]["run"]["steps"][1];
     assert_eq!(step["result"]["error_type"], json!("locator_ambiguous"));
     assert_eq!(step["result"]["matches"], json!(2));
@@ -221,7 +225,10 @@ async fn locator_reports_ambiguous_stale_focus_mode_and_timeout_results()
     // verify the buffer was not modified by the rejected keys step.
     assert_eq!(focus["data"]["verdict"], json!("invalid"), "{focus}");
     let step = &focus["data"]["run"]["steps"][2];
-    assert_eq!(step["result"]["error_type"], json!("locator_focus_mismatch"));
+    assert_eq!(
+        step["result"]["error_type"],
+        json!("locator_focus_mismatch")
+    );
     assert_eq!(step["result"]["action_not_executed"], json!(true));
     let check = run(
         &mut session,
@@ -285,7 +292,12 @@ async fn failure_context_links_authorized_source_and_keeps_gaps_explicit()
     )
     .await?;
     // The copied file keeps its host basename in the private work directory.
-    let copied_name = source.path().file_name().unwrap().to_string_lossy().to_string();
+    let copied_name = source
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
     let report = run(
         &mut session,
         &id,
@@ -298,9 +310,16 @@ async fn failure_context_links_authorized_source_and_keeps_gaps_explicit()
     assert_eq!(report["data"]["verdict"], json!("invalid"), "{report}");
     let context = &report["data"]["run"]["failure_context"];
     assert_eq!(context["step"], json!(0));
-    assert_eq!(context["source_location"]["verified"], json!(true), "{context}");
+    assert_eq!(
+        context["source_location"]["verified"],
+        json!(true),
+        "{context}"
+    );
     assert_eq!(context["source_location"]["line"], json!(2));
-    assert_eq!(context["source_location"]["file"], json!(format!("work/{copied_name}")));
+    assert_eq!(
+        context["source_location"]["file"],
+        json!(format!("work/{copied_name}"))
+    );
     assert!(
         context["source_location"]["snippet"]
             .to_string()

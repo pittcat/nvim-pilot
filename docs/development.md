@@ -79,6 +79,19 @@ nix run .#test -- --show-output
 `IN_NIX_SHELL` environment variable is not set. If you're already in a Nix
 shell, use the commands directly without the `nix develop . --command` prefix.
 
+### Optional agent-tty and offline trace checks
+
+The default suite needs no external terminal CLI or browser. Fake-CLI tests
+cover the optional backend failure modes; real integration tests run only
+when `agent-tty` 0.5.x is explicitly available:
+
+```bash
+# Offline trace archive/viewer/CLI acceptance
+NVIM_PILOT_BIN="$PWD/target/debug/nvim-pilot" python3 tests/accept_trace_viewer.py --all --json
+# Optional external backend tests (real cases skip only when the CLI is absent)
+NVIM_PILOT_AGENT_TTY_BIN="$(command -v agent-tty)" cargo test --test agent_tty_backend -- --show-output --test-threads=1
+```
+
 ## Plugin Development
 
 For local development with `lazy.nvim`, create `.lazy.lua` in the project root:

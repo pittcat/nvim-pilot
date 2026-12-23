@@ -26,8 +26,8 @@ use crate::evidence::sha256_hex;
 use crate::server::core::NvimPilotServer;
 use crate::server::debug::recording::RecordingSession;
 use crate::server::debug::replay::{
-    AssertOp, KeyInputMode, RunContext, RunReport, Step, StepStatus,
-    run_steps_with_context, step_kind,
+    AssertOp, KeyInputMode, RunContext, RunReport, Step, StepStatus, run_steps_with_context,
+    step_kind,
 };
 use crate::server::debug::sandbox::{LaunchOptions, Sandbox, SandboxSpec, resolve};
 
@@ -1589,12 +1589,8 @@ impl Runner {
                 reduction_id: Some(reduction_id),
                 trace_recording_id: None,
             };
-            let steps_future = run_steps_with_context(
-                &sandbox,
-                &step_values,
-                step_timeout,
-                Some(&run_context),
-            );
+            let steps_future =
+                run_steps_with_context(&sandbox, &step_values, step_timeout, Some(&run_context));
             tokio::pin!(steps_future);
             loop {
                 tokio::select! {

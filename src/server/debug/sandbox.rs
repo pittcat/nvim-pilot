@@ -20,8 +20,8 @@ use super::agent_tty::{self, AgentTtySession, Availability, PreflightReport};
 use super::recovery::{self, OwnershipRecord, SandboxRoot};
 use crate::neovim::client::{Connection, NeovimClient, NeovimClientTrait};
 use crate::neovim::ui::UiRuntime;
-use crate::trace::TraceRecorder;
 use crate::server::lua_tools::convert_nvim_value_to_json;
+use crate::trace::TraceRecorder;
 
 /// The Neovim executable used for experiments. Fixed on purpose: it is not
 /// taken from the request.
@@ -466,18 +466,27 @@ impl SandboxSpec {
         let screenshot = availability("screenshot");
         let recording = availability("recording");
         let any_image = screenshot.available || recording.available;
-        let unavailable: Vec<serde_json::Value> = ["core", "text", "wait", "input", "resize", "recover", "screenshot", "recording"]
-            .iter()
-            .filter_map(|name| {
-                let item = availability(name);
-                (!item.available).then(|| {
-                    serde_json::json!({
-                        "capability": name,
-                        "reason": item.reason.unwrap_or_else(|| "unavailable".to_string()),
-                    })
+        let unavailable: Vec<serde_json::Value> = [
+            "core",
+            "text",
+            "wait",
+            "input",
+            "resize",
+            "recover",
+            "screenshot",
+            "recording",
+        ]
+        .iter()
+        .filter_map(|name| {
+            let item = availability(name);
+            (!item.available).then(|| {
+                serde_json::json!({
+                    "capability": name,
+                    "reason": item.reason.unwrap_or_else(|| "unavailable".to_string()),
                 })
             })
-            .collect();
+        })
+        .collect();
         let source_no_continuous = "agent_tty serves numbered snapshots on demand; no continuous redraw stream is declared".to_string();
         serde_json::json!({
             "mode": "agent_tty",
@@ -1400,12 +1409,18 @@ impl ResolvedInput {
                 for item in &report.unavailable {
                     risks.push(format!(
                         "agent_tty capability unavailable: {} ({})",
-                        item.get("capability").and_then(Value::as_str).unwrap_or("unknown"),
-                        item.get("reason").and_then(Value::as_str).unwrap_or("no reason")
+                        item.get("capability")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown"),
+                        item.get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("no reason")
                     ));
                 }
             } else {
-                risks.push("agent_tty CLI was not probed; creation will refuse to start.".to_string());
+                risks.push(
+                    "agent_tty CLI was not probed; creation will refuse to start.".to_string(),
+                );
             }
         }
         for warning in &inventory.warnings {
@@ -1449,9 +1464,7 @@ impl ResolvedInput {
             rows: spec.rows(),
             cols: spec.cols(),
             capabilities: spec.capabilities_with_preflight(preflight),
-            agent_tty: preflight.map(|report| {
-                serde_json::to_value(report).unwrap_or(Value::Null)
-            }),
+            agent_tty: preflight.map(|report| serde_json::to_value(report).unwrap_or(Value::Null)),
         }
     }
 }
@@ -1663,10 +1676,10 @@ impl Drop for Pending {
     fn drop(&mut self) {
         if let Some(session) = self.agent_tty.take() {
             let shutdown = session.shutdown_blocking();
-            if !shutdown.process_reaped {
-                if let Some(root) = self.root.take() {
-                    root.preserve();
-                }
+            if !shutdown.process_reaped
+                && let Some(root) = self.root.take()
+            {
+                root.preserve();
             }
         }
         if let Some(mut child) = self.child.take() {
@@ -2272,11 +2285,13 @@ async fn launch(
             return Err(("agent_tty_preflight", reason));
         }
         let program = agent_tty::resolve_program().map_err(|error| {
-            ("agent_tty_cli", format!("agent-tty executable unavailable: {}", error.message))
+            (
+                "agent_tty_cli",
+                format!("agent-tty executable unavailable: {}", error.message),
+            )
         })?;
-        let nvim_program = agent_tty::resolve_nvim_program().map_err(|error| {
-            ("agent_tty_cli", error.message)
-        })?;
+        let nvim_program =
+            agent_tty::resolve_nvim_program().map_err(|error| ("agent_tty_cli", error.message))?;
         agent_tty_program = Some(nvim_program.clone());
         let agent_home = root_path.join("agent-tty-home");
         std::fs::create_dir_all(&agent_home).map_err(|error| {
@@ -2345,12 +2360,9 @@ async fn launch(
             Err(error) => {
                 // A lost create response is checked only inside this private
                 // home; creation is never retried.
-                let notes = agent_tty::cleanup_private_home(
-                    &program,
-                    &agent_home,
-                    Duration::from_secs(5),
-                )
-                .await;
+                let notes =
+                    agent_tty::cleanup_private_home(&program, &agent_home, Duration::from_secs(5))
+                        .await;
                 let unconfirmed = notes
                     .iter()
                     .any(|note| note.contains("uncertain") || note.contains("could not"));
@@ -2645,9 +2657,9 @@ async fn launch(
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
             if !program_name.is_empty()
-                && !argv
-                    .iter()
-                    .any(|arg| arg == &program.display().to_string() || arg.ends_with(&program_name))
+                && !argv.iter().any(|arg| {
+                    arg == &program.display().to_string() || arg.ends_with(&program_name)
+                })
             {
                 let _ = client.disconnect().await;
                 return Err((

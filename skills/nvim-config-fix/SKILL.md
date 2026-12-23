@@ -30,6 +30,10 @@ explicitly authorized host task.
   private directory.
 - **输出 diff 建议**: the deliverable is a unified diff (or exact
   before/after snippets with file paths) that the user can apply themselves.
+- **Keep the default native scope**: use native `temporary`/`persistent`
+  sandboxes. This skill never auto-enables `agent_tty` or terminal capture;
+  terminal input/screenshot requires the user's explicit separate approval of
+  its plan, capability availability, transcript warning and `trust_digest`.
 - Process isolation is not permission isolation. Sandbox modes that execute
   caller configuration, and clean/minimal runs with `seed_data_from` or
   `data_dirs`, require `confirm_trusted: true` and `trust_digest` equal to the
@@ -149,7 +153,12 @@ copy/sandbox and proven with matching failure and pass evidence.
 - A rendering/layout difference between copies: capture the same fixed frame
   from each experiment (or read each experiment's own screen resource) and
   use region/`text_at`/per-line `pattern` evidence to separate a rendering
-  problem from a configuration problem before proposing a change.
+  problem from a configuration problem before proposing a change. Failure
+  evidence may carry `failure_context` with an authorized source location and
+  explicit gaps; do not attribute outside paths or infer causality. For offline
+  review, opt in to `debug_trace_record` with separate confirmation and export
+  it with `nvim-pilot trace export`; never auto-record or auto-enable terminal
+  backends.
 
 Read `references/ui-automation.md` for shared backend, region, evidence and
 recovery rules. Reproduce the copy's visible behavior with batch steps

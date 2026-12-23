@@ -152,7 +152,7 @@ All of these must hold; missing any one means observation or
    step. Recorded capture drafts reject this field with
    `draft_auto_dismiss_forbidden`.
 4. **Experiment UI proof:** experiment steps require an exclusive input
-   surface (`ui_backend: "persistent"` or a managed terminal backend) and
+   surface (`ui_backend: "persistent"` or an explicitly selected `agent_tty` backend) and
    still require a fresh baseline without a prompt. Sandboxes are never
    exposed as ordinary `connection_id` values.
 
@@ -206,7 +206,7 @@ Use `debug_reproduce_issue` or `debug_sandbox` `action: "run"` with a direct
 ```
 
 Use only after reading the plan and confirming trust, with a persistent or
-terminal UI backend. The step result keeps the normal `returned`/`count` or
+terminal UI backend (`agent_tty`). The step result keeps the normal `returned`/`count` or
 `executed` shape and appends `action` evidence. Draft steps generated from
 live capture never inherit authorization; replay direct steps only.
 

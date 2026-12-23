@@ -562,10 +562,7 @@ async fn exercise_contract(
             assert!(text.contains(needle), "missing {needle} in {text}");
         }
     }
-    for (action, replacement) in [
-        ("terminal_input", "input"),
-        ("terminal_resize", "resize"),
-    ] {
+    for (action, replacement) in [("terminal_input", "input"), ("terminal_resize", "resize")] {
         let error = transport
             .call(
                 "debug_sandbox",

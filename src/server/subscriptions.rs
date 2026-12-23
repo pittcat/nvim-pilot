@@ -649,27 +649,18 @@ impl SubscriptionManager {
                 return Ok(());
             }
         }
-        let initial_signature = current_screen_signature(&ui)
-            .await
-            .map_err(|_| {
-                McpError::resource_not_found(
-                    "sandbox_screen_unavailable",
-                    Some(json!({ "error_type": "source_lost" })),
-                )
-            })?;
+        let initial_signature = current_screen_signature(&ui).await.map_err(|_| {
+            McpError::resource_not_found(
+                "sandbox_screen_unavailable",
+                Some(json!({ "error_type": "source_lost" })),
+            )
+        })?;
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let peer = context.peer.clone();
         let task_uri = uri.clone();
         let task_ui = ui;
         let handle = tokio::spawn(async move {
-            run_sandbox_screen_task(
-                task_ui,
-                task_uri,
-                peer,
-                cancel_rx,
-                initial_signature,
-            )
-            .await;
+            run_sandbox_screen_task(task_ui, task_uri, peer, cancel_rx, initial_signature).await;
         });
         self.inner
             .entries

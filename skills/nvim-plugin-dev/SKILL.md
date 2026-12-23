@@ -325,6 +325,19 @@ call/breakpoint evidence, keep only authorized files/variables, respect
 - Invalid key sequence: the step fails with the original sequence and later
   steps do not run.
 
+## Reproducible failure trace
+
+For a failure that needs offline review, explicitly plan and start a trace
+on the experiment with `debug_trace_record` (`plan`, then `start` with
+`confirm_trusted: true`, the returned `plan_id` and `trust_digest`), run the
+reproducing steps, and call `stop`. Stop returns a validated private archive
+(`package_id`, `package_path`, integrity and gaps); export it with
+`nvim-pilot trace export` and open the self-contained HTML offline. Show the
+plan warning that exported copies cannot be withdrawn after sharing. Text
+frames are optional (`include_text_frames`), media is opt-in
+(`include_media`), and revocation clears unpublished data; missing evidence
+is displayed as a gap rather than inferred.
+
 ## Command output capture and guarded prompt recovery
 
 Read `references/interaction-state.md` before driving a plugin command that
@@ -332,9 +345,8 @@ may pause. Capture non-interactive output with a bounded
 `nvim_exec2(..., { output = true })` call instead of changing global message
 options. For a known interactive update, preflight with `get_editor_state`,
 then use monitored `exec_lua` or a directly submitted `lua`/`command` step
-with `auto_dismiss: true`. Experiment dismissal requires a persistent or
-managed terminal UI backend, a fresh baseline without an existing prompt and
-a direct step; recorded drafts reject the field with
+with `auto_dismiss: true`. Experiment dismissal requires a persistent or explicit `agent_tty` backend, a
+fresh baseline without an existing prompt and a direct step; recorded drafts reject the field with
 `draft_auto_dismiss_forbidden`. Report the step `action` evidence and verify
 the next confirmation selector stays unanswered. Exercise manual Enter, a
 second prompt, a timer switching prompts, revocation, cancellation, timeout
@@ -425,11 +437,18 @@ frames rather than a fixed delay:
    exact target, permissions and finite TTL through the local `nvim-pilot.ui`
    prompt. A revoked/expired/disconnected grant stops input immediately; never
    use `exec_lua` to work around an authorization refusal.
-3. For terminal/font/color behavior or blocked RPC, use a separate PTY or
-   Kitty experiment and the independent `observe_terminal`/`capture`/
-   `recover` actions. Capture evidence is session-scoped; read bytes only with
-   `read_image`; never retry uncertain input automatically and recover only by
-   sending one explicitly selected control key.
+3. Run the same fixture in the two supported modes when terminal behavior
+   matters: native `persistent` for grid/floating-window assertions, and an
+   explicit `agent_tty` experiment for terminal TUI checks. `agent_tty` needs
+   the separately installed released CLI; show its plan, capability
+   availability, transcript warning and digest, and require
+   `confirm_trusted: true` with the matching `trust_digest`. Missing CLI,
+   renderer or media capability is reported with its reason and never falls
+   back to another backend. Use `observe_terminal`, `capture`, `read_image`,
+   `export_recording`, `read_media` and `recover` through the independent
+   control path; never retry uncertain input automatically and recover only by
+   sending one selected control key. A resize mismatch returns both snapshot
+   and RPC evidence and makes visual assertions fail.
 4. Use `debug_check_health` summary to locate plugin loading, messages and
    real report errors; missing lazy.nvim or deferred loading is not reported
    as a load failure.
@@ -438,10 +457,15 @@ Read `references/ui-automation.md` for the shared scenario and recovery
 contract. When driving the UI:
 
 - Choose the backend from the task and capability declaration: `persistent`
-  for grid/floating windows, `pty` for no-desktop terminal behavior, `kitty`
-  only when real window rendering is required and available. A missing Kitty
-  or desktop is reported as blocked; do not substitute PTY and claim native
-  rendering passed.
+  for grid/floating windows and colors; `temporary` only for legacy one-shot
+  sampling; `agent_tty` only explicitly for terminal TUI checks with its plan
+  confirmation. Report missing CLI/renderer/media reasons instead of
+  substituting another backend.
+- Use optional read-only locators for window/buffer/filetype/float/focus checks
+  before keys or assertions; zero matches wait within the step deadline,
+  multiple matches return candidates and failed locators perform no input.
+  Failures expose `failure_context`, source locations only inside authorized
+  experiment files, and explicit event gaps without inferred causality.
 - Prefer one `run` with ordered `keys`, `screen_wait`, `screen_diff` and
   `screen_assert` steps; stop at the first failure (`failed_index`) and never
   replace conditional waits with fixed sleeps. Use `step:N` references for

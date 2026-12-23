@@ -169,7 +169,10 @@ impl McpSession {
             if let Some(error) = value.get("error") {
                 return Err(error.to_string());
             }
-            return Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null));
+            return Ok(value
+                .get("result")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null));
         }
     }
 

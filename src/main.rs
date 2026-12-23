@@ -419,7 +419,11 @@ fn run_trace(command: TraceCommand) -> Result<(), Box<dyn std::error::Error>> {
             output,
             compact,
         } => export_cli(&archive, &output, compact)?,
-        TraceCommand::Compare { left, right, output } => compare_cli(&left, &right, &output)?,
+        TraceCommand::Compare {
+            left,
+            right,
+            output,
+        } => compare_cli(&left, &right, &output)?,
     };
     println!("{}", serde_json::to_string_pretty(&summary)?);
     if code == 4 {

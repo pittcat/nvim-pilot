@@ -25,8 +25,10 @@ modes are supported.
 ## UI automation and terminal evidence
 
 - One batch `debug_sandbox` `action: "run"` replays keys, waits, assertions,
-  diffs and resizes across Persistent UI, PTY and real Kitty backends. The run
-  stops at the first failing step and reports `failed_index`.
+  diffs and resizes on the native persistent Grid backend (and legacy
+  temporary sampling). The run stops at the first failing step and reports
+  `failed_index` plus `failure_context` with authorized source locations,
+  explicit event gaps and only explicitly supplied relation ids.
 - `screen_wait` supports text present/absent, change, next refresh and idle
   conditions with bounded deadlines; `pattern` matches per line inside a
   screen or zero-based right-open `region`. `screen_assert` covers whole
@@ -34,33 +36,50 @@ modes are supported.
   current-page floating windows. Failure evidence comes from the same frame
   (`frame_id`, `backend`, `step`, `position`, `expected`, `actual`,
   `elapsed_ms`, bounded `excerpt` up to 5 lines / 4 KiB).
+- Shared read-only locators on query, wait, assert and keys steps resolve by
+  window, buffer, filetype, float attributes, focus or mode. Zero matches wait
+  within the remaining deadline, multiple matches return candidates, stale
+  handles fail explicitly and keys never send input on locator failure.
 - Within one run, `step:N` references name frames produced by completed steps
   (forward, non-frame and cross-batch references are rejected). Explicit
   `frame_id` references remain immutable; history is bounded to 32 frames and
   16 MiB with explicit eviction errors.
-- Persistent grid, PTY VT screen and Kitty visible-text backends publish frames
-  into the same history. Capability declarations report `refresh_basis`
-  (`flush`, `parsed_output` or `observable_change`), cursor availability and
-  unsupported terminal operations (float geometry, mode, missing cursor).
-- `debug_sandbox`, `debug_reproduce_issue` and `debug_ui` return
-  `structuredContent` from the same envelope object as the JSON text block and
-  declare `outputSchema`; old text-only clients keep working and `read_image`
-  preserves the JSON metadata then image block order.
+- Native persistent frames report `refresh_basis: "flush"` with grid cells,
+  float geometry and mode assertions. Temporary sampling remains the legacy
+  default. Terminal TUI checks are an explicit optional `agent_tty` backend
+  using the separately installed released `agent-tty` CLI: plan/create report
+  per-item `capabilities.availability` with reasons, require
+  `confirm_trusted: true` plus `trust_digest`, and never fall back to another
+  backend. It serves numbered snapshots on demand (`sampled: true`,
+  `continuous: false`), validates resize snapshots against RPC-confirmed
+  screen text, sends input once without automatic retry and keeps independent
+  observe/recover paths outside the run lock. Missing CLI/renderer or media
+  capability is reported with its reason.
+- Removed built-in PTY/Kitty/VT100 implementations, the old `terminal`
+  selection field and old `terminal_input`/`terminal_resize` actions are
+  rejected before side effects with migration hints. Real desktop pixel
+  capture has no replacement. Optional `agent_tty` screenshots and short WebM
+  exports become bounded session-scoped artifacts (`capture`, `read_image`,
+  `export_recording`, `read_media`); corrupt, symlinked, escaped or expired
+  artifacts are rejected.
+- `debug_sandbox`, `debug_reproduce_issue`, `debug_ui` and
+  `debug_trace_record` return `structuredContent` from the same envelope
+  object as the JSON text block and declare `outputSchema`; old text-only
+  clients keep working and `read_image` preserves the JSON metadata then image
+  block order.
 - Screen resources `nvim://sandbox/{id}/screen` and
   `nvim://sandbox/{id}/frames/{frame_id}` are read-only, session-isolated and
   do not renew TTL; only current-session managed experiments are listed.
-  Subscribe only to `.../screen`; notifications coalesce and re-reading gives
-  the authoritative snapshot. Fixed frames stay immutable; truncation returns
-  `frame_id` and `next_cursor` for fixed-frame pagination.
+  Subscribe only to persistent `.../screen`; notifications coalesce and
+  re-reading gives the authoritative snapshot. `agent_tty` screen reads take
+  fresh numbered snapshots and continuous subscriptions fail explicitly.
+  Fixed frames stay immutable; truncation returns `frame_id` and
+  `next_cursor` for fixed-frame pagination.
 - Authorized live UI access via `debug_ui` with local `nvim-pilot.ui` consent,
   scoped observe/input permissions, finite TTL, revocation and cleanup that
   preserves the working instance.
 - Health summaries (`debug_check_health` with `summary: true`) distinguishing
   missing components, collection failures, partial failure and real errors.
-- Managed PTY and dedicated Kitty terminal experiments with independent
-  observe/input/resize/recover paths, deterministic PTY PNG rendering with
-  glyph coverage reporting, session-scoped native window capture and bounded
-  image artifacts.
 
 Example batch interaction (see each skill's `references/ui-automation.md`):
 
@@ -86,6 +105,25 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
   ]
 }
 ```
+
+## Offline trace recording and viewer
+
+- `debug_trace_record` provides explicit `plan`/`start`/`status`/`stop`/`revoke`
+  controls for one session-owned experiment: plan binds scope, budgets and
+  digest; start requires `confirm_trusted: true` plus `plan_id`/`trust_digest`;
+  stop validates and atomically writes a private `.trace.zip` archive without
+  changing step verdicts; revoke clears unpublished data.
+- `nvim-pilot trace validate <archive>` verifies strict ZIP structure, bounded
+  entries, SHA-256 integrity, frame/evidence references and bounded JSON.
+  `trace export <archive> --output report.html [--compact]` writes a
+  self-contained offline HTML viewer (strict CSP, no network) with first-failure
+  selection, keyboard navigation, filtering, before/after grids, assertion and
+  source evidence, explicit gaps and approved PNG assets. `trace compare
+  before.zip after.zip --output compare.html` pairs logical checkpoints
+  without hard-matching array indices. Exit codes: 0 complete, 2 arguments,
+  3 invalid archive, 4 incomplete but viewable, 5 I/O or output already exists.
+  WebM recordings are delivered as sibling attachments referenced as plain
+  metadata and never loaded by the page.
 
 ## Theme development and color inspection
 

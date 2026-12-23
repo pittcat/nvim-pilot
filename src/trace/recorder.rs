@@ -17,8 +17,8 @@ use super::{
 use crate::evidence::sha256_hex;
 use crate::neovim::ui::Frame;
 use crate::server::debug::recovery::random_hex;
-use crate::server::debug::sandbox::Sandbox;
 use crate::server::debug::replay::{Step, StepOutcome};
+use crate::server::debug::sandbox::Sandbox;
 
 pub const DEFAULT_TTL_MS: u64 = 300_000;
 pub const MAX_TTL_MS: u64 = 1_800_000;
@@ -239,12 +239,7 @@ fn truncate(value: &str, max: usize) -> String {
     format!("{}…[truncated {} bytes]", &value[..end], value.len() - end)
 }
 
-fn frame_json(
-    frame: &Frame,
-    run_id: &str,
-    experiment_id: &str,
-    backend: &str,
-) -> (String, Value) {
+fn frame_json(frame: &Frame, run_id: &str, experiment_id: &str, backend: &str) -> (String, Value) {
     let key = if frame.frame_id.is_empty() {
         format!(
             "{run_id}:{experiment_id}:g{}:s{}",
@@ -385,7 +380,12 @@ impl TraceRecorder {
         })
     }
 
-    fn ensure_capacity(state: &mut RecorderState, incoming: usize, max_bytes: usize, max_events: usize) {
+    fn ensure_capacity(
+        state: &mut RecorderState,
+        incoming: usize,
+        max_bytes: usize,
+        max_events: usize,
+    ) {
         let mut dropped: Vec<u64> = Vec::new();
         while state.events.len() >= max_events || state.bytes + incoming > max_bytes {
             if state.events.is_empty() {
@@ -403,7 +403,9 @@ impl TraceRecorder {
             if let Some(seq) = removed.get("seq").and_then(Value::as_u64) {
                 dropped.push(seq);
             }
-            let bytes = serde_json::to_vec(&removed).map(|value| value.len()).unwrap_or(0);
+            let bytes = serde_json::to_vec(&removed)
+                .map(|value| value.len())
+                .unwrap_or(0);
             state.bytes = state.bytes.saturating_sub(bytes);
             state.dropped_events += 1;
         }
@@ -525,21 +527,28 @@ impl TraceRecorder {
         });
         let mut gaps = frame_gaps;
         gaps.extend(state.gaps.clone());
-        if !gaps.is_empty() {
-            if let Some(map) = event.as_object().cloned() {
-                let mut event = Value::Object(map);
-                event["gaps"] = json!(gaps);
-                self.insert_event(&mut state, event);
-                return;
-            }
+        if !gaps.is_empty()
+            && let Some(map) = event.as_object().cloned()
+        {
+            let mut event = Value::Object(map);
+            event["gaps"] = json!(gaps);
+            self.insert_event(&mut state, event);
+            return;
         }
         self.insert_event(&mut state, event);
         let _ = sandbox;
     }
 
     fn insert_event(&self, state: &mut RecorderState, event: Value) {
-        let bytes = serde_json::to_vec(&event).map(|value| value.len()).unwrap_or(0);
-        Self::ensure_capacity(state, bytes, self.options.max_bytes, self.options.max_events);
+        let bytes = serde_json::to_vec(&event)
+            .map(|value| value.len())
+            .unwrap_or(0);
+        Self::ensure_capacity(
+            state,
+            bytes,
+            self.options.max_bytes,
+            self.options.max_events,
+        );
         if bytes > self.options.max_bytes || state.bytes + bytes > self.options.max_bytes {
             state.dropped_events += 1;
             let seq = event.get("seq").and_then(Value::as_u64).unwrap_or(0);
@@ -564,11 +573,10 @@ impl TraceRecorder {
         if state.status != RecorderStatus::Active {
             return;
         }
-        let Some(event) = state
-            .events
-            .iter_mut()
-            .rev()
-            .find(|event| event.get("step_index").and_then(Value::as_u64) == Some(index as u64))
+        let Some(event) =
+            state.events.iter_mut().rev().find(|event| {
+                event.get("step_index").and_then(Value::as_u64) == Some(index as u64)
+            })
         else {
             return;
         };
@@ -630,7 +638,9 @@ impl TraceRecorder {
             return Err("recording is not active".to_string());
         }
         if bytes.len() > MAX_MEDIA_BYTES {
-            return Err(format!("asset {name} exceeds the {MAX_MEDIA_BYTES} byte limit"));
+            return Err(format!(
+                "asset {name} exceeds the {MAX_MEDIA_BYTES} byte limit"
+            ));
         }
         let safe: String = name
             .chars()
@@ -873,8 +883,9 @@ fn private_trace_directory() -> Result<std::path::PathBuf, String> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-                    .map_err(|error| format!("cannot secure trace directory {}: {error}", path.display()))?;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).map_err(
+                    |error| format!("cannot secure trace directory {}: {error}", path.display()),
+                )?;
             }
         }
         Err(error) => {

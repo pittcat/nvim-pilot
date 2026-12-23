@@ -587,17 +587,18 @@ markers. Truncated responses never claim to be complete.
 - **`debug_sandbox`**: Manage isolated Neovim instances and run steps
   - Parameters: `action` (`plan`, `create`, `list`, `destroy`, `run`,
     `compare`, `reload`, `observe_terminal`, `capture`, `read_image`,
-    `recover`, `resize`, `input`, `list_orphans`, `cleanup_orphan`),
-    `experiment_id`, `other_experiment_id`, `candidate_id`,
-    `cleanup_digest`, `confirm_cleanup`, `mode` (`clean`, `minimal`, `user_config`,
-    `custom`, `bisect`), `config_path`, `plugin_dirs`, `files`, `plugins`,
-    `label`, `confirm_trusted`, `trust_digest`, `steps`, `timeout_ms`,
+    `export_recording`, `read_media`, `recover`, `resize`, `input`,
+    `list_orphans`, `cleanup_orphan`), `experiment_id`,
+    `other_experiment_id`, `candidate_id`, `cleanup_digest`,
+    `confirm_cleanup`, `mode` (`clean`, `minimal`, `user_config`, `custom`,
+    `bisect`), `config_path`, `plugin_dirs`, `files`, `plugins`, `label`,
+    `confirm_trusted`, `trust_digest`, `steps`, `timeout_ms`,
     `seed_data_from`, `data_dirs`, `allow_network`, `startup_timeout_ms`,
     `ttl_ms`, `plugin_source`, `module_prefixes`, `setup`, `ui_backend`
-    (`temporary` default, `persistent`, `pty`, `kitty`), `rows` (default 24,
-    maximum 200), `cols` (default 80, maximum 500), `terminal` (`pty` or
-    `kitty`; equivalent explicit selection), `image_id`, `control_key`,
-    `keys`, `key_mode`, `idle_ms`, `cursor`, `limit`
+    (`temporary` default, `persistent`, `agent_tty`), `rows` (default 24,
+    maximum 200), `cols` (default 80, maximum 500), `terminal` (removed
+    legacy field, rejected), `image_id`, `artifact_id`, `capture_on_failure`,
+    `control_key`, `keys`, `key_mode`, `idle_ms`, `cursor`, `limit`
   - Returns: the plan with entry points, risks, `trust_digest`,
     `requires_confirmation`, `data_sources`, `network_allowed`,
     `network_boundary`, `isolation_not_guaranteed`, plugin inventory
@@ -700,20 +701,26 @@ markers. Truncated responses never claim to be complete.
       and cleaning up listeners and temporary buffers. A `TextChanged`
       timing difference remains unverified until its event order is observed.
     - **UI backends and capabilities**: `ui_backend: "temporary"` keeps the
-      legacy temporary one-shot grid sampling for `screen` and preserves the
-      80x24 default and old call behavior. `persistent` subscribes to redraw
-      before attaching, attaches once at create, keeps an ordered bounded
-      frame history across calls, and only changes size through an explicit
-      resize request; old-size flushes never satisfy a new-size wait. `pty`
-      launches a real TUI in a managed pseudo-terminal (managed isolated XDG
-      and listening socket, no headless flag) and exposes `observe_terminal`,
-      `terminal_input`, `resize`, `capture`, `read_image` and `recover`.
-      `kitty` runs a dedicated Kitty instance with a private control socket
-      and single verified window; native window capture is reported with its
-      source and never falls back to a simulated image. Create returns the
-      actually declared `capabilities`; unsupported capabilities fail before
-      side effects. UI backend, rows, cols and terminal selection are bound
-      into the plan and `trust_digest`.
+      legacy one-shot grid sampling for `screen`. `persistent` subscribes to
+      redraw before attaching, attaches once at create, keeps an ordered
+      bounded frame history across calls, and supports explicit resize plus
+      native grid/float/mode/cursor/color assertions and screen
+      subscriptions. `agent_tty` is optional and uses the separately installed
+      released `agent-tty` CLI through fixed subcommands and JSON envelopes;
+      plan/create probe its version, protocol, runtime and doctor capabilities
+      and report `capabilities.availability` (`core`, `text`, `wait`, `input`,
+      `resize`, `recover`, `screenshot`, `recording`) with missing reasons.
+      Missing CLI/renderer/media is never replaced by another backend. It
+      always requires `confirm_trusted: true` and matching `trust_digest`
+      (bound to backend, CLI/protocol version, runtime, renderer set,
+      availability and media scope), even in clean mode; changing the CLI
+      version between plan and create invalidates the digest. Its private
+      home/session ownership is recorded before creation, the RPC instance is
+      verified by private socket argv and session status, and the agent-tty
+      host PID is never used as the Neovim PID. Removed legacy backends
+      (`pty`, `kitty`, `desktop`, `real_terminal`), the old `terminal`
+      selection field and old `terminal_input`/`terminal_resize` action names
+      are rejected before side effects with migration hints.
     - **Frames, history and waits**: frame references bind the MCP session,
       experiment, target generation and monotonic sequence. Each history
       keeps at most 32 frames or 16 MiB (oldest evicted first); current frames
@@ -726,27 +733,41 @@ markers. Truncated responses never claim to be complete.
       frame in order, check the current frame first, and report timeout with
       the condition and last trusted frame summary; next-refresh allows
       identical content, changed requires a visible difference after the
-      baseline, and idle resets on every refresh.
-    - **Terminal evidence**: independent actions `observe_terminal`,
-      `terminal_input`, `resize`, `recover` and `capture` access the managed
-      terminal handle outside the run operation lock, so they still work
-      while a run holds the lock and Neovim RPC is blocked. `recover` sends
-      only one explicitly selected control key (`enter`, `ctrl-c`,
-      `ctrl-d`, `escape`, `tab`, ...), never replays earlier input and
-      reports uncertain outcomes without automatic retry. `terminal_input`
-      writes bytes once through the serialized writer and reports
-      `accepted_bytes`, `status: "uncertain"` and `auto_retry: false` on
-      partial writes/EIO. Invalid/zero/oversized dimensions are rejected
-      before allocation or ioctl. `capture` stores a PNG artifact in the
-      owning MCP session; default results carry metadata and `image_id` only.
-      `read_image` is the explicit path that returns MCP image content and
-      only resolves in the owning session, until eviction or experiment
-      destruction. Single images are limited to 8 MiB and 16 million pixels;
-      the session holds at most 32 MiB and evicts oldest images; metadata,
-      errors and default logs never include PNG bytes, absolute paths or
-      screen text. PTY images are deterministic simulated renders with fixed
-      font/cell metrics and report missing glyph coverage instead of
-      accepting tofu; desktop images report a native source.
+      baseline, and idle resets on every refresh. `agent_tty` provides
+      numbered snapshots on demand (`sampled: true`, `continuous: false`); a
+      newer snapshot sequence is required for next-refresh, stale sequences
+      are rejected, and no continuous screen subscription is declared.
+    - **Semantic locators and failure context**: `query`, `wait`, `assert` and
+      `keys` steps accept a read-only `locator` (window, buffer, filetype,
+      float, relative, anchor, float_title, bufname_contains, focused, mode).
+      Zero matches wait within the remaining step deadline; multiple matches
+      return `locator_ambiguous` candidates; invalid handles return
+      `stale_window_handle`; focus/mode mismatches return explicit evidence.
+      `keys` verifies target/focus before input and sends nothing on locator
+      failure. Explicit `normal`/`insert` modes remain Neovim editor
+      operations; terminal key input uses `input`. Failed runs include
+      `failure_context` with authorized relative source locations and bounded
+      snippets, Lua messages, explicit event gaps and only explicitly supplied
+      relation ids; outside paths are omitted and gaps never infer causality.
+    - **Terminal evidence (agent_tty)**: independent actions
+      `observe_terminal`, `input`, `resize`, `recover`, `capture`,
+      `export_recording` and `read_media` use the owned external session
+      outside the run lock. Literal text and key tokens are sent once through
+      serialized CLI calls; an uncertain acknowledgement reports accepted
+      bytes, `uncertain` and `auto_retry: false` without replay. `recover`
+      sends one whitelisted control key (`enter`, `ctrl-c`, `ctrl-d`,
+      `escape`, `tab`). `resize` reads a post-resize snapshot and compares it
+      with RPC-confirmed screen text; a mismatch returns both evidences,
+      `visual_issue` and makes visual assertions fail with
+      `visual_evidence_incomplete` (no automatic redraw key). `capture`
+      validates an exported PNG into the bounded session image store;
+      `export_recording` validates a bounded WebM into an expiring session
+      media reference (with source sequence range and no inferred video
+      timestamps); `read_image` and `read_media` are owner-session only, with
+      corrupt, symlinked, escaped and expired artifacts rejected. A run with
+      `capture_on_failure: true` attempts a best-effort screenshot after a
+      failure: failure becomes an `evidence_gap` warning while the original
+      assertion result/verdict stays unchanged.
     - **Steps**: `open` accepts only files inside the experiment's private
       directory. `destroy` asks the instance to quit, kills and reaps it if
       needed, then removes the private directory and its session images. The
@@ -1122,7 +1143,7 @@ markers. Truncated responses never claim to be complete.
   This executes arbitrary code in the experiment with the current user's
   permissions and side effects. An optional `auto_dismiss` boolean requests
   guarded dismissal of a confirmed hit-enter prompt for a directly submitted
-  step; it requires a persistent or terminal UI backend, a fresh baseline
+  step; it requires a persistent or explicit agent_tty backend, a fresh baseline
   without an existing prompt and appends `action` evidence to the result.
   Recorded capture drafts reject the field with
   `draft_auto_dismiss_forbidden`
@@ -1136,9 +1157,11 @@ markers. Truncated responses never claim to be complete.
   `setup`); returns `reloaded`, `skipped` and `errors`. This clears the
   module cache but not source visibility or residual side effects; check
   whether a clean restart is required after failed loads or dependency fixes
-- `keys`: simulate input (`keys`, `mode`: `input` default via `nvim_input`,
-  `normal` via `normal!`, `insert` literal text); the result echoes `mode`,
-  `keys` and `sent`, and an invalid key name fails inside the step
+- `keys`: simulate input (`keys`, `mode`: `input` default via `nvim_input` or
+  serialized agent_tty CLI input, `normal` via `normal!`, `insert` literal
+  text); optional `locator` checks target/focus before input; the result
+  echoes `mode`, `keys` and `sent`, and an invalid key name fails inside the
+  step without input
 - `tests`: run the test runner in a separate process (`runner`, `file`,
   `timeout_ms`, `cursor`, `limit`); the result includes counts, failures,
   `report_path`, `page` and timeout/parse flags
@@ -1184,15 +1207,17 @@ markers. Truncated responses never claim to be complete.
   observation fails as `inconsistent_observation`. Failures return the step
   index, frame/window evidence, actual, expected and evidence source, and end
   the run before later edit steps.
-- `resize`: explicitly resize a persistent UI or managed terminal
-  (`width`/`cols`, `height`/`rows`) and wait for the actual reported size.
-- `query`: run a read-only probe (`probe`, `params`); probes include
+- `resize`: explicitly resize a persistent UI or an explicit agent_tty
+  session (`width`/`cols`, `height`/`rows`); agent_tty verifies the visual
+  snapshot against RPC-confirmed screen text and reports both evidences on
+  mismatch.
+- `query`: run a read-only probe (`probe`, `params`, optional `locator`); probes include
   `keymap`, `option`, `autocmd`, `command`, `runtime`, `plugin`, `lsp`,
   `treesitter`, `highlight`, `messages`, `environment`, `window`, `floats`,
   `complete`, `extmarks` and `statusline`. `floats` returns current-tabpage
   windows/floats, geometry, visibility and occlusion evidence.
 - `assert`: compare a probe result or a Lua expression (`query` or `lua`,
-  `path`, `op`, `value`, `message`)
+  `path`, `op`, `value`, `message`, optional `locator`)
 
 Assertion operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains`,
 `truthy`, `falsy`, `exists`.
@@ -1247,7 +1272,7 @@ index values; unknown colors keep a reason instead of inventing a value.
 
 - **`theme_get_screen`**: Read a fixed persistent sandbox frame with colors
   - Parameters: `experiment_id`, optional `frame_id`, optional `region` (`row`, `col`, `width`, `height` zero-based display-cell rectangle, right-open), optional `cursor`, optional `limit` (lines per page, default 50, maximum 200)
-  - Reads an existing experiment owned by the current MCP session only; cross-session and unknown experiment ids return the same `experiment_unavailable` error. Only the `persistent` UI backend carries frozen highlight attribute tables; PTY, Kitty, temporary or frames without color data return `unsupported_capability`. A destroyed experiment in this session reports `experiment_closed`, an expired one `experiment_expired`, and frame references report `cross_experiment_frame`, `stale_generation`, `frame_evicted` or `no_frame` explicitly
+  - Reads an existing experiment owned by the current MCP session only; cross-session and unknown experiment ids return the same `experiment_unavailable` error. Only the `persistent` UI backend carries frozen highlight attribute tables; `agent_tty`, temporary or frames without color data return `unsupported_capability`. A destroyed experiment in this session reports `experiment_closed`, an expired one `experiment_expired`, and frame references report `cross_experiment_frame`, `stale_generation`, `frame_evicted` or `no_frame` explicitly
   - Returns `frame_id`, sequence and generation, frame size, validated region, cursor grid coordinates with a note that pixels under the cursor are not inferred, separate `grid_default_colors` and `grid_background`, per-line compressed runs (`col`, `width`, `text`, `hl_id`) and this page's attribute dictionary with resolved foreground, background, special colors, terminal indices, styles and reverse application. Continuation tokens stay bound to the resolved fixed frame and reject parameter changes; new frames never mix into old frame pages. Region boundaries follow `FrameRegion` rules, so a rectangle starting or ending inside a wide-character continuation cell returns `region_boundary`
   - Side effects: none; never triggers terminal synchronization or renews the experiment lease
 

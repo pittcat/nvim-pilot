@@ -193,6 +193,14 @@ fn ui_automation_reference_is_distributed_to_the_role_skills() {
         "structuredContent",
         "nvim://sandbox/",
         "not subscribable",
+        "agent_tty",
+        "failure_context",
+        "locator",
+        "debug_trace_record",
+        "evidence_gap",
+        "demand_snapshot",
+        "trace export",
+        "Missing CLI",
     ] {
         assert!(
             shared.contains(needle),
@@ -223,6 +231,76 @@ fn ui_automation_reference_is_distributed_to_the_role_skills() {
         assert!(
             !contents.contains("references/ui-automation.md"),
             "{name} should not carry the UI automation guide"
+        );
+    }
+}
+
+#[test]
+fn skills_route_backends_report_missing_capabilities_and_replace_old_examples() {
+    let shared = fs::read_to_string(source_root().join("shared").join("ui-automation.md")).unwrap();
+    for old in ["ui_backend: \"pty\"", "ui_backend: \"kitty\""] {
+        assert!(
+            !shared.contains(old),
+            "shared ui-automation still recommends {old}"
+        );
+    }
+    let required: [(&str, &[&str]); 5] = [
+        (
+            "nvim-pilot",
+            &[
+                "agent_tty",
+                "Missing CLI",
+                "debug_trace_record",
+                "trace export",
+                "locator",
+            ],
+        ),
+        ("nvim-debug", &["failure_context", "ui-automation.md"]),
+        (
+            "nvim-plugin-dev",
+            &[
+                "agent_tty",
+                "confirm_trusted",
+                "trust_digest",
+                "debug_trace_record",
+                "trace export",
+                "locator",
+            ],
+        ),
+        (
+            "nvim-theme-dev",
+            &["persistent", "agent_tty", "unsupported_capability"],
+        ),
+        (
+            "nvim-config-fix",
+            &[
+                "agent_tty",
+                "never auto-enables",
+                "debug_trace_record",
+                "trace export",
+            ],
+        ),
+    ];
+    for (name, needles) in required {
+        let contents = fs::read_to_string(source_root().join(name).join("SKILL.md")).unwrap();
+        for needle in needles {
+            assert!(contents.contains(needle), "{name} lacks {needle}");
+        }
+        for old in ["ui_backend: \"pty\"", "ui_backend: \"kitty\""] {
+            assert!(!contents.contains(old), "{name} still recommends {old}");
+        }
+    }
+    for name in [
+        "nvim-pilot",
+        "nvim-debug",
+        "nvim-plugin-dev",
+        "nvim-theme-dev",
+        "nvim-config-fix",
+    ] {
+        let text = fs::read_to_string(source_root().join(name).join("SKILL.md")).unwrap();
+        assert!(
+            text.contains("references/ui-automation.md"),
+            "{name} must resolve the shared UI reference"
         );
     }
 }

@@ -1,33 +1,47 @@
 # Shared UI automation guidance
 
 This reference is distributed as `references/ui-automation.md` inside each
-role skill (`nvim-pilot`, `nvim-debug`, `nvim-plugin-dev`, `nvim-config-fix`).
-It holds the common scenarios, parameters, error recovery and compatibility
-rules; each skill keeps its own scope and safety rules.
+role skill (`nvim-pilot`, `nvim-debug`, `nvim-plugin-dev`, `nvim-theme-dev`,
+`nvim-config-fix`). It holds the common backend selection, scenarios,
+parameters, failure evidence and offline trace rules; each skill keeps its
+own scope and safety rules.
 
 ## Backends and capabilities
 
-`debug_sandbox` plan/create report `ui_backend`, `refresh_basis` and
-`capabilities.supports`. Check them before choosing a step; an unsupported
-capability fails before side effects.
+`debug_sandbox` plan/create report `ui_backend`, `refresh_basis`,
+`capabilities.supports` and, for the external backend,
+`capabilities.availability` with a per-item `available` flag and reason. Check
+them before selecting a step; an unsupported capability fails before side
+effects and never silently falls back to another backend.
 
 | Backend | Use for | Refresh basis | Notes |
 | --- | --- | --- | --- |
-| `persistent` | normal UI/floating-window work | `flush` (complete redraw) | grid cells, float geometry and mode assertions |
-| `pty` | no-desktop terminal checks, simulated PNG | `parsed_output` (complete output chunk) | VT cells, cursor, no float geometry/mode assertions |
-| `kitty` | real terminal window checks (desktop required) | `observable_change` | visible text with grapheme display columns; cursor only when `--add-cursor` parsed; no float geometry/mode assertions |
-| `temporary` | legacy one-shot screen sampling | `flush` | unchanged old behavior; not exposed as a screen resource |
+| `persistent` | normal UI, floating windows, colors and focus checks | `flush` (complete redraw) | native grid cells, float geometry, mode and cursor assertions; screen resources and subscriptions |
+| `temporary` | one-shot legacy sampling | `flush` | unchanged old behavior; not exposed as a screen resource |
+| `agent_tty` | optional terminal TUI checks through the separately installed `agent-tty` CLI | `demand_snapshot` | numbered sampled snapshots, on-demand wait; no continuous frames/subscriptions, no frame float-geometry or mode assertions |
 
-A missing Kitty binary or desktop is an environment failure, never a reason to
-fall back to PTY and claim real rendering passed. `refresh_basis` on Kitty
-cannot detect same-content redraws or transients between samples; do not claim
-it can.
+- Choose `persistent` for plugin, config and theme verification. `nvim-theme-dev`
+  uses only native persistent frames for color attributes; `agent_tty`
+  snapshots and `temporary` frames never provide color attributes.
+- Choose `agent_tty` only explicitly and after explaining that it requires the
+  released CLI (0.5.x), may record terminal transcripts/input, and needs
+  explicit confirmation. Missing CLI, incompatible version, missing renderer
+  or missing screenshot/recording capability must be reported with the
+  returned reason; never substitute another backend. Core text capabilities
+  can work while screenshot/recording is unavailable.
+- `agent_tty` always requires `confirm_trusted: true` and the exact
+  `trust_digest` from `plan`, including clean mode. A CLI version change
+  between plan and create invalidates the digest.
+- Removed `pty`/`kitty` backends and the old `terminal` selection field are
+  rejected before side effects with migration hints; removed actions
+  `terminal_input`/`terminal_resize` point to `input`/`resize`.
 
 ## Batch interaction
 
 Drive an interaction in one `debug_sandbox` `action: "run"` step list. The
-run stops at the first failing step and reports `failed_index`; later steps
-are not executed. Prefer this over repeated polling or fixed sleeps.
+run stops at the first failing step and reports `failed_index` and
+`failure_context`; later steps are not executed. Prefer this over repeated
+polling or fixed sleeps.
 
 ```json
 {
@@ -43,13 +57,13 @@ are not executed. Prefer this over repeated polling or fixed sleeps.
 
 Frame references:
 
-- Explicit `frame_id` always names one immutable frame; a missing, evicted
+- Explicit `frame_id` names one immutable frame; a missing, evicted
   (32 frames / 16 MiB) or stale-generation reference fails instead of
   falling back to the latest frame.
 - Inside one run, `frame_id`, `since`, `base` and `target` accept `step:N`
   where `N` is the zero-based index of a completed frame-producing step
-  (`screen`, `screen_wait`; terminal `resize` also returns one). Forward
-  references, non-frame steps and references from another run are rejected.
+  (`screen`, `screen_wait`, or an `agent_tty` `resize`). Forward references,
+  non-frame steps and references from another run are rejected.
 - A successful `screen_wait` keeps the matched frame id; later assertions on
   that reference still inspect the matched frame even if the screen changed.
 
@@ -60,11 +74,35 @@ Waiting semantics:
   current complete frame; to prove "appeared then disappeared", wait for
   appearance first.
 - `changed` compares against the named `since`/`base` frame (or the frame at
-  wait start). `next_refresh` follows the backend's `refresh_basis`.
+  wait start). `next_refresh` follows the backend's `refresh_basis`; for
+  `agent_tty` it requires a newer numbered snapshot, not a guessed redraw.
 - `idle` requires the full quiet window from the later of wait start and the
-  last observable refresh; repeated static reads do not reset it.
-- Destroying the experiment wakes waiters with cancellation. A closed terminal
-  window/process reports `source_lost`, not text absence.
+  last observable refresh.
+- Destroying the experiment wakes waiters with cancellation. A closed
+  `agent_tty` session or process reports `source_lost`, not text absence.
+- For `agent_tty`, an external wait checks the actual snapshot and sequence
+  after waiting; a stale sequence is rejected and never treated as a match.
+
+## Semantic locators and editor actions
+
+Query, wait, assert and keys steps accept an optional `locator` with window,
+buffer, filetype, float, relative, anchor, float_title, bufname_contains,
+focused and mode conditions. Resolution is read-only RPC:
+
+- Zero matches wait until the remaining step deadline, then return
+  `locator_timeout`; all code waits within the same deadline and never repeats
+  an action with a new timeout.
+- Multiple matches return `error_type: "locator_ambiguous"` with candidate
+  windows; narrow the locator or wait for the unique match. Never guess.
+- A closed window handle returns `stale_window_handle`; focus and mode
+  mismatches return `locator_focus_mismatch` / `locator_mode_mismatch`.
+  For `keys`, the target and focus are checked before input and a failed
+  locator performs no input.
+- Explicit `normal`/`insert` key modes keep Neovim editor semantics through
+  RPC. Only `input` keys or the `input` action send terminal keys through the
+  managed terminal; never present explicit editor operations as terminal
+  key tests. Terminal text assertions use frames; semantic property
+  assertions use RPC queries/assertions and are not mixed.
 
 ## Regions, columns and matching
 
@@ -84,10 +122,11 @@ Waiting semantics:
   spans lines. Pattern size is limited to 4 KiB and compiled size to 1 MiB.
   Invalid, oversized or conflicting arguments fail before the step executes.
   Coordinate `text_at` is literal only.
-- Kitty columns come from visible text grapheme clusters and display widths
-  (`columns_source: "text_grapheme_width"`); PTY uses VT cells
-  (`columns_source: "vt"`); persistent uses grid cells
-  (`columns_source: "grid"`).
+- Persistent frames use grid cells (`columns_source: "grid"`). `agent_tty`
+  frames occupy display columns derived from snapshot text
+  (`columns_source: "snapshot_text_width"`). If a backend lacks a column layer
+  or geometry, report it missing instead of inferring it from tail-trimmed
+  text.
 
 ## Failure evidence and recovery
 
@@ -99,6 +138,16 @@ later re-read:
   truncated flag, never containing text outside a requested region).
 - A timeout with no complete frame sets `has_evidence: false`, `excerpt: null`
   and `actual: null`.
+- Run failures add `failure_context` (and per-step `context`): failure status,
+  message, expected/actual, an authorized `source_location` with relative path,
+  line and bounded snippet, bounded Lua messages, explicit event gaps and any
+  explicitly supplied reduction/recording relations. Paths outside the
+  experiment's files are not attributed or echoed; event gaps never imply
+  causality.
+- `agent_tty` resize compares the sampled snapshot with RPC-confirmed screen
+  text. If they differ, both evidences and `visual_issue` are returned and
+  visual assertions fail with `visual_evidence_incomplete`. Do not send a
+  redraw key automatically to hide the difference.
 - Business failures (`verdict: "fail"` / `"invalid"`, step status `failed` /
   `timeout` / `error`) are returned in the structured result with stable
   `error_type` values. Invalid arguments, unsupported action-level
@@ -106,112 +155,144 @@ later re-read:
   `data.error_type`; they are not disguised as successful structured results.
 - Input is sent at most once. Partial/unknown delivery reports accepted bytes
   and `uncertain` with `auto_retry: false`; do not replay input. `recover`
-  sends one explicitly chosen control key and never replays prior input.
-- Unsupported terminal capabilities (float geometry, mode, missing cursor)
-  fail with `error_type: "unsupported_capability"` and the capability name.
+  sends one explicitly chosen whitelisted control key and never replays prior
+  input. Explicit `normal`/`insert` editor operations are not terminal input.
+- Unsupported capabilities (for example continuous `agent_tty` frames, float
+  geometry or mode on terminal snapshots, or color attributes on non-persistent
+  frames) fail with `error_type: "unsupported_capability"` and the capability
+  name.
+
+## Media evidence
+
+- `capture` exports a PNG screenshot on `agent_tty`; `read_image` returns its
+  bytes in the owning MCP session only, after the JSON metadata block.
+  `export_recording` exports a WebM into the server-controlled directory and
+  returns an expiring media reference; `read_media` reads it before expiry.
+  Corrupt, symlinked or escaped artifacts are rejected.
+- A `run` with `capture_on_failure: true` attempts a screenshot only after a
+  failed step. If capture fails, an `evidence_gap` warning is reported and
+  the original assertion result/verdict remains unchanged.
+- Report missing media, renderer or permission as unverified instead of
+  accepting blank images or substituting another backend.
+
+## Offline trace record and viewer
+
+Use `debug_trace_record` for explicit, authorized failure evidence:
+
+1. Call `action: "plan"` with `experiment_id`, `include_text_frames` (default
+   true), optional `include_media`, and bounded `ttl_ms`, `max_bytes`,
+   `max_events`. Show the private storage warning: exported HTML cannot be
+   withdrawn after sharing.
+2. Call `action: "start"` with `confirm_trusted: true`, the plan's `plan_id`
+   and `trust_digest`; run the reproducing steps; call `action: "stop"`.
+   Stop returns `package_id`, `package_path`, `sha256`, integrity counts and
+   explicit gaps; stop is idempotent. `revoke` clears unpublished data and
+   prevents publishing. Recording never changes step verdicts.
+3. Validate, export and compare offline with the installed
+   `nvim-pilot trace validate`, `trace export` and `trace compare` CLI. Exit 0 is complete, 4 is
+   incomplete but viewable, 3 invalid archive, 5 I/O or existing output,
+   2 arguments. The HTML is self-contained with a strict CSP (no network),
+   opens on the first failure, supports keyboard/step navigation, shows
+   before/after frames, assertions, source locations, gap markers and
+   logical comparison pairings. Media is delivered as a sibling attachment
+   listed as plain metadata, never loaded by the page.
 
 ## Structured results, resources and old clients
 
-- `debug_sandbox`, `debug_reproduce_issue` and `debug_ui` declare
-  `outputSchema` and return `structuredContent` generated from the same
-  envelope object as the JSON text block. Old text-only clients keep working;
-  new clients can read `structuredContent` directly without parsing text.
+- `debug_sandbox`, `debug_reproduce_issue`, `debug_ui` and
+  `debug_trace_record` declare `outputSchema` and return `structuredContent`
+  generated from the same envelope object as the JSON text block. Old
+  text-only clients keep working; new clients can read `structuredContent`
+  directly without parsing text.
 - `read_image` preserves content order: the JSON metadata text block first,
   then the MCP image block. `structuredContent` contains only metadata, never
   image bytes. Refused live operations return an error without screen content.
 - Screen resources exist only for active managed experiments of the current
-  session (persistent, PTY, Kitty; not temporary):
+  session (`persistent` and `agent_tty`; not `temporary`):
   `nvim://sandbox/{encoded_id}/screen` and
   `nvim://sandbox/{encoded_id}/frames/{encoded_frame_id}`. Each path segment is
   percent-encoded once; extra segments, malformed escapes and double-encoded
-  segments are rejected.
+  segments are rejected. For `agent_tty` reads take a fresh numbered snapshot
+  on demand (`sampled: true`, `continuous: false`); no continuous stream is
+  promised.
 - Screen reads are read-only: they do not renew the sandbox TTL and do not
   produce input. Resource text uses the 256 KiB frame budget; when truncated,
   use the returned `frame_id` and `next_cursor` with `screen` fixed-frame
   pagination. Fixed frames stay immutable across refreshes; evicted frames
   fail explicitly.
-- Subscribe only to `.../screen`; fixed frames are not subscribable. Duplicate
-  subscriptions share one listener, static screens emit no duplicate
-  notifications, bursts coalesce to the latest state and the final update
-  arrives within the subscription's delivery window; always re-read the
-  resource after a notification. Unsubscribe/cancel, destroy, TTL expiry and
-  disconnect stop watchers; slow consumers do not block other readers.
+- Subscribe only to `.../screen` on persistent experiments; fixed frames are
+  not subscribable and `agent_tty` continuous subscriptions fail explicitly
+  with `unsupported_capability`. Duplicate subscriptions share one listener,
+  static screens emit no duplicate notifications, bursts coalesce to the
+  latest state; always re-read the resource after a notification.
+  Unsubscribe/cancel, destroy, TTL expiry and disconnect stop watchers.
 - Sessions are isolated: another HTTP session or stdio process cannot read,
-  subscribe or cancel your sandbox resources, and errors do not reveal the
-  other session's screen or existence.
+  subscribe or cancel your sandbox resources or media.
 
 ## Color evidence from fixed frames
 
 - Use `theme_get_screen` for explicit color evidence on a persistent sandbox
   frame. It reads only experiments owned by the current session, does not
   trigger terminal synchronization and does not renew the experiment lease.
-  PTY, Kitty, temporary and color-less frames report `unsupported_capability`.
+  `agent_tty`, `temporary` and color-less frames report
+  `unsupported_capability`.
 - Read the returned `frame_id`, `frame_size`, `region`, `cursor`,
   `grid_default_colors` and `grid_background` separately from `attributes`.
   Per-line runs carry display columns, widths, text and `hl_id`; the page
   attribute dictionary resolves each referenced id with foreground/background/
   special colors, styles and reverse applied last. Missing or undefined ids
-  stay `unknown` with a reason. Cursor evidence is grid coordinates only: do
-  not infer pixels under or around the cursor.
+  stay `unknown` with a reason. Cursor evidence is grid coordinates only:
+  do not infer pixels under or around the cursor.
 - `region` uses the same zero-based right-open `FrameRegion` rectangle as
   screen steps. A rectangle starting or ending inside a wide-character
   continuation cell returns `region_boundary`, never a silently shifted
   column.
 - Page with `cursor` only on the resolved fixed frame: the continuation is
-  bound to that frame and its parameters, and a newer frame can never mix into
-  older pages. Frame eviction, stale generations, cross-experiment frames,
-  closed or expired experiments report explicit error types instead of
-  falling back to the latest frame.
-- Existing screen resources keep their text-only payload. Color inspection is
-  a separate tool surface; do not expect `nvim://sandbox/{id}/screen` pages to
-  include attribute dictionaries.
-- Compare definition changes with the `highlights` section of
-  `debug_snapshot` or with `theme_get_highlight`; compare visual changes by
-  aligning the same fixed scenario and text cells across two fixed frames and
-  comparing resolved colors and styles. Never compare raw highlight attribute
-  ids across frames or restarts: Neovim may reuse an id for a different
-  definition. If text or layout differs, report that the frames are not
-  directly comparable before concluding anything about color.
-- Feed explicit foreground/background evidence from resolved definitions or
-  fixed-frame attributes to `theme_check_contrast` with source labels and
-  optional group/frame ids. Unknown or transparent evidence returns `unknown`;
-  do not convert it into a pass. The contrast result covers only the supplied
-  pairs, not the whole theme.
+  bound to that frame and its parameters, and a newer frame can never mix
+  into older pages. Frame eviction, stale generations, cross-experiment
+  frames, closed or expired experiments report explicit error types instead
+  of falling back to the latest frame.
+- Never compare raw highlight attribute ids across frames or restarts:
+  Neovim may reuse an id for a different definition. Compare resolved colors
+  and styles; if text or layout differs, report that frames are not directly
+  comparable before concluding anything about color.
+- Feed explicit foreground/background evidence to `theme_check_contrast`
+  with source labels and optional group/frame ids. Unknown or transparent
+  evidence returns `unknown`; the result covers only supplied pairs.
 
 ## Live capture UI scope
 
 `debug_session` with the `ui` capture scope attaches the server's own
 temporary frame observer after the target's local capture confirmation. It is
 observation-only: it never grants `debug_ui` input permission and never
-attaches when the user denies or when the schema lacks the scope. While the
-session is active, `status` publishes the latest complete frame's id,
-dimensions, mode, cursor and lines; read that evidence before stopping when a
-transient visual change matters. Stopping releases the observer and freezes
-only the event timeline and any already captured copy; it does not keep the
-working instance attached. Revocation, expiry, disconnect or target
-replacement invalidates reads and waits immediately with no cached screen
-content returned. Use `debug_sandbox` for repeatable visual scenarios with
-waits, assertions and diffs, and use `debug_ui` only with its separate
+attaches when the user denies or when the schema lacks the scope. Stopping
+releases the observer and freezes only the timeline and already captured
+copy; revocation, expiry, disconnect or target replacement invalidates reads
+and waits immediately. Use `debug_sandbox` for repeatable visual scenarios
+with waits, assertions and diffs, and use `debug_ui` only with separate
 explicit target/permission consent. Never use capture or a captured frame to
 bypass a `debug_ui` refusal.
 
-## Compatibility examples
+## Compatibility and migration
 
 - Legacy temporary screen steps keep working with no new required fields:
   `screen`, `screen_wait` with `text`, `screen_diff`, `screen_assert` with
   line/col or float geometry.
-- A step written before regions/patterns still behaves the same; omit
-  `region`, `pattern` and `text_at`.
 - Old clients read `content[0].text`; new clients read `structuredContent`.
-  Both decode to the same object for the three structured debug tools.
+  Both decode to the same object for structured debug tools.
+- The migration from removed terminal fields is: omit backend/`temporary` or
+  `persistent` unchanged; explicit terminal testing requires
+  `ui_backend: "agent_tty"` with confirmation; removed `pty`/`kitty`,
+  `terminal`, `terminal_input` and `terminal_resize` are rejected with
+  replacement hints. Real desktop/Kitty pixel capture has no replacement.
 - Keep `debug_ui` scoped to an explicitly approved target, permission set and
   finite TTL. Never bypass a live refusal with `exec_lua`.
 
 ## Working-instance visible fault workflow
 
 When the symptom is what the screen shows (text reconstruction, floating
-windows, cursor/mode, menu state), collect frame evidence instead of inferring
-from buffer text alone:
+windows, cursor/mode, menu state), collect frame evidence instead of
+inferring from buffer text alone:
 
 1. Prefer an isolated experiment. For a repeated interaction use
    `debug_sandbox` with `ui_backend: "persistent"`; for a one-off legacy
@@ -221,83 +302,22 @@ from buffer text alone:
    Compare frames with `screen_diff` against an explicit baseline and fail
    with `screen_assert` (which also reports current-page float geometry and
    z-order occlusion). A timeout reports the condition and the last trusted
-   frame; a stale or evicted frame reference must be reported and rebuilt, not
-   silently replaced.
+   frame; a stale or evicted frame reference must be reported and rebuilt,
+   not silently replaced.
 2. On the working instance, do not attach a grid UI without authorization.
    Use `debug_ui` only after the user explicitly approves the exact target and
    `observe`/`input` scope through the local `nvim-pilot.ui` prompt; detect
    revocation/expiry/disconnect as authorization failure. Never bypass a
    refusal with `exec_lua`.
-3. For terminal/font/color faults or when RPC is blocked, use a separate
-   `ui_backend: "pty"` (or dedicated `"kitty"`) experiment: `observe_terminal`
-   and `capture` add independent evidence; `read_image` returns bytes only on
-   explicit request; `recover` sends one selected control key and never
-   replays prior input. Report missing glyphs, unavailable desktop or missing
-   capture permission as unverified instead of accepting blank/box images.
+3. For terminal TUI faults or when RPC is blocked, ask before using the
+   optional `agent_tty` backend: show its plan, CLI/version capability
+   availability, transcript warning and digest; use `observe_terminal`,
+   `capture`/`read_media` and `recover` through the independent control path;
+   report unavailable CLI/renderer/media and missing glyphs as gaps. Never
+   auto-install the CLI or fall back from a failed backend.
 4. For plugin/config faults use `debug_check_health` summary to distinguish
    missing installation, not-collected probes, partial failure and real
    errors; keep startup messages, provenance and duplicate counts.
-
-Read the shared parameter and recovery contract below. For visible faults:
-
-- Use `region` (`row`, `col`, `width`, `height`, zero-based right-open) and
-  `text_at` for localized literal checks, and `pattern` for per-line regular
-  expressions inside the screen or region (`pattern` and `text` are mutually
-  exclusive; matching never crosses lines). Wide-character continuation cuts
-  return `region_boundary` / `wide_char_boundary`; never silently widen the
-  check.
-- On terminal backends (`pty`, `kitty`), assert only visible terminal
-  evidence. Float geometry, mode and an unavailable cursor return
-  `unsupported_capability`; a closed terminal while waiting for text absence
-  returns `source_lost`, not absence.
-- Read failure evidence from the same frame (`frame_id`, `backend`, `step`,
-  `position`, `expected`, `actual`, `elapsed_ms`, bounded `excerpt` up to 5
-  lines / 4 KiB). A timeout without any complete frame has
-  `has_evidence: false`. Keep the working instance read-only: verify
-  repeated or invasive UI faults in a sandbox instead of attaching a live UI
-  without explicit approval.
-- Distinguish business failures (`verdict` / step status with stable
-  `error_type`) from JSON-RPC protocol errors (invalid arguments, action-level
-  unsupported capability, authorization refusal). Screen resources are
-  read-only, session-isolated and do not renew TTL; subscribe only to
-  `.../screen` and re-read after each coalesced notification.
-
-## Live UI access and terminal evidence
-
-UI automation in an isolated experiment is the default path. Prefer
-`debug_sandbox` with `ui_backend: "persistent"` (or `"temporary"` for the
-legacy one-shot snapshot) and `screen_wait`, `screen_diff` and `screen_assert`
-over fixed sleeps, manual pixel guesses or repeated `exec_lua` polling.
-
-Working-instance observation or input requires a separate explicit
-authorization through `debug_ui`. Ask the user for the exact target,
-permissions (`observe` and/or `input`), and a finite lifetime before calling
-`action: "request"`. The local `nvim-pilot.ui` plugin must be installed on the
-target and must show the consent prompt; never inject, fake or auto-approve it
-in the user's working instance, and never pass caller-supplied approval fields
-to bypass it. A handle is bound to the MCP session, target PID/servername,
-connection generation and expiry; reconnect, revocation or expiry invalidates
-it. Do not attempt to bypass a refused or revoked `debug_ui` authorization by
-using `exec_lua`, `nvim_input` or another arbitrary-code tool against the
-working instance. `input` permission allows arbitrary editor operations,
-including discarding unsaved buffers: warn the user and only use it when
-explicitly granted. `detach`/`revoke` releases only this server's own UI; never
-close the working process or resize/restart the user's instance.
-
-When a task needs independent terminal evidence, create a PTY or dedicated
-Kitty experiment (`ui_backend: "pty"` or `"kitty"`) rather than attaching a
-grid UI to a user terminal. Use `observe_terminal`, `capture`, `read_image`
-and `recover` independently of the run operation lock and Neovim RPC. Never
-replay input whose outcome is unknown (`status: "uncertain"`, `auto_retry:
-false`); observe the terminal first and recover only with an explicit selected
-control key. Native desktop capture must come from the verified dedicated
-window; a missing desktop, missing permission, unverifiable Wayland source or
-failed window identity check is reported as a gap, never replaced with a
-simulated image or a full-screen grab. Report missing glyph coverage instead
-of treating a valid PNG as a visual pass. Image metadata and default logs do
-not contain PNG bytes, absolute paths or screen text; read bytes explicitly
-with `read_image` only in the owning session.
-
 
 ## Regression evidence for UI faults
 
@@ -306,6 +326,6 @@ own completion signal with a bounded deadline and then read the independent
 window/floating state; do not substitute main-grid text for floating-window
 evidence. Generated mini.test files from `debug_reduce_repro export` use
 explicit sizes, real input keys and fail-able assertions, and run offline with
-`NVIM_PLUGIN_DEPS`. A missing capability (for example unavailable cursor or
-floating geometry on a terminal backend) must be reported as missing, never
-reconstructed from text.
+`NVIM_PLUGIN_DEPS`. A missing capability (for example unavailable float
+geometry or color attributes on a terminal snapshot) must be reported as
+missing, never reconstructed from text.

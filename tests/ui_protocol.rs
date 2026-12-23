@@ -240,8 +240,8 @@ async fn t089_capability_declarations_match_backend_semantics()
         ),
     ])
     .await;
-    for index in 0..2 {
-        let caps = &payload(&responses[index])["data"]["plan"]["capabilities"];
+    for (index, response) in responses.iter().enumerate().take(2) {
+        let caps = &payload(response)["data"]["plan"]["capabilities"];
         assert_eq!(caps["refresh_basis"], serde_json::json!("flush"), "{caps}");
         for field in [
             "screen_wait",
@@ -276,8 +276,7 @@ async fn t089_capability_declarations_match_backend_semantics()
         }
     }
     // Removed backends and selection fields fail parsing with migration hints.
-    for index in 2..5usize {
-        let response = &responses[index];
+    for (index, response) in responses.iter().enumerate().skip(2).take(3) {
         let text = response.to_string();
         assert!(response.get("error").is_some(), "{index}: {text}");
         assert!(

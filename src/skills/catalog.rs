@@ -32,7 +32,7 @@ const ASYNC_EXECUTION_PATH: &str = "references/async-execution.md";
 pub const SKILLS: &[Skill] = &[
     Skill {
         name: "nvim-pilot",
-        summary: "Connect to verified Neovim instances, read/subscribe to resources and configure opt-in edit hooks",
+        summary: "Connect to verified Neovim instances, choose UI backends, read/subscribe to resources, record offline trace evidence and configure opt-in edit hooks",
         files: &[
             SkillFile {
                 relative_path: "SKILL.md",
@@ -134,7 +134,7 @@ pub const SKILLS: &[Skill] = &[
     },
     Skill {
         name: "nvim-plugin-dev",
-        summary: "Reproduce and verify a plugin fix in an isolated instance",
+        summary: "Reproduce and verify a plugin fix in an isolated instance with native UI checks, optional agent_tty terminal evidence and offline trace export",
         files: &[
             SkillFile {
                 relative_path: "SKILL.md",
@@ -659,6 +659,59 @@ mod tests {
             total < 36_423,
             "static diagnostic loading is {total} bytes; baseline is 36,423"
         );
+    }
+
+    #[test]
+    fn ui_automation_guidance_covers_optional_backend_and_trace() {
+        let skill = SKILLS
+            .iter()
+            .find(|skill| skill.name == "nvim-plugin-dev")
+            .expect("nvim-plugin-dev");
+        let guide = skill
+            .files
+            .iter()
+            .find(|file| file.relative_path == "references/ui-automation.md")
+            .expect("ui-automation reference");
+        for needle in [
+            "agent_tty",
+            "capabilities.availability",
+            "failure_context",
+            "debug_trace_record",
+            "trace export",
+            "evidence_gap",
+            "never silently falls back",
+        ] {
+            assert!(
+                guide.contents.contains(needle),
+                "ui-automation lacks {needle}"
+            );
+        }
+        for name in [
+            "nvim-pilot",
+            "nvim-debug",
+            "nvim-plugin-dev",
+            "nvim-theme-dev",
+            "nvim-config-fix",
+        ] {
+            let role = SKILLS.iter().find(|skill| skill.name == name).unwrap();
+            assert!(
+                role.files
+                    .iter()
+                    .any(|file| file.relative_path == "references/ui-automation.md"),
+                "{name} lacks shared ui-automation reference"
+            );
+        }
+        let theme = SKILLS
+            .iter()
+            .find(|skill| skill.name == "nvim-theme-dev")
+            .unwrap();
+        let theme_md = theme
+            .files
+            .iter()
+            .find(|file| file.relative_path == "SKILL.md")
+            .unwrap();
+        assert!(theme_md.contents.contains("persistent"));
+        assert!(theme_md.contents.contains("agent_tty"));
     }
 
     #[test]

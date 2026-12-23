@@ -75,19 +75,32 @@ task:
 - read-only diagnosis on the working instance, moving to a sandbox for
   reproducible visible faults → `nvim-debug`;
 - configuration copy comparison with before/after evidence → `nvim-config-fix`;
-- `persistent` for normal UI/float geometry, `pty` for no-desktop terminal
-  checks, `kitty` for real rendered windows when a desktop is available.
-  Missing Kitty/desktop is an environment block, never a silent PTY fallback.
+- `persistent` for normal UI, floating windows, focus and color work;
+  `temporary` remains the legacy one-shot sampling default.
+- `agent_tty` only when the user explicitly wants terminal TUI checks after
+  showing the plan and its `capabilities.availability`: it needs the separately
+  installed released CLI, requires `confirm_trusted: true` plus `trust_digest`,
+  and records terminal transcripts in a private home. Missing CLI, renderer or
+  media capability is reported with its reason and is never replaced by
+  another backend. Removed `pty`/`kitty` or old `terminal` fields are rejected
+  with migration hints.
+- Use semantic `locator` checks for target/focus/mode before actions; a zero
+  match waits within the deadline, multiple matches return candidates, and a
+  failed locator performs no keys action. Failures carry `failure_context`
+  (authorized source location, explicit event gaps, never inferred causality).
 
 The structured debug tools (`debug_sandbox`, `debug_reproduce_issue`,
-`debug_ui`) declare `outputSchema` and return `structuredContent` alongside the
-JSON text block; old text-only clients keep reading `content[0].text`.
-Discover screen resources (`nvim://sandbox/{id}/screen` and
+`debug_ui`, `debug_trace_record`) declare `outputSchema` and return
+`structuredContent` alongside the JSON text block; old text-only clients keep
+reading `content[0].text`. For reproducible failures, plan/start/stop a trace
+with `debug_trace_record` and export it with `nvim-pilot trace export` for the
+offline viewer. Discover screen resources (`nvim://sandbox/{id}/screen` and
 `nvim://sandbox/{id}/frames/{frame_id}`) and resource templates only for this
 session's active managed experiments. They are read-only, do not renew TTL
-and produce no input; fixed-frame resources are not subscribable. Treat
-authorization failures as JSON-RPC errors with stable `error_type` data and
-never bypass them with `exec_lua`.
+and produce no input; fixed-frame resources are not subscribable, and
+`agent_tty` reads fresh numbered snapshots without continuous subscriptions.
+Treat authorization failures as JSON-RPC errors with stable `error_type` data
+and never bypass them with `exec_lua`.
 
 ## Theme and color tools
 

@@ -14,14 +14,12 @@ use serde_json::{Value, json};
 use super::sandbox::{ResolvedInput, Sandbox, SandboxError, SandboxSpec, UiBackend, resolve};
 use super::tests::{TestRunRequest, TestRunner, TestScope, run_tests};
 use super::{
-    LUA_CONFIG, LUA_ENVIRONMENT, LUA_HIGHLIGHTS, LUA_LANGUAGE, LUA_LOCATE, LUA_OBSERVE,
-    LUA_RELOAD, LUA_RUNTIME, bound_records, now_rfc3339, page_size,
+    LUA_CONFIG, LUA_ENVIRONMENT, LUA_HIGHLIGHTS, LUA_LANGUAGE, LUA_LOCATE, LUA_OBSERVE, LUA_RELOAD,
+    LUA_RUNTIME, bound_records, now_rfc3339, page_size,
 };
 use crate::neovim::client::NeovimClientTrait;
 use crate::neovim::ui::grid::{FrameRegion, MAX_GRID_COLS, MAX_GRID_ROWS, TextAtError};
-use crate::neovim::ui::history::{
-    MAX_TEXT_BYTES, WaitCondition, WaitEvent, parse_condition,
-};
+use crate::neovim::ui::history::{MAX_TEXT_BYTES, WaitCondition, WaitEvent, parse_condition};
 use crate::neovim::ui::{Frame, HistoryError};
 
 /// Default deadline for one step.
@@ -1629,10 +1627,7 @@ return { data = {
 } }
 "#;
 
-async fn agent_tty_rpc_screen(
-    sandbox: &Sandbox,
-    timeout: Duration,
-) -> Result<Value, String> {
+async fn agent_tty_rpc_screen(sandbox: &Sandbox, timeout: Duration) -> Result<Value, String> {
     let value = sandbox
         .eval(AGENT_TTY_RPC_SCREEN_LUA, &json!({}), timeout)
         .await?;
@@ -1647,7 +1642,10 @@ async fn agent_tty_rpc_screen(
 }
 
 fn agent_tty_trimmed_lines(lines: &[String]) -> Vec<String> {
-    lines.iter().map(|line| line.trim_end().to_string()).collect()
+    lines
+        .iter()
+        .map(|line| line.trim_end().to_string())
+        .collect()
 }
 
 async fn sync_agent_tty_frame(
@@ -1717,10 +1715,7 @@ async fn agent_tty_screen_page(
     Ok(page)
 }
 
-fn agent_tty_visual_failure(
-    step: usize,
-    issue: Value,
-) -> (StepStatus, String, Option<Value>) {
+fn agent_tty_visual_failure(step: usize, issue: Value) -> (StepStatus, String, Option<Value>) {
     let message = issue
         .get("reason")
         .and_then(Value::as_str)
@@ -1754,12 +1749,10 @@ async fn verify_agent_tty_resize_sandbox(
             Ok(data) => {
                 last_probe = data;
                 last_error = None;
-                let cols_match = last_probe
-                    .get("columns")
-                    .and_then(Value::as_u64)
-                    == Some(u64::from(cols));
-                let rows_match = last_probe.get("lines").and_then(Value::as_u64)
-                    == Some(u64::from(rows));
+                let cols_match =
+                    last_probe.get("columns").and_then(Value::as_u64) == Some(u64::from(cols));
+                let rows_match =
+                    last_probe.get("lines").and_then(Value::as_u64) == Some(u64::from(rows));
                 if cols_match && rows_match {
                     rpc_verified = true;
                     break;
@@ -4153,9 +4146,8 @@ async fn resolve_locator(
         if let Some(expected_mode) = locator.mode.as_deref()
             && !mode.starts_with(expected_mode)
         {
-            let message = format!(
-                "editor mode '{mode}' does not match locator mode '{expected_mode}'"
-            );
+            let message =
+                format!("editor mode '{mode}' does not match locator mode '{expected_mode}'");
             let evidence = locator_evidence(
                 "locator_mode_mismatch",
                 message.clone(),
@@ -4348,7 +4340,10 @@ fn parse_source_locations(text: &str) -> Vec<(String, usize)> {
         if line == 0 {
             continue;
         }
-        if !out.iter().any(|(existing, existing_line)| existing == &path && *existing_line == line) {
+        if !out
+            .iter()
+            .any(|(existing, existing_line)| existing == &path && *existing_line == line)
+        {
             out.push((path, line));
         }
     }
@@ -4434,7 +4429,7 @@ fn authorize_source_location(
                     cut -= 1;
                 }
                 text.truncate(cut);
-                text.push_str("…");
+                text.push('…');
             }
             text
         })
@@ -4547,10 +4542,7 @@ async fn build_failure_context(
     let mut relations = serde_json::Map::new();
     if let Some(context) = run_context {
         if let Some(trial_id) = &context.reduction_trial_id {
-            relations.insert(
-                "reduction_trial_id".to_string(),
-                json!(trial_id),
-            );
+            relations.insert("reduction_trial_id".to_string(), json!(trial_id));
         }
         if let Some(reduction_id) = &context.reduction_id {
             relations.insert("reduction_id".to_string(), json!(reduction_id));
@@ -4577,11 +4569,7 @@ async fn build_failure_context(
         .take(8)
         .map(|message| sanitize(message))
         .collect();
-    let sanitized_message = outcome
-        .message
-        .as_deref()
-        .map(sanitize)
-        .unwrap_or_default();
+    let sanitized_message = outcome.message.as_deref().map(sanitize).unwrap_or_default();
     json!({
         "step": index,
         "kind": outcome.kind,
@@ -4725,9 +4713,9 @@ async fn execute_step(
                 .min(MAX_STEP_TIMEOUT.as_millis() as u64)
                 .min(remaining_ms.max(1));
             let wait_limit = deadline.saturating_duration_since(Instant::now());
-            let limit = wait_limit.min(
-                Duration::from_millis(wait_ms) + Duration::from_millis(250),
-            ).max(Duration::from_millis(100));
+            let limit = wait_limit
+                .min(Duration::from_millis(wait_ms) + Duration::from_millis(250))
+                .max(Duration::from_millis(100));
             match eval_step(
                 sandbox,
                 WAIT_LUA,
@@ -4745,10 +4733,7 @@ async fn execute_step(
                         if let Some(map) = data.as_object_mut() {
                             map.insert("timeout_ms".to_string(), json!(wait_ms));
                             map.insert("remaining_step_ms".to_string(), json!(remaining_ms));
-                            map.insert(
-                                "observation_source".to_string(),
-                                json!("rpc_semantic"),
-                            );
+                            map.insert("observation_source".to_string(), json!("rpc_semantic"));
                         }
                         outcome.result = Some(data);
                         if satisfied {
@@ -4787,10 +4772,7 @@ async fn execute_step(
             match run_probe_step(sandbox, probe, &effective, remaining).await {
                 Ok(mut data) => {
                     if let Some(map) = data.as_object_mut() {
-                        map.insert(
-                            "observation_source".to_string(),
-                            json!("rpc_semantic"),
-                        );
+                        map.insert("observation_source".to_string(), json!("rpc_semantic"));
                     }
                     outcome.result = Some(data);
                     Ok(Value::Null)
@@ -4813,7 +4795,11 @@ async fn execute_step(
                 Err(message) => Err((StepStatus::Error, message)),
             }
         }
-        Step::Keys { keys, mode, locator } => {
+        Step::Keys {
+            keys,
+            mode,
+            locator,
+        } => {
             if let Some(locator) = locator {
                 let deadline = Instant::now() + timeout;
                 match resolve_locator(sandbox, index, locator, deadline, "keys", true).await {
@@ -4892,10 +4878,7 @@ async fn execute_step(
                     {
                         Ok(value) => probe_data(value).map(|mut data| {
                             if let Some(map) = data.as_object_mut() {
-                                map.insert(
-                                    "input_kind".to_string(),
-                                    json!("editor_operation"),
-                                );
+                                map.insert("input_kind".to_string(), json!("editor_operation"));
                             }
                             data
                         }),
@@ -5311,7 +5294,10 @@ async fn execute_step(
                             "backend": backend.as_str(),
                             "reason": reason,
                         }));
-                        Err((StepStatus::Error, format!("agent_tty resize is unavailable: {reason}")))
+                        Err((
+                            StepStatus::Error,
+                            format!("agent_tty resize is unavailable: {reason}"),
+                        ))
                     } else {
                         let (current_w, current_h) = session.size();
                         let (w, h) = screen_dimensions(
@@ -5321,16 +5307,16 @@ async fn execute_step(
                         );
                         match session.resize(w, h, timeout).await {
                             Ok(mut data) => {
-                                let verification =
-                                    verify_agent_tty_resize_sandbox(sandbox, &session, w, h, timeout)
-                                        .await;
+                                let verification = verify_agent_tty_resize_sandbox(
+                                    sandbox, &session, w, h, timeout,
+                                )
+                                .await;
                                 let visual_verified = verification
                                     .get("verified")
                                     .and_then(Value::as_bool)
                                     .unwrap_or(false);
-                                let frame_result = session
-                                    .sync_frame(&sandbox.ui, false, timeout)
-                                    .await;
+                                let frame_result =
+                                    session.sync_frame(&sandbox.ui, false, timeout).await;
                                 if let Some(map) = data.as_object_mut() {
                                     map.insert("resized".to_string(), json!(true));
                                     map.insert(
@@ -5347,10 +5333,7 @@ async fn execute_step(
                                     );
                                     map.insert(
                                         "visual_issue".to_string(),
-                                        verification
-                                            .get("issue")
-                                            .cloned()
-                                            .unwrap_or(Value::Null),
+                                        verification.get("issue").cloned().unwrap_or(Value::Null),
                                     );
                                     match frame_result {
                                         Ok(frame) => {
@@ -5521,17 +5504,11 @@ async fn execute_step(
     if let Some(Value::Object(map)) = outcome.result.as_mut() {
         match step {
             Step::Query { .. } | Step::Wait { .. } | Step::Assert { .. } => {
-                map.insert(
-                    "observation_source".to_string(),
-                    json!("rpc_semantic"),
-                );
+                map.insert("observation_source".to_string(), json!("rpc_semantic"));
             }
             Step::Keys { .. } => {
                 if map.get("source").is_some() {
-                    map.insert(
-                        "observation_source".to_string(),
-                        json!("terminal_control"),
-                    );
+                    map.insert("observation_source".to_string(), json!("terminal_control"));
                 } else {
                     map.entry("observation_source".to_string())
                         .or_insert_with(|| json!("editor_input"));

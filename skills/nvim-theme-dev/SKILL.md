@@ -92,10 +92,11 @@ behavior of read-only screen resources, read `references/ui-automation.md`.
   Cross-session and unknown experiment ids return the same
   `experiment_unavailable` error. Destroyed or expired experiments, stale
   generations, cross-experiment frames and evicted frames (`frame_evicted`) report
-  explicit errors; do not substitute the latest frame for an evicted one. PTY, Kitty,
-  temporary and color-less frames return `unsupported_capability`, so use a
-  persistent sandbox for color evidence. Reading a frame never renews the
-  sandbox lease.
+  explicit errors; do not substitute the latest frame for an evicted one.
+  `agent_tty` snapshots, temporary and color-less frames return
+  `unsupported_capability`, so always prefer the native `persistent` sandbox
+  for color evidence; never select a terminal backend for theme verification.
+  Reading a frame never renews the sandbox lease.
 - Regions use zero-based right-open display cells. A region starting or
   ending inside a wide-character continuation cell returns
   `region_boundary`; do not silently widen or shift it.
