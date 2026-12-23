@@ -28,6 +28,7 @@ use nvim_pilot::{
     monitor::WatchRunner,
     resolve_instances,
     surface::{HookReport, OpenReport, SkipRecord, SurfaceOptions, handle_hook, open_files},
+    trace::{TraceCliError, compare_cli, export_cli, validate_cli},
 };
 use skills::{INSTALL_AFTER_HELP, SETUP_GUIDE, SKILLS_LONG_HELP, TOP_LEVEL_LONG_HELP};
 
@@ -166,6 +167,41 @@ enum Commands {
     Open(OpenArgs),
     /// Synchronize externally edited files after a client hook event on stdin
     Hook(HookArgs),
+    /// Validate, export or compare offline trace archives
+    Trace {
+        #[command(subcommand)]
+        command: TraceCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum TraceCommand {
+    /// Validate a trace archive
+    Validate {
+        /// Trace archive (.trace.zip)
+        archive: PathBuf,
+    },
+    /// Export a self-contained offline HTML report
+    Export {
+        /// Trace archive (.trace.zip)
+        archive: PathBuf,
+        /// HTML file to create (must not already exist)
+        #[arg(long, short)]
+        output: PathBuf,
+        /// Exclude PNG assets from the HTML report
+        #[arg(long)]
+        compact: bool,
+    },
+    /// Compare two trace archives by logical checkpoints
+    Compare {
+        /// Left trace archive
+        left: PathBuf,
+        /// Right trace archive
+        right: PathBuf,
+        /// HTML file to create (must not already exist)
+        #[arg(long, short)]
+        output: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -312,6 +348,14 @@ async fn main() -> std::process::ExitCode {
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
+            if let Some(trace_error) = error.downcast_ref::<TraceCliError>() {
+                if trace_error.exit_code == 4 {
+                    eprintln!("Warning: {}", trace_error.message);
+                } else {
+                    eprintln!("Error: {}", trace_error.message);
+                }
+                return std::process::ExitCode::from(trace_error.exit_code);
+            }
             eprintln!("Error: {error}");
             std::process::ExitCode::FAILURE
         }
@@ -342,6 +386,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             Commands::Instances { command } => run_instances(command).await?,
             Commands::Open(args) => run_open(args).await?,
             Commands::Hook(args) => run_hook(args).await?,
+            Commands::Trace { command } => run_trace(command)?,
         }
         return Ok(());
     }
@@ -364,6 +409,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     result
+}
+
+fn run_trace(command: TraceCommand) -> Result<(), Box<dyn std::error::Error>> {
+    let (summary, code) = match command {
+        TraceCommand::Validate { archive } => validate_cli(&archive)?,
+        TraceCommand::Export {
+            archive,
+            output,
+            compact,
+        } => export_cli(&archive, &output, compact)?,
+        TraceCommand::Compare { left, right, output } => compare_cli(&left, &right, &output)?,
+    };
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    if code == 4 {
+        return Err(Box::new(TraceCliError::incomplete(
+            "evidence is incomplete; the report is still viewable offline",
+        )));
+    }
+    Ok(())
 }
 
 fn run_skills(command: SkillsCommand) -> Result<(), Box<dyn std::error::Error>> {

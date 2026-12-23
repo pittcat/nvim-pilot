@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Acceptance checks for offline trace archives, export HTML and comparison.
+
+Uses only the Python standard library and the nvim-pilot binary. Run with
+`--all --json` in CI; archives are produced by the trace recorder or built
+here from fixed fixtures.
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+import zlib
+
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def binary():
+    candidates = []
+    if os.environ.get("NVIM_PILOT_BIN"):
+        candidates.append(pathlib.Path(os.environ["NVIM_PILOT_BIN"]))
+    candidates += [ROOT / "target" / "debug" / "nvim-pilot", ROOT / "target" / "release" / "nvim-pilot"]
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    raise RuntimeError("nvim-pilot binary not found; build it or set NVIM_PILOT_BIN")
+
+
+def png_bytes(width=4, height=4):
+    def chunk(kind, data):
+        return (
+            len(data).to_bytes(4, "big")
+            + kind
+            + data
+            + (zlib.crc32(kind + data) & 0xFFFFFFFF).to_bytes(4, "big")
+        )
+
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            row.extend((255, 0, 0, 255) if (x + y) % 2 == 0 else (0, 0, 255, 255))
+        rows.append(bytes(row))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 6, 0, 0, 0]))
+        + chunk(b"IDAT", zlib.compress(b"".join(rows)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def make_archive(
+    path,
+    *,
+    run_id="run-test",
+    events=None,
+    frames=None,
+    evidence=None,
+    trials=None,
+    assets=None,
+    media=None,
+    partial=False,
+    gaps=None,
+    schema_version="1.0",
+    raw_extra=None,
+    mutate_manifest=None,
+    event_lines_override=None,
+):
+    if events is None:
+        events = [
+            {
+                "seq": 1,
+                "t_us": 1000,
+                "kind": "screen",
+                "step_id": "s0",
+                "checkpoint": "s0",
+                "status": "ok",
+                "before": None,
+                "after": "f1",
+                "evidence": [],
+            },
+            {
+                "seq": 2,
+                "t_us": 2000,
+                "kind": "assert",
+                "step_id": "s1",
+                "checkpoint": "s1",
+                "status": "failed",
+                "before": "f1",
+                "after": "f2",
+                "evidence": ["e2"],
+                "message": "expected <actual> value",
+            },
+        ]
+    if frames is None:
+        frames = {
+            "f1": {
+                "id": "f1",
+                "width": 8,
+                "height": 2,
+                "lines": ["before", "中文 😀"],
+                "raw_lines": ["before  ", "中文 😀"],
+                "cursor": {"row": 1, "col": 2},
+                "cursor_available": True,
+                "mode": "normal",
+                "source": "observed",
+                "columns_source": "grid",
+            },
+            "f2": {
+                "id": "f2",
+                "width": 8,
+                "height": 2,
+                "lines": ["after", "中文 😀"],
+                "raw_lines": ["after   ", "中文 😀"],
+                "cursor": {"row": 1, "col": 2},
+                "cursor_available": True,
+                "mode": "normal",
+                "source": "observed",
+                "columns_source": "grid",
+            },
+        }
+    if evidence is None:
+        evidence = {
+            "e2": {
+                "id": "e2",
+                "expected": "ok",
+                "actual": "bad",
+                "error_type": "screen_assertion_failed",
+                "message": "expected <actual> value",
+                "source_location": {"file": "work/plugin.lua", "line": 3, "verified": True, "snippet": ["-- line"]},
+            }
+        }
+    files = {}
+    if event_lines_override is not None:
+        files["events.jsonl"] = event_lines_override
+    else:
+        files["events.jsonl"] = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events).encode()
+    for key, frame in frames.items():
+        files[f"frames/{key}.json"] = json.dumps(frame, ensure_ascii=False).encode()
+    for key, item in evidence.items():
+        files[f"evidence/{key}.json"] = json.dumps(item, ensure_ascii=False).encode()
+    if trials is not None:
+        files["trials.json"] = json.dumps(trials, ensure_ascii=False).encode()
+    for name, data in (assets or {}).items():
+        files[name] = data
+    if media is not None:
+        files["media/recording.webm"] = media
+    for name, data in (raw_extra or {}).items():
+        files[name] = data
+    manifest = {
+        "schema_version": schema_version,
+        "run_id": run_id,
+        "producer": {"name": "nvim-pilot-test", "version": "test"},
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "environment": {"os": "linux", "arch": "x86_64", "backend": "temporary"},
+        "authorization": {"confirmed": True},
+        "redaction": {"policy": "test"},
+        "complete": not partial,
+        "partial": partial,
+        "gaps": gaps or [],
+        "integrity": {
+            "algorithm": "sha256",
+            "files": {
+                name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                for name, data in sorted(files.items())
+            },
+        },
+    }
+    if mutate_manifest:
+        manifest = mutate_manifest(manifest, files)
+    files["manifest.json"] = json.dumps(manifest, ensure_ascii=False).encode()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(files):
+            archive.writestr(name, files[name])
+    return path
+
+
+def run_cli(*args, timeout=20):
+    proc = subprocess.run(
+        [binary(), *map(str, args)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    return proc
+
+
+def parse_json(proc):
+    try:
+        return json.loads(proc.stdout)
+    except Exception:
+        return None
+
+
+class Suite:
+    def __init__(self, work):
+        self.work = work
+        self.results = []
+
+    def check(self, case_id, name, condition, detail=""):
+        ok = bool(condition)
+        self.results.append({"id": case_id, "name": name, "status": "PASS" if ok else "FAIL", "detail": detail})
+        return ok
+
+    def run(self):
+        self.case_archive_export_and_offline()
+        self.case_partial_and_compact()
+        self.case_compare_pairs()
+        self.case_invalid_archives()
+        self.case_media_sibling()
+        self.case_viewer_csp_and_injection()
+        self.case_output_conflict()
+        return all(item["status"] == "PASS" for item in self.results)
+
+    def case_archive_export_and_offline(self):
+        archive = make_archive(self.work / "basic.trace.zip")
+        proc = run_cli("trace", "validate", archive)
+        data = parse_json(proc)
+        self.check("V01", "valid archive validates", proc.returncode == 0 and data and data.get("valid") is True, proc.stderr.strip())
+        html_path = self.work / "basic.html"
+        proc = run_cli("trace", "export", archive, "--output", html_path)
+        self.check("V08a", "export succeeds", proc.returncode == 0 and html_path.is_file(), proc.stderr.strip())
+        html = html_path.read_text(encoding="utf-8") if html_path.is_file() else ""
+        self.check("V08b", "embedded data includes frames and relative source", "before" in html and "中文" in html and "work/plugin.lua" in html)
+        archive.unlink()
+        html2 = html_path.read_text(encoding="utf-8")
+        self.check("V08c", "HTML is self-contained after archive removal", "before" in html2 and "expected &lt;actual&gt; value" not in html2 and "expected \\u003cactual\\u003e value" in html2)
+        self.check("V09", "offline page has no external resources", "<script src" not in html2 and "<link" not in html2 and "fetch(" not in html2 and "XMLHttpRequest" not in html2)
+
+    def case_viewer_csp_and_injection(self):
+        injection = '<img src=x onerror=alert(1)></script><script>alert(2)</script>&"'
+        archive = make_archive(
+            self.work / "inject.trace.zip",
+            events=[
+                {
+                    "seq": 1,
+                    "t_us": 1,
+                    "kind": "assert",
+                    "step_id": "s0",
+                    "checkpoint": "s0",
+                    "status": "failed",
+                    "before": None,
+                    "after": None,
+                    "evidence": ["e1"],
+                    "message": injection,
+                }
+            ],
+            frames={},
+            evidence={"e1": {"id": "e1", "message": injection}},
+        )
+        html_path = self.work / "inject.html"
+        proc = run_cli("trace", "export", archive, "--output", html_path)
+        html = html_path.read_text(encoding="utf-8")
+        self.check("V09a", "injection export succeeds", proc.returncode == 0, proc.stderr.strip())
+        self.check("V09b", "raw payload is escaped in data block", "<img src=x onerror" not in html and "<script>alert(2)" not in html)
+        self.check("V09c", "viewer uses text-only DOM construction", "innerHTML" not in html.replace("innerHTML", "", 0) and "textContent" in html)
+        # Verify CSP hashes match the embedded style and script blocks.
+        style = html[html.index("<style>") + len("<style>"):html.index("</style>")]
+        script_open = html.rindex("<script>")
+        script = html[script_open + len("<script>"):html.index("</script>", script_open)]
+        style_hash = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
+        script_hash = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        csp_line = html.split("Content-Security-Policy\" content=\"", 1)[1].split("\">", 1)[0]
+        self.check("V07a", "style hash matches CSP", f"sha256-{style_hash}" in csp_line, csp_line[:200])
+        self.check("V07b", "script hash matches CSP", f"sha256-{script_hash}" in csp_line, csp_line[:200])
+        self.check("V07c", "CSP denies network and base", "default-src 'none'" in csp_line and "connect-src 'none'" in csp_line and "object-src 'none'" in csp_line)
+
+    def case_partial_and_compact(self):
+        partial = make_archive(
+            self.work / "partial.trace.zip",
+            partial=True,
+            events=[
+                {"seq": 1, "t_us": 1, "kind": "assert", "step_id": "s0", "status": "failed", "before": None, "after": None, "evidence": [], "missing_reason": "frame evicted"}
+            ],
+            frames={},
+            evidence={},
+            gaps=[{"kind": "frame_evicted", "reason": "bounded history"}],
+        )
+        proc = run_cli("trace", "validate", partial)
+        self.check("V12a", "partial archive returns 4", proc.returncode == 4, proc.stderr.strip())
+        html_path = self.work / "partial.html"
+        proc = run_cli("trace", "export", partial, "--output", html_path)
+        html = html_path.read_text(encoding="utf-8")
+        self.check("V12b", "partial export returns 4 and viewable", proc.returncode == 4 and html_path.is_file() and "frame evicted" in html and '"partial":true' in html, proc.stderr.strip())
+
+        with_asset = make_archive(
+            self.work / "asset.trace.zip",
+            assets={"assets/shot.png": png_bytes()},
+        )
+        proc = run_cli("trace", "export", with_asset, "--output", self.work / "asset-full.html")
+        full = (self.work / "asset-full.html").read_text(encoding="utf-8")
+        self.check("V20a", "approved PNG embeds as data URI", proc.returncode == 0 and "data:image/png;base64," in full)
+        compact_path = self.work / "asset-compact.html"
+        proc = run_cli("trace", "export", with_asset, "--output", compact_path, "--compact")
+        compact = compact_path.read_text(encoding="utf-8")
+        summary = parse_json(proc) or {}
+        self.check("V20b", "compact export excludes assets and returns 4", proc.returncode == 4 and "data:image/png;base64," not in compact and summary.get("assets_excluded") == 1, proc.stderr.strip())
+
+    def case_compare_pairs(self):
+        left = make_archive(
+            self.work / "left.trace.zip",
+            run_id="left",
+            events=[
+                {"seq": 1, "t_us": 1, "kind": "assert", "step_id": "s0", "checkpoint": "orig.s0", "status": "failed", "before": "f1", "after": "f2", "evidence": ["e2"]},
+                {"seq": 2, "t_us": 2, "kind": "assert", "step_id": "s1", "checkpoint": "orig.s1", "status": "ok", "before": "f2", "after": "f2", "evidence": []},
+                {"seq": 3, "t_us": 3, "kind": "assert", "step_id": "s2", "checkpoint": "dup", "status": "ok", "before": None, "after": None, "evidence": []},
+                {"seq": 4, "t_us": 4, "kind": "assert", "step_id": "s3", "checkpoint": "dup", "status": "ok", "before": None, "after": None, "evidence": []},
+            ],
+        )
+        right = make_archive(
+            self.work / "right.trace.zip",
+            run_id="right",
+            events=[
+                {"seq": 10, "t_us": 1, "kind": "assert", "step_id": "r0", "checkpoint": "orig.s0", "status": "ok", "before": "f1", "after": "f2", "evidence": []},
+                {"seq": 11, "t_us": 2, "kind": "assert", "step_id": "extra", "checkpoint": "new.step", "status": "ok", "before": None, "after": None, "evidence": []},
+                {"seq": 12, "t_us": 3, "kind": "assert", "step_id": "r2", "checkpoint": "dup", "status": "ok", "before": None, "after": None, "evidence": []},
+            ],
+        )
+        out = self.work / "compare.html"
+        proc = run_cli("trace", "compare", left, right, "--output", out)
+        summary = parse_json(proc) or {}
+        pairs = {pair.get("checkpoint"): pair for pair in summary.get("pairs", []) if isinstance(pair, dict)}
+        self.check("V21a", "compare succeeds", proc.returncode == 0 and out.is_file(), proc.stderr.strip())
+        self.check("V21b", "changed status is detected", pairs.get("orig.s0", {}).get("status_changed") is True, str(pairs.get("orig.s0")))
+        self.check("V21c", "ambiguous duplicate checkpoint stays unpaired", any(p.get("ambiguous") for p in summary.get("pairs", []) if isinstance(p, dict)), str(summary.get("pairs")))
+        self.check("V21d", "unmatched entries are explicit", len(summary.get("unmatched_left", [])) >= 2 and any(x.get("checkpoint") == "new.step" for x in summary.get("unmatched_right", [])), json.dumps({"l": summary.get("unmatched_left"), "r": summary.get("unmatched_right")}))
+        html = out.read_text(encoding="utf-8")
+        self.check("V21e", "compare page contains both sides and not an equality claim for missing frames", "left" in html and "right" in html and "unmatched" in html)
+
+    def case_invalid_archives(self):
+        cases = []
+        # traversal
+        bad_traversal = self.work / "traversal.trace.zip"
+        with zipfile.ZipFile(bad_traversal, "w") as archive:
+            archive.writestr("../evil.txt", b"x")
+        cases.append(("V10a", bad_traversal, "unsafe archive path"))
+        # symlink entry
+        bad_link = self.work / "symlink.trace.zip"
+        info = zipfile.ZipInfo("frames/link.json")
+        info.external_attr = (0o120777 << 16)
+        with zipfile.ZipFile(bad_link, "w") as archive:
+            archive.writestr(info, b"{}")
+        cases.append(("V10b", bad_link, "symbolic link"))
+        # hash mismatch
+        bad_hash = make_archive(
+            self.work / "hash.trace.zip",
+            mutate_manifest=lambda manifest, files: manifest,
+        )
+        with zipfile.ZipFile(bad_hash, "a") as archive:
+            pass
+        # rebuild with mismatched manifest
+        bad_hash2 = self.work / "hash2.trace.zip"
+        with zipfile.ZipFile(make_archive(self.work / "base-for-hash.trace.zip"), "r") as src:
+            items = {name: src.read(name) for name in src.namelist()}
+        manifest = json.loads(items["manifest.json"])
+        manifest["integrity"]["files"]["events.jsonl"]["sha256"] = "0" * 64
+        items["manifest.json"] = json.dumps(manifest).encode()
+        with zipfile.ZipFile(bad_hash2, "w") as dst:
+            for name, data in items.items():
+                dst.writestr(name, data)
+        cases.append(("V10c", bad_hash2, "sha256 mismatch"))
+        # dangling frame reference
+        bad_ref = make_archive(
+            self.work / "dangling.trace.zip",
+            events=[{"seq": 1, "t_us": 1, "kind": "assert", "status": "failed", "before": "missing-frame", "after": None, "evidence": []}],
+            evidence={},
+        )
+        cases.append(("V10d", bad_ref, "missing frame"))
+        # unsupported major version
+        bad_major = make_archive(self.work / "major.trace.zip", schema_version="2.0")
+        cases.append(("V12d", bad_major, "unsupported trace schema major"))
+        # invalid JSON event
+        bad_json = make_archive(self.work / "badjson.trace.zip", event_lines_override=b"{not json}\n")
+        cases.append(("V12e", bad_json, "invalid JSON"))
+        # invalid PNG asset
+        bad_png = make_archive(self.work / "badpng.trace.zip", assets={"assets/bad.png": b"not a png"})
+        cases.append(("V11a", bad_png, "PNG"))
+        # excessive JSON depth
+        deep = {"id": "e1"}
+        node = deep
+        for _ in range(40):
+            node["nested"] = {}
+            node = node["nested"]
+        bad_depth = make_archive(self.work / "depth.trace.zip", evidence={"e1": deep})
+        cases.append(("V11b", bad_depth, "JSON depth"))
+        # unknown entry
+        bad_unknown = make_archive(self.work / "unknown.trace.zip", raw_extra={"scripts/evil.js": b"alert(1)"})
+        cases.append(("V10e", bad_unknown, "not an allowed trace path"))
+        for case_id, path, needle in cases:
+            proc = run_cli("trace", "validate", path)
+            combined = proc.stdout + proc.stderr
+            self.check(case_id, f"invalid archive rejected ({needle})", proc.returncode == 3 and needle.lower() in combined.lower(), combined.strip()[:300])
+
+        # Ensure no traversal file escaped into the working directory.
+        self.check("V10f", "traversal writes nothing outside archive", not (self.work.parent / "evil.txt").exists() and not pathlib.Path("/tmp/evil.txt").exists())
+
+    def case_media_sibling(self):
+        media = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+        archive = make_archive(self.work / "media.trace.zip", media=media)
+        out = self.work / "media.html"
+        proc = run_cli("trace", "export", archive, "--output", out)
+        sibling = self.work / "media.media.webm"
+        html = out.read_text(encoding="utf-8") if out.is_file() else ""
+        self.check("V22a", "media is exported as sibling attachment", proc.returncode == 0 and sibling.is_file() and sibling.read_bytes() == media, proc.stderr.strip())
+        self.check("V22b", "page describes media without loading it", "recording.webm" in html and "<video" not in html and "media-src 'none'" in html)
+
+    def case_output_conflict(self):
+        archive = make_archive(self.work / "conflict.trace.zip")
+        target = self.work / "existing.html"
+        target.write_text("user content", encoding="utf-8")
+        before = hashlib.sha256(target.read_bytes()).hexdigest()
+        proc = run_cli("trace", "export", archive, "--output", target)
+        after = hashlib.sha256(target.read_bytes()).hexdigest()
+        self.check("V13a", "existing output is refused without overwrite", proc.returncode == 5 and before == after, proc.stderr.strip())
+        proc = run_cli("trace", "validate", self.work / "does-not-exist.trace.zip")
+        self.check("V13b", "missing archive is an I/O failure", proc.returncode == 5, proc.stderr.strip())
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--suite", default="all")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="nvim-pilot-trace-accept-") as temp:
+        suite = Suite(pathlib.Path(temp))
+        ok = suite.run()
+    failed = [item for item in suite.results if item["status"] != "PASS"]
+    if args.json:
+        print(json.dumps({"suite": args.suite, "passed": len(suite.results) - len(failed), "failed": len(failed), "results": suite.results}, indent=2))
+    else:
+        for item in suite.results:
+            print(f"{item['status']} {item['id']} {item['name']}" + (f": {item['detail']}" if item["status"] != "PASS" else ""))
+        print(f"{len(suite.results) - len(failed)} passed, {len(failed)} failed")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

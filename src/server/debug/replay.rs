@@ -6536,6 +6536,7 @@ pub async fn run_steps_with_context(
     let mut step_frames: std::collections::HashMap<usize, String> =
         std::collections::HashMap::new();
 
+    let recorder = sandbox.trace_recorder();
     for (index, original) in steps.iter().enumerate() {
         let mut step = original.clone();
         if let Err((status, message, result)) =
@@ -6550,11 +6551,39 @@ pub async fn run_steps_with_context(
                 duration_ms: 0,
                 context: None,
             };
+            if let Some(recorder) = recorder.as_ref() {
+                recorder.record_step(sandbox, &step, index, &outcome, None, None);
+            }
             outcomes.push(outcome);
             failed_index = Some(index);
             break;
         }
+        let before_frame = recorder
+            .as_ref()
+            .filter(|recorder| recorder.is_active())
+            .and_then(|_| sandbox.ui.latest().ok());
         let outcome = execute_step(sandbox, index, &step, timeout).await;
+        if let Some(recorder) = recorder.as_ref() {
+            let after_frame = if recorder.is_active() {
+                outcome
+                    .result
+                    .as_ref()
+                    .and_then(|result| result.get("frame_id"))
+                    .and_then(Value::as_str)
+                    .and_then(|frame_id| sandbox.ui.get(frame_id).ok())
+                    .or_else(|| sandbox.ui.latest().ok())
+            } else {
+                None
+            };
+            recorder.record_step(
+                sandbox,
+                &step,
+                index,
+                &outcome,
+                before_frame.as_deref(),
+                after_frame.as_deref(),
+            );
+        }
         let status = outcome.status;
         if status == StepStatus::Ok
             && let Some(frame_id) = outcome
@@ -6573,11 +6602,15 @@ pub async fn run_steps_with_context(
     }
 
     let messages = messages_tail(sandbox).await;
-    if let Some(index) = failed_index
-        && let Some(outcome) = outcomes.get(index)
-    {
-        let context =
-            build_failure_context(sandbox, index, outcome, &messages, run_context).await;
+    if let Some(index) = failed_index {
+        let context = if let Some(outcome) = outcomes.get(index) {
+            build_failure_context(sandbox, index, outcome, &messages, run_context).await
+        } else {
+            Value::Null
+        };
+        if let Some(recorder) = recorder.as_ref() {
+            recorder.attach_failure_context(index, &context);
+        }
         if let Some(outcome) = outcomes.get_mut(index) {
             outcome.context = Some(context);
         }

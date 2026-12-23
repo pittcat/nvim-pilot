@@ -26,6 +26,7 @@ use super::recovery::{DirectoryIdentity, OrphanGrant, compute_grant_digest, rand
 use super::sandbox::{CleanupReport, Sandbox, SandboxSpec, UiBackend};
 use super::snapshot::Snapshot;
 use super::terminal::TerminalHandle;
+use crate::trace::{TracePlan, TraceRecorder};
 use crate::neovim::ui::UiRuntime;
 
 /// Idle time after which a record is released.
@@ -208,6 +209,9 @@ pub struct DebugSession {
     job_handles: DashMap<String, tokio::task::JoinHandle<()>>,
     live_grants: DashMap<String, Arc<LiveGrant>>,
     recordings: DashMap<String, Arc<RecordingSession>>,
+    /// Explicit offline trace recorders and short-lived reviewed plans.
+    trace_recordings: DashMap<String, Arc<TraceRecorder>>,
+    trace_plans: DashMap<String, TracePlan>,
     /// Image evidence owned by this MCP session (KTD9).
     pub artifacts: Arc<ArtifactStore>,
     /// Expiring media artifact references owned by this MCP session.
@@ -233,6 +237,11 @@ impl Drop for DebugSession {
             entry.value().mark_revoked("mcp session dropped");
         }
         invalidate_all_recordings(&self.recordings, "mcp session dropped");
+        for entry in self.trace_recordings.iter() {
+            entry.value().revoke("mcp session dropped");
+        }
+        self.trace_recordings.clear();
+        self.trace_plans.clear();
         self.orphan_grants.clear();
     }
 }
@@ -247,6 +256,7 @@ impl std::fmt::Debug for DebugSession {
             .field("jobs", &self.jobs.len())
             .field("live_grants", &self.live_grants.len())
             .field("recordings", &self.recordings.len())
+            .field("trace_recordings", &self.trace_recordings.len())
             .field("images", &self.artifacts.len())
             .field("media", &self.media.len())
             .finish()
@@ -283,6 +293,8 @@ impl DebugSession {
             job_handles: DashMap::new(),
             live_grants: DashMap::new(),
             recordings: DashMap::new(),
+            trace_recordings: DashMap::new(),
+            trace_plans: DashMap::new(),
             artifacts: Arc::new(ArtifactStore::new(session_id_for_artifacts.clone())),
             media: Arc::new(MediaStore::new(session_id_for_artifacts)),
             closed_sandboxes: DashMap::new(),
@@ -867,6 +879,48 @@ impl DebugSession {
         invalidated
     }
 
+    // ----- explicit trace recordings -----
+
+    pub fn insert_trace_plan(&self, plan: TracePlan) {
+        self.trace_plans.insert(plan.id.clone(), plan);
+    }
+
+    pub fn take_trace_plan(&self, plan_id: &str) -> Option<TracePlan> {
+        self.trace_plans
+            .remove(plan_id)
+            .map(|(_, plan)| plan)
+    }
+
+    pub fn insert_trace_recording(&self, recorder: Arc<TraceRecorder>) {
+        self.trace_recordings
+            .insert(recorder.id.clone(), recorder);
+    }
+
+    pub fn trace_recording(&self, recording_id: &str) -> Option<Arc<TraceRecorder>> {
+        self.trace_recordings
+            .get(recording_id)
+            .map(|entry| Arc::clone(entry.value()))
+    }
+
+    pub fn revoke_all_trace_recordings(&self, reason: &str) -> Vec<String> {
+        let mut revoked = Vec::new();
+        for entry in self.trace_recordings.iter() {
+            entry.value().revoke(reason);
+            revoked.push(entry.key().clone());
+        }
+        revoked
+    }
+
+    fn cleanup_expired_trace_state(&self, now: u64) {
+        self.trace_plans.retain(|_, plan| plan.expires_at_ms > now);
+        for entry in self.trace_recordings.iter() {
+            let recorder = entry.value();
+            if recorder.is_expired(now) && recorder.status_name() != "revoked" {
+                recorder.revoke("recording expired");
+            }
+        }
+    }
+
     // ----- expiry -----
 
     /// Release records that have been idle for too long. Running it twice in
@@ -881,6 +935,7 @@ impl DebugSession {
         let trace_retention_ms = TRACE_RETENTION.as_millis() as u64;
         let closed_retention_ms = CLOSED_RETENTION.as_millis() as u64;
         let mut report = ReapReport::default();
+        self.cleanup_expired_trace_state(now);
         self.orphan_grants
             .retain(|_, state| state.expires_at_ms >= now);
 
@@ -1054,6 +1109,8 @@ impl DebugSession {
         self.cancel_all_jobs();
         report.revoked_live = self.revoke_all_live("mcp session shutdown").await;
         report.invalidated_recordings = self.revoke_all_recordings("mcp session shutdown").await;
+        self.revoke_all_trace_recordings("mcp session shutdown");
+        self.trace_plans.clear();
         for entry in self.traces.iter() {
             report.expired_traces.push(entry.key().clone());
         }

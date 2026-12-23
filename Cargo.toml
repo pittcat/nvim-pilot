@@ -19,6 +19,8 @@ include = [
   "/docs/migration.md",
   "/docs/tools/",
   "/docs/skills/",
+  "/docs/agent-tty.md",
+  "/viewer/",
   "/skills/",
   "/.packaged-commit",
   "/Cargo.toml",

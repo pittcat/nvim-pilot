@@ -25,6 +25,7 @@ use super::terminal::{
 };
 use crate::neovim::client::{Connection, NeovimClient, NeovimClientTrait};
 use crate::neovim::ui::UiRuntime;
+use crate::trace::TraceRecorder;
 use crate::server::lua_tools::convert_nvim_value_to_json;
 
 /// The Neovim executable used for experiments. Fixed on purpose: it is not
@@ -1741,6 +1742,8 @@ pub struct Sandbox {
     pub terminal: Option<Arc<TerminalHandle>>,
     /// Optional external agent-tty session that owns the terminal.
     pub agent_tty: Option<Arc<AgentTtySession>>,
+    /// Explicitly authorized trace recorder attached to this experiment.
+    pub trace_recorder: Option<Arc<TraceRecorder>>,
     client: NeovimClient<Connection>,
     child: Option<Child>,
 }
@@ -2853,6 +2856,7 @@ async fn launch(
         ui: Arc::clone(ui),
         terminal: pending.terminal.take(),
         agent_tty: pending.agent_tty.take(),
+        trace_recorder: None,
         client,
         child: pending.child.take(),
     })
@@ -2911,6 +2915,24 @@ impl Sandbox {
 
     pub fn agent_tty_session(&self) -> Option<Arc<AgentTtySession>> {
         self.agent_tty.clone()
+    }
+
+    pub fn set_trace_recorder(&mut self, recorder: Option<Arc<TraceRecorder>>) {
+        self.trace_recorder = recorder;
+    }
+
+    pub fn trace_recorder(&self) -> Option<Arc<TraceRecorder>> {
+        self.trace_recorder.clone()
+    }
+
+    pub fn clear_trace_recorder_if(&mut self, recording_id: &str) {
+        if self
+            .trace_recorder
+            .as_ref()
+            .is_some_and(|recorder| recorder.id == recording_id)
+        {
+            self.trace_recorder = None;
+        }
     }
 
     /// Whether this experiment owns the only input surface for a prompt

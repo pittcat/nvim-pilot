@@ -589,6 +589,46 @@ pub struct SandboxRequest {
     pub key_mode: Option<super::replay::KeyInputMode>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceRecordAction {
+    Plan,
+    Start,
+    Status,
+    Stop,
+    Revoke,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct TraceRecordRequest {
+    pub action: TraceRecordAction,
+    /// Existing experiment owned by this MCP session for plan/start
+    pub experiment_id: Option<String>,
+    /// Plan id returned by action=plan
+    pub plan_id: Option<String>,
+    /// Reviewed digest returned by action=plan
+    #[serde(default, alias = "digest", alias = "plan_digest")]
+    pub trust_digest: Option<String>,
+    /// Explicit confirmation required by action=start
+    pub confirm_trusted: Option<bool>,
+    /// Recording id returned by action=start for status/stop/revoke
+    pub recording_id: Option<String>,
+    /// Copy sampled text frames at step boundaries (default true)
+    pub include_text_frames: Option<bool>,
+    /// Optionally capture an approved PNG screenshot at stop (default false)
+    pub include_media: Option<bool>,
+    /// Recording plan lifetime in milliseconds (default 300000, maximum 1800000)
+    pub ttl_ms: Option<u64>,
+    /// Maximum retained encoded bytes (default 4194304, maximum 33554432)
+    pub max_bytes: Option<usize>,
+    /// Maximum retained events (default 5000, maximum 100000)
+    pub max_events: Option<usize>,
+    /// Optional reduction trials metadata (02 v1 schema) included in the archive
+    pub trials: Option<Value>,
+    /// Reason for revoke
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RunTestsRequest {
     pub experiment_id: String,
@@ -2978,6 +3018,295 @@ impl NvimPilotServer {
                         Some(json!({ "error_type": "reload_failed", "experiment_id": id })),
                     )),
                 }
+            }
+        }
+    }
+
+    #[tool(
+        name = "debug_trace_record",
+        description = "Runs configuration: explicitly authorize and drive an offline trace recording for one sandbox experiment owned by this session (plan/start/status/stop/revoke). plan binds the experiment backend, text-frame and optional media scope, budgets and digest; start requires confirm_trusted=true plus the matching plan_id/trust_digest and attaches recording at step boundaries. stop drains, validates and atomically writes a private trace archive (no client path accepted) returning package_id, package_path, sha256, integrity summary and gaps; repeated stop is idempotent and revoke clears unpublished data. Exported archives are offline-viewable with `nvim-pilot trace export/compare/validate`; copies cannot be withdrawn after sharing. Recording never changes step verdicts or results and stores no variable values or host paths",
+        output_schema = crate::server::debug::structured_output_schema(),
+        annotations(title = "Debug: trace record", read_only_hint = false)
+    )]
+    #[instrument(skip_all)]
+    pub async fn debug_trace_record(
+        &self,
+        Parameters(TraceRecordRequest {
+            action,
+            experiment_id,
+            plan_id,
+            trust_digest,
+            confirm_trusted,
+            recording_id,
+            include_text_frames,
+            include_media,
+            ttl_ms,
+            max_bytes,
+            max_events,
+            trials,
+            reason,
+        }): Parameters<TraceRecordRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        self.debug_session.reap_idle().await;
+        let session_target = json!({ "session_id": self.debug_session.id() });
+        let now = self.debug_session.now_ms();
+        match action {
+            TraceRecordAction::Plan => {
+                let experiment_id = experiment_id
+                    .ok_or_else(|| invalid_params("experiment_id is required for trace plan"))?;
+                let handle = self
+                    .debug_session
+                    .sandbox(&experiment_id)
+                    .ok_or_else(|| invalid(format!("unknown experiment: {experiment_id}")))?;
+                handle.touch(now);
+                {
+                    let inner = handle
+                        .inner
+                        .try_lock()
+                        .map_err(|_| invalid("experiment is busy; retry plan after the run completes"))?;
+                    if inner.sandbox.is_none() {
+                        return Err(invalid(format!("experiment {experiment_id} is closed")));
+                    }
+                }
+                let options = crate::trace::TraceOptions::from_request(
+                    include_text_frames,
+                    include_media,
+                    ttl_ms,
+                    max_bytes,
+                    max_events,
+                );
+                let backend = handle.spec.ui_backend().as_str().to_string();
+                let plan_id = self.debug_session.next_id("traceplan");
+                let plan = crate::trace::TracePlan::new(
+                    plan_id,
+                    self.debug_session.id().to_string(),
+                    experiment_id,
+                    backend,
+                    handle.spec.rows(),
+                    handle.spec.cols(),
+                    options,
+                    now,
+                );
+                let mut description = plan.describe();
+                description["expires_in_ms"] = json!(plan.expires_at_ms.saturating_sub(now));
+                self.debug_session.insert_trace_plan(plan);
+                tool_result(envelope(
+                    session_target,
+                    description,
+                    Vec::new(),
+                    None,
+                ))
+            }
+            TraceRecordAction::Start => {
+                let plan_id = plan_id
+                    .ok_or_else(|| invalid_params("plan_id is required for trace start"))?;
+                let digest = trust_digest
+                    .ok_or_else(|| invalid_params("trust_digest is required for trace start"))?;
+                if confirm_trusted != Some(true) {
+                    return Err(McpError::invalid_request(
+                        "trace start requires confirm_trusted=true with the reviewed plan_id and trust_digest",
+                        Some(json!({
+                            "error_type": "confirmation_required",
+                            "plan_id": plan_id,
+                        })),
+                    ));
+                }
+                let plan = self
+                    .debug_session
+                    .take_trace_plan(&plan_id)
+                    .ok_or_else(|| {
+                        McpError::invalid_request(
+                            "trace plan is unknown, expired or already started; call plan again",
+                            Some(json!({
+                                "error_type": "trace_plan_invalid",
+                                "plan_id": plan_id,
+                            })),
+                        )
+                    })?;
+                if plan.session_id != self.debug_session.id() || plan.digest != digest {
+                    return Err(McpError::invalid_request(
+                        "trace plan digest does not match the reviewed plan",
+                        Some(json!({
+                            "error_type": "trace_plan_mismatch",
+                            "plan_id": plan_id,
+                        })),
+                    ));
+                }
+                if now >= plan.expires_at_ms {
+                    return Err(McpError::invalid_request(
+                        "trace plan expired; plan again",
+                        Some(json!({
+                            "error_type": "trace_plan_expired",
+                            "plan_id": plan_id,
+                        })),
+                    ));
+                }
+                let handle = self
+                    .debug_session
+                    .sandbox(&plan.experiment_id)
+                    .ok_or_else(|| invalid(format!("unknown experiment: {}", plan.experiment_id)))?;
+                handle.touch(now);
+                let recorder = Arc::new(crate::trace::TraceRecorder::new(
+                    self.debug_session.next_id("trace"),
+                    self.debug_session.id().to_string(),
+                    plan.experiment_id.clone(),
+                    plan.backend.clone(),
+                    plan.rows,
+                    plan.cols,
+                    plan.options.clone(),
+                    now_rfc3339(),
+                    now,
+                ));
+                {
+                    let mut inner = handle.inner.lock().await;
+                    let Some(sandbox) = inner.sandbox.as_mut() else {
+                        return Err(invalid(format!("experiment {} is closed", plan.experiment_id)));
+                    };
+                    if sandbox.spec.ui_backend().as_str() != plan.backend {
+                        return Err(invalid("experiment backend changed after trace plan"));
+                    }
+                    sandbox.set_trace_recorder(Some(Arc::clone(&recorder)));
+                }
+                let recording_id = recorder.id.clone();
+                let run_id = recorder.run_id.clone();
+                let description = recorder.describe(now);
+                self.debug_session.insert_trace_recording(recorder);
+                tool_result(envelope(
+                    session_target,
+                    json!({
+                        "recording_id": recording_id,
+                        "run_id": run_id,
+                        "experiment_id": plan.experiment_id,
+                        "status": "active",
+                        "options": plan.options.to_json(),
+                        "expires_in_ms": plan.expires_at_ms.saturating_sub(now),
+                        "scope": {
+                            "text_frames": plan.options.include_text_frames,
+                            "media": plan.options.include_media,
+                            "owned_experiment_only": true,
+                        },
+                        "recording": description,
+                    }),
+                    Vec::new(),
+                    None,
+                ))
+            }
+            TraceRecordAction::Status => {
+                let recording_id = recording_id
+                    .ok_or_else(|| invalid_params("recording_id is required for trace status"))?;
+                let recorder = self
+                    .debug_session
+                    .trace_recording(&recording_id)
+                    .ok_or_else(|| invalid(format!("unknown trace recording: {recording_id}")))?;
+                if recorder.is_expired(now) && recorder.status_name() != "revoked" {
+                    recorder.revoke("recording expired");
+                }
+                tool_result(envelope(
+                    session_target,
+                    recorder.describe(now),
+                    Vec::new(),
+                    None,
+                ))
+            }
+            TraceRecordAction::Stop => {
+                let recording_id = recording_id
+                    .ok_or_else(|| invalid_params("recording_id is required for trace stop"))?;
+                let recorder = self
+                    .debug_session
+                    .trace_recording(&recording_id)
+                    .ok_or_else(|| invalid(format!("unknown trace recording: {recording_id}")))?;
+                if recorder.status_name() == "active" && recorder.is_expired(now) {
+                    recorder.revoke("recording expired");
+                }
+                if recorder.status_name() == "active"
+                    && recorder.options.include_media
+                    && let Some(handle) = self.debug_session.sandbox(&recorder.experiment_id)
+                {
+                    if let Some(session) = handle.agent_tty.as_ref() {
+                        match session.screenshot(Duration::from_secs(30)).await {
+                            Ok((bytes, extra)) => {
+                                let expected = match (
+                                    extra.get("width").and_then(Value::as_u64),
+                                    extra.get("height").and_then(Value::as_u64),
+                                ) {
+                                    (Some(width), Some(height)) => Some((width as u32, height as u32)),
+                                    _ => None,
+                                };
+                                match super::artifacts::decode_and_validate_png(&bytes, expected) {
+                                    Ok(_) => {
+                                        if let Err(error) =
+                                            recorder.add_asset("screenshot.png", bytes)
+                                        {
+                                            recorder.add_gap(json!({
+                                                "kind": "media_gap",
+                                                "capability": "screenshot",
+                                                "reason": error,
+                                            }));
+                                        }
+                                    }
+                                    Err(error) => recorder.add_gap(json!({
+                                        "kind": "media_gap",
+                                        "capability": "screenshot",
+                                        "code": error.code(),
+                                        "reason": error.message(),
+                                    })),
+                                }
+                            }
+                            Err(error) => recorder.add_gap(json!({
+                                "kind": "media_gap",
+                                "capability": "screenshot",
+                                "code": error.code,
+                                "reason": error.message,
+                            })),
+                        }
+                    } else {
+                        recorder.add_gap(json!({
+                            "kind": "media_gap",
+                            "capability": "screenshot",
+                            "reason": "the experiment backend does not support media capture",
+                        }));
+                    }
+                }
+                if let Some(trials) = trials
+                    && let Err(message) = recorder.attach_trials(trials)
+                {
+                    return Err(invalid_params(message));
+                }
+                let package = recorder
+                    .stop(now_rfc3339())
+                    .map_err(|message| {
+                        McpError::invalid_request(
+                            message.clone(),
+                            Some(json!({
+                                "error_type": "trace_stop_failed",
+                                "recording_id": recording_id,
+                                "message": message,
+                            })),
+                        )
+                    })?;
+                if let Some(handle) = self.debug_session.sandbox(&recorder.experiment_id) {
+                    let mut inner = handle.inner.lock().await;
+                    if let Some(sandbox) = inner.sandbox.as_mut() {
+                        sandbox.clear_trace_recorder_if(&recording_id);
+                    }
+                }
+                tool_result(envelope(session_target, package, Vec::new(), None))
+            }
+            TraceRecordAction::Revoke => {
+                let recording_id = recording_id
+                    .ok_or_else(|| invalid_params("recording_id is required for trace revoke"))?;
+                let recorder = self
+                    .debug_session
+                    .trace_recording(&recording_id)
+                    .ok_or_else(|| invalid(format!("unknown trace recording: {recording_id}")))?;
+                let result = recorder.revoke(reason.as_deref().unwrap_or("revoked by owner"));
+                if let Some(handle) = self.debug_session.sandbox(&recorder.experiment_id) {
+                    let mut inner = handle.inner.lock().await;
+                    if let Some(sandbox) = inner.sandbox.as_mut() {
+                        sandbox.clear_trace_recorder_if(&recording_id);
+                    }
+                }
+                tool_result(envelope(session_target, result, Vec::new(), None))
             }
         }
     }
