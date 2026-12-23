@@ -3889,6 +3889,7 @@ mod tests {
             message: message.map(str::to_string),
             result: Some(result),
             duration_ms: 1,
+            context: None,
         }
     }
 

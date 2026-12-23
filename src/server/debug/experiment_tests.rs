@@ -1125,6 +1125,7 @@ async fn test_debug_profile_cancellation_reaps_processes() -> TestResult {
         steps: vec![Step::Wait {
             condition: "vim.g.never".to_string(),
             timeout_ms: Some(30_000),
+            locator: None,
         }],
         timeout: Duration::from_secs(30),
     };

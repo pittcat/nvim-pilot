@@ -26,7 +26,8 @@ use crate::evidence::sha256_hex;
 use crate::server::core::NvimPilotServer;
 use crate::server::debug::recording::RecordingSession;
 use crate::server::debug::replay::{
-    AssertOp, KeyInputMode, RunReport, Step, StepStatus, run_steps, step_kind,
+    AssertOp, KeyInputMode, RunContext, RunReport, Step, StepStatus,
+    run_steps_with_context, step_kind,
 };
 use crate::server::debug::sandbox::{LaunchOptions, Sandbox, SandboxSpec, resolve};
 
@@ -1576,7 +1577,24 @@ impl Runner {
             AuthorizationLost(JobStop),
         }
         let wait_outcome = {
-            let steps_future = run_steps(&sandbox, &step_values, step_timeout);
+            let reduction_id = self
+                .job
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .id
+                .clone();
+            let run_context = RunContext {
+                reduction_trial_id: Some(trial_id.clone()),
+                reduction_id: Some(reduction_id),
+                trace_recording_id: None,
+            };
+            let steps_future = run_steps_with_context(
+                &sandbox,
+                &step_values,
+                step_timeout,
+                Some(&run_context),
+            );
             tokio::pin!(steps_future);
             loop {
                 tokio::select! {
@@ -2865,6 +2883,7 @@ fn step_to_lua(step: &ReduceStep, out: &mut Vec<String>) -> Result<(), String> {
         Step::Wait {
             condition,
             timeout_ms,
+            ..
         } => {
             let timeout = timeout_ms.map(|ms| ms.clamp(1, 300_000)).unwrap_or(2_000);
             out.push(format!(
@@ -2875,7 +2894,7 @@ fn step_to_lua(step: &ReduceStep, out: &mut Vec<String>) -> Result<(), String> {
                 lua_quote(&format!("wait step {id} timed out")),
             ));
         }
-        Step::Keys { keys, mode } => match mode {
+        Step::Keys { keys, mode, .. } => match mode {
             KeyInputMode::Insert => {
                 let chunk = format!(
                     "local text = {}; local escaped = text:gsub('<', '<lt>'); local seq = vim.api.nvim_replace_termcodes('i' .. escaped .. '<Esc>', true, false, true); vim.api.nvim_feedkeys(seq, 'xt', false)",
@@ -2909,6 +2928,7 @@ fn step_to_lua(step: &ReduceStep, out: &mut Vec<String>) -> Result<(), String> {
             op,
             value,
             message,
+            ..
         } => {
             if query.is_some() {
                 return Err(format!(

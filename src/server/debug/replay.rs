@@ -4,6 +4,7 @@
 //! Every step has a deadline. The first step that fails, times out or errors
 //! ends the run; later steps are not executed.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,8 +14,8 @@ use serde_json::{Value, json};
 use super::sandbox::{ResolvedInput, Sandbox, SandboxError, SandboxSpec, UiBackend, resolve};
 use super::tests::{TestRunRequest, TestRunner, TestScope, run_tests};
 use super::{
-    LUA_CONFIG, LUA_ENVIRONMENT, LUA_HIGHLIGHTS, LUA_LANGUAGE, LUA_OBSERVE, LUA_RELOAD,
-    LUA_RUNTIME, bound_records, now_rfc3339, page_size,
+    LUA_CONFIG, LUA_ENVIRONMENT, LUA_HIGHLIGHTS, LUA_LANGUAGE, LUA_LOCATE, LUA_OBSERVE,
+    LUA_RELOAD, LUA_RUNTIME, bound_records, now_rfc3339, page_size,
 };
 use crate::neovim::client::NeovimClientTrait;
 use crate::neovim::ui::grid::{FrameRegion, MAX_GRID_COLS, MAX_GRID_ROWS, TextAtError};
@@ -74,6 +75,44 @@ impl KeyInputMode {
     }
 }
 
+/// Shared read-only locator used by query, wait, assert and keys steps.
+/// Every condition is evaluated against the live editor through RPC; a zero
+/// match waits until the remaining step deadline and multiple matches return
+/// their candidates instead of guessing a target.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema, PartialEq, Eq)]
+pub struct Locator {
+    /// Exact window id.
+    #[serde(default, alias = "win", alias = "winid")]
+    pub window: Option<i64>,
+    /// Exact buffer id.
+    #[serde(default)]
+    pub buffer: Option<u64>,
+    /// Buffer filetype.
+    #[serde(default)]
+    pub filetype: Option<String>,
+    /// True for floating windows, false for normal windows.
+    #[serde(default, alias = "is_float")]
+    pub float: Option<bool>,
+    /// Floating window `relative` attribute.
+    #[serde(default)]
+    pub relative: Option<String>,
+    /// Floating window `anchor` attribute.
+    #[serde(default)]
+    pub anchor: Option<String>,
+    /// Substring of a floating window title.
+    #[serde(default, alias = "title")]
+    pub float_title: Option<String>,
+    /// Substring of the buffer name (relative to the experiment workdir).
+    #[serde(default)]
+    pub bufname_contains: Option<String>,
+    /// Focus requirement: true means the matched window must be focused.
+    #[serde(default)]
+    pub focused: Option<bool>,
+    /// Required editor mode prefix (for example `n` or `i`).
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -109,12 +148,18 @@ pub enum Step {
         condition: String,
         #[serde(default)]
         timeout_ms: Option<u64>,
+        /// Optional read-only locator resolved before waiting.
+        #[serde(default)]
+        locator: Option<Locator>,
     },
     /// Run one read-only probe.
     Query {
         probe: String,
         #[serde(default)]
         params: Value,
+        /// Optional read-only locator resolved before the probe runs.
+        #[serde(default)]
+        locator: Option<Locator>,
     },
     /// Clear plugin modules, re-run plugin scripts and optionally call setup.
     Reload {
@@ -131,6 +176,9 @@ pub enum Step {
         keys: String,
         #[serde(default)]
         mode: KeyInputMode,
+        /// Optional read-only target/focus check performed before input.
+        #[serde(default)]
+        locator: Option<Locator>,
     },
     /// Run a test suite in a separate child process (R10-R12).
     Tests {
@@ -297,6 +345,9 @@ pub enum Step {
         value: Option<Value>,
         #[serde(default)]
         message: Option<String>,
+        /// Optional read-only locator resolved before evaluating the assertion.
+        #[serde(default)]
+        locator: Option<Locator>,
     },
 }
 
@@ -375,6 +426,10 @@ pub struct StepOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
     pub duration_ms: u64,
+    /// Bounded failure context (source location, event gaps, explicit
+    /// reduction/recording relations). Never contains unauthorized values.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Value>,
 }
 
 impl StepOutcome {
@@ -395,11 +450,16 @@ pub struct RunReport {
 
 impl RunReport {
     pub fn to_json(&self) -> Value {
+        let failure_context = self
+            .failed_index
+            .and_then(|index| self.steps.get(index))
+            .and_then(|step| step.context.clone());
         json!({
             "completed": self.completed,
             "failed_index": self.failed_index,
             "steps": self.steps.iter().map(StepOutcome::to_json).collect::<Vec<_>>(),
             "messages": self.messages,
+            "failure_context": failure_context,
         })
     }
 
@@ -4704,6 +4764,593 @@ async fn run_monitored_step(
     }
 }
 
+/// Optional explicit run identifiers attached to failure context. Only
+/// values present here become relations; nothing is inferred from timing.
+#[derive(Debug, Clone, Default)]
+pub struct RunContext {
+    pub reduction_trial_id: Option<String>,
+    pub reduction_id: Option<String>,
+    pub trace_recording_id: Option<String>,
+}
+
+fn locator_evidence(
+    error_type: &str,
+    message: impl Into<String>,
+    step: usize,
+    action: &str,
+    criteria: &Value,
+    extra: Value,
+) -> Value {
+    let mut evidence = json!({
+        "error_type": error_type,
+        "message": message.into(),
+        "step": step,
+        "action": action,
+        "criteria": criteria,
+        "observation_source": "rpc_read_only_locator",
+        "action_not_executed": true,
+        "automatic_retry": false,
+    });
+    if let (Some(map), Some(extra)) = (evidence.as_object_mut(), extra.as_object()) {
+        for (key, value) in extra {
+            map.insert(key.clone(), value.clone());
+        }
+    }
+    evidence
+}
+
+async fn resolve_locator(
+    sandbox: &Sandbox,
+    step_index: usize,
+    locator: &Locator,
+    deadline: Instant,
+    action: &str,
+    require_focus_for_action: bool,
+) -> Result<Value, (StepStatus, String, Option<Value>)> {
+    let mut criteria = serde_json::to_value(locator).unwrap_or_else(|_| json!({}));
+    if let Some(map) = criteria.as_object_mut() {
+        map.retain(|_, value| !value.is_null());
+    }
+    let started = Instant::now();
+    let mut attempts = 0usize;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let message = format!(
+                "no window matched the read-only locator within the step deadline (action {action} not executed)"
+            );
+            let evidence = locator_evidence(
+                "locator_timeout",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "waited_ms": started.elapsed().as_millis() as u64,
+                    "attempts": attempts,
+                    "matches": 0,
+                }),
+            );
+            return Err((StepStatus::Timeout, message, Some(evidence)));
+        }
+        let eval_timeout = remaining.min(Duration::from_secs(2));
+        let value = match sandbox
+            .eval(LUA_LOCATE, &json!({ "locator": criteria }), eval_timeout)
+            .await
+        {
+            Ok(value) => value,
+            Err(message) => {
+                let evidence = locator_evidence(
+                    "locator_eval_failed",
+                    message.clone(),
+                    step_index,
+                    action,
+                    &criteria,
+                    json!({ "waited_ms": started.elapsed().as_millis() as u64 }),
+                );
+                return Err((StepStatus::Error, message, Some(evidence)));
+            }
+        };
+        if let Some(error) = value.get("error") {
+            let message = error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("locator RPC failed")
+                .to_string();
+            let evidence = locator_evidence(
+                "locator_eval_failed",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({ "error": error }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        let Some(data) = value.get("data") else {
+            let message = "locator returned no data".to_string();
+            let evidence = locator_evidence(
+                "locator_eval_failed",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({}),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        };
+        if let Some(invalid) = data.get("invalid_window").filter(|value| !value.is_null()) {
+            let message = format!("window handle {invalid} is no longer valid");
+            let evidence = locator_evidence(
+                "stale_window_handle",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "invalid_window": invalid,
+                    "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                    "mode": data.get("mode").cloned().unwrap_or(Value::Null),
+                }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        let mode = data.get("mode").and_then(Value::as_str).unwrap_or("");
+        if let Some(expected_mode) = locator.mode.as_deref()
+            && !mode.starts_with(expected_mode)
+        {
+            let message = format!(
+                "editor mode '{mode}' does not match locator mode '{expected_mode}'"
+            );
+            let evidence = locator_evidence(
+                "locator_mode_mismatch",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "expected_mode": expected_mode,
+                    "actual_mode": mode,
+                    "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        let count = data.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let candidates: Vec<Value> = data
+            .get("candidates")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if count == 0 || candidates.is_empty() {
+            attempts += 1;
+            let now = Instant::now();
+            if now >= deadline {
+                let message = format!(
+                    "no window matched the read-only locator within the step deadline (action {action} not executed)"
+                );
+                let evidence = locator_evidence(
+                    "locator_timeout",
+                    message.clone(),
+                    step_index,
+                    action,
+                    &criteria,
+                    json!({
+                        "waited_ms": started.elapsed().as_millis() as u64,
+                        "attempts": attempts,
+                        "matches": 0,
+                        "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                        "mode": mode,
+                    }),
+                );
+                return Err((StepStatus::Timeout, message, Some(evidence)));
+            }
+            let sleep_for = (deadline - now).min(Duration::from_millis(25));
+            tokio::time::sleep(sleep_for).await;
+            continue;
+        }
+        if count > 1 || candidates.len() > 1 {
+            let message = format!(
+                "read-only locator matched {count} windows; return a unique target or narrow the locator (action {action} not executed)"
+            );
+            let list: Vec<Value> = candidates.iter().take(10).cloned().collect();
+            let evidence = locator_evidence(
+                "locator_ambiguous",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "matches": count,
+                    "candidates": list,
+                    "candidates_truncated": count > list.len(),
+                    "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                    "mode": mode,
+                }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        let candidate = candidates[0].clone();
+        let focused = candidate
+            .get("focused")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if require_focus_for_action && !focused {
+            let message = format!(
+                "the locator matched window {} but it is not focused; action {action} was not executed",
+                candidate.get("window").cloned().unwrap_or(Value::Null)
+            );
+            let evidence = locator_evidence(
+                "locator_focus_mismatch",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "candidate": candidate,
+                    "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                    "mode": mode,
+                }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        if locator.focused == Some(false) && focused {
+            let message = format!(
+                "the locator requires an unfocused window but window {} is focused",
+                candidate.get("window").cloned().unwrap_or(Value::Null)
+            );
+            let evidence = locator_evidence(
+                "locator_focus_mismatch",
+                message.clone(),
+                step_index,
+                action,
+                &criteria,
+                json!({
+                    "candidate": candidate,
+                    "current_window": data.get("current_window").cloned().unwrap_or(Value::Null),
+                    "mode": mode,
+                }),
+            );
+            return Err((StepStatus::Error, message, Some(evidence)));
+        }
+        let mut resolved = candidate;
+        if let Some(map) = resolved.as_object_mut() {
+            map.insert(
+                "observation_source".to_string(),
+                json!("rpc_read_only_locator"),
+            );
+            map.insert("criteria".to_string(), criteria.clone());
+            map.insert(
+                "current_window".to_string(),
+                data.get("current_window").cloned().unwrap_or(Value::Null),
+            );
+            map.insert("mode".to_string(), json!(mode));
+            map.insert(
+                "waited_ms".to_string(),
+                json!(started.elapsed().as_millis() as u64),
+            );
+            map.insert("attempts".to_string(), json!(attempts));
+            map.insert("matched".to_string(), json!(1));
+        }
+        return Ok(resolved);
+    }
+}
+
+fn merge_locator_params(mut params: Value, resolved: &Value) -> Value {
+    if !params.is_object() {
+        params = json!({});
+    }
+    if let Some(map) = params.as_object_mut() {
+        if !map.contains_key("window")
+            && let Some(window) = resolved.get("window").cloned()
+        {
+            map.insert("window".to_string(), window);
+        }
+        if !map.contains_key("buffer")
+            && let Some(buffer) = resolved.get("buffer").cloned()
+        {
+            map.insert("buffer".to_string(), buffer);
+        }
+    }
+    params
+}
+
+fn attach_locator_resolution(outcome: &mut StepOutcome, resolved: Option<&Value>) {
+    let Some(resolved) = resolved else {
+        return;
+    };
+    match outcome.result.as_mut() {
+        Some(Value::Object(map)) => {
+            map.entry("locator_resolution".to_string())
+                .or_insert_with(|| resolved.clone());
+        }
+        None => {
+            outcome.result = Some(json!({ "locator_resolution": resolved }));
+        }
+        Some(_) => {}
+    }
+}
+
+fn source_location_regex() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(r"([A-Za-z0-9_@+./\\-]+\.(?:lua|vim|py|js|ts|tsx|rs|go)):(\d+)")
+            .expect("source location regex")
+    })
+}
+
+fn parse_source_locations(text: &str) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    for captures in source_location_regex().captures_iter(text) {
+        let Some(path) = captures.get(1).map(|m| m.as_str().to_string()) else {
+            continue;
+        };
+        let Some(line) = captures
+            .get(2)
+            .and_then(|m| m.as_str().parse::<usize>().ok())
+        else {
+            continue;
+        };
+        if line == 0 {
+            continue;
+        }
+        if !out.iter().any(|(existing, existing_line)| existing == &path && *existing_line == line) {
+            out.push((path, line));
+        }
+    }
+    out
+}
+
+fn authorize_source_location(
+    sandbox: &Sandbox,
+    raw_path: &str,
+    line: usize,
+) -> Result<Value, String> {
+    let root = sandbox
+        .root_path()
+        .ok_or_else(|| "experiment root is no longer available".to_string())?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve experiment root: {error}"))?;
+    let requested = Path::new(raw_path);
+    let mut candidates = Vec::new();
+    if requested.is_absolute() {
+        candidates.push(requested.to_path_buf());
+    } else {
+        candidates.push(root.join("work").join(requested));
+        candidates.push(root.join(requested));
+        candidates.push(root.join("plugins").join(requested));
+        for (_, plugin_root) in &sandbox.plugin_roots {
+            candidates.push(plugin_root.join(requested));
+        }
+    }
+    let mut resolved: Option<(PathBuf, String)> = None;
+    for candidate in candidates {
+        let Ok(canonical) = candidate.canonicalize() else {
+            continue;
+        };
+        if !canonical.is_file() {
+            continue;
+        }
+        if let Ok(relative) = canonical.strip_prefix(&root) {
+            resolved = Some((canonical.clone(), relative.display().to_string()));
+            break;
+        }
+        for (label, plugin_root) in &sandbox.plugin_roots {
+            if let Ok(plugin_canonical) = plugin_root.canonicalize()
+                && canonical.starts_with(&plugin_canonical)
+                && let Ok(relative) = canonical.strip_prefix(&plugin_canonical)
+            {
+                resolved = Some((
+                    canonical.clone(),
+                    format!("plugin:{label}/{}", relative.display()),
+                ));
+                break;
+            }
+        }
+        if resolved.is_some() {
+            break;
+        }
+    }
+    let Some((canonical, relative)) = resolved else {
+        return Err(
+            "source path is not inside the experiment's authorized files; raw host paths are omitted"
+                .to_string(),
+        );
+    };
+    let bytes = std::fs::read(&canonical)
+        .map_err(|error| format!("cannot read authorized source file: {error}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().collect();
+    if line > lines.len() {
+        return Err(format!(
+            "reported source line {line} is outside the authorized file ({} lines)",
+            lines.len()
+        ));
+    }
+    let start = line.saturating_sub(2);
+    let end = (line + 1).min(lines.len());
+    let snippet: Vec<String> = lines[start..end]
+        .iter()
+        .map(|value| {
+            let mut text = value.trim_end().to_string();
+            if text.len() > 240 {
+                let mut cut = 240;
+                while cut > 0 && !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+                text.push_str("…");
+            }
+            text
+        })
+        .collect();
+    Ok(json!({
+        "file": relative,
+        "line": line,
+        "verified": true,
+        "basis": "reported source location resolved inside authorized experiment files",
+        "snippet": snippet,
+    }))
+}
+
+async fn build_failure_context(
+    sandbox: &Sandbox,
+    index: usize,
+    outcome: &StepOutcome,
+    messages: &[String],
+    run_context: Option<&RunContext>,
+) -> Value {
+    let message = outcome.message.clone().unwrap_or_default();
+    let mut searched = vec![message.clone()];
+    if let Some(result) = outcome.result.as_ref()
+        && let Some(result_message) = result.get("message").and_then(Value::as_str)
+        && result_message != message
+    {
+        searched.push(result_message.to_string());
+    }
+    searched.extend(messages.iter().rev().take(5).cloned());
+    let mut source_location = Value::Null;
+    let mut source_gap: Option<Value> = None;
+    let mut unverified_reason: Option<String> = None;
+    let mut replacements: Vec<(String, Option<String>)> = Vec::new();
+    'search: for text in &searched {
+        for (raw_path, line) in parse_source_locations(text) {
+            if replacements.iter().any(|(path, _)| path == &raw_path) {
+                continue;
+            }
+            match authorize_source_location(sandbox, &raw_path, line) {
+                Ok(value) => {
+                    let relative = value
+                        .get("file")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    replacements.push((raw_path.clone(), relative));
+                    if source_location.is_null() {
+                        source_location = value;
+                        source_gap = None;
+                        unverified_reason = None;
+                        break 'search;
+                    }
+                }
+                Err(reason) => {
+                    replacements.push((raw_path, None));
+                    unverified_reason.get_or_insert(reason);
+                }
+            }
+        }
+    }
+    if source_location.is_null()
+        && let Some(reason) = unverified_reason
+    {
+        source_gap = Some(json!({
+            "kind": "source_location_unverified",
+            "reason": reason,
+            "causal_inference": false,
+        }));
+    }
+    let sanitize = |text: &str| -> String {
+        let mut out = text.to_string();
+        for (raw, relative) in &replacements {
+            if raw.is_empty() {
+                continue;
+            }
+            let replacement = relative.as_deref().unwrap_or("<unverified-source>");
+            out = out.replace(raw, replacement);
+        }
+        out
+    };
+    let has_recording = run_context
+        .and_then(|context| context.trace_recording_id.as_ref())
+        .is_some();
+    let event_evidence = if has_recording {
+        json!({
+            "available": true,
+            "attached": true,
+            "recording_id": run_context.and_then(|context| context.trace_recording_id.clone()),
+            "causal_inference": false,
+            "basis": "explicit recording id supplied by the run context; timing is not treated as causality",
+        })
+    } else {
+        json!({
+            "available": false,
+            "attached": false,
+            "reason": "no authorized event capture or recording was explicitly linked to this run",
+            "causal_inference": false,
+        })
+    };
+    let mut gaps: Vec<Value> = Vec::new();
+    if !has_recording {
+        gaps.push(json!({
+            "kind": "lua_events_unattached",
+            "reason": "no explicit event capture or recording was linked to this run",
+            "causal_inference": false,
+        }));
+    }
+    if let Some(gap) = source_gap {
+        gaps.push(gap);
+    }
+    let mut relations = serde_json::Map::new();
+    if let Some(context) = run_context {
+        if let Some(trial_id) = &context.reduction_trial_id {
+            relations.insert(
+                "reduction_trial_id".to_string(),
+                json!(trial_id),
+            );
+        }
+        if let Some(reduction_id) = &context.reduction_id {
+            relations.insert("reduction_id".to_string(), json!(reduction_id));
+        }
+        if let Some(recording_id) = &context.trace_recording_id {
+            relations.insert("trace_recording_id".to_string(), json!(recording_id));
+        }
+    }
+    let expected = outcome
+        .result
+        .as_ref()
+        .and_then(|result| result.get("expected"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let actual = outcome
+        .result
+        .as_ref()
+        .and_then(|result| result.get("actual"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let lua_messages: Vec<String> = messages
+        .iter()
+        .rev()
+        .take(8)
+        .map(|message| sanitize(message))
+        .collect();
+    let sanitized_message = outcome
+        .message
+        .as_deref()
+        .map(sanitize)
+        .unwrap_or_default();
+    json!({
+        "step": index,
+        "kind": outcome.kind,
+        "status": outcome.status.as_str(),
+        "message": sanitized_message,
+        "expected": expected,
+        "actual": actual,
+        "source_location": source_location,
+        "lua_messages": lua_messages,
+        "event_evidence": event_evidence,
+        "relations": Value::Object(relations),
+        "relations_policy": "only explicitly supplied identifiers are linked; no call edges are inferred",
+        "event_gaps": gaps,
+        "causal_inference": false,
+        "observation_source": outcome
+            .result
+            .as_ref()
+            .and_then(|result| result.get("observation_source"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    })
+}
+
 async fn execute_step(
     sandbox: &Sandbox,
     index: usize,
@@ -4718,7 +5365,20 @@ async fn execute_step(
         message: None,
         result: None,
         duration_ms: 0,
+        context: None,
     };
+    let mut locator_resolution: Option<Value> = None;
+    macro_rules! fail_step {
+        ($status:expr, $message:expr, $evidence:expr) => {{
+            outcome.status = $status;
+            outcome.message = Some($message);
+            if $evidence.is_some() {
+                outcome.result = $evidence;
+            }
+            outcome.duration_ms = started.elapsed().as_millis() as u64;
+            return outcome;
+        }};
+    }
     let result: Result<Value, (StepStatus, String)> = match step {
         Step::Open { path } => match sandbox.resolve_experiment_file(path) {
             Ok(resolved) => {
@@ -4794,11 +5454,26 @@ async fn execute_step(
         Step::Wait {
             condition,
             timeout_ms,
+            locator,
         } => {
+            let deadline = Instant::now() + timeout;
+            if let Some(locator) = locator {
+                match resolve_locator(sandbox, index, locator, deadline, "wait", false).await {
+                    Ok(resolved) => locator_resolution = Some(resolved),
+                    Err((status, message, evidence)) => fail_step!(status, message, evidence),
+                }
+            }
+            let remaining_ms = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u64;
             let wait_ms = timeout_ms
                 .unwrap_or(DEFAULT_WAIT_MS)
-                .min(MAX_STEP_TIMEOUT.as_millis() as u64);
-            let limit = Duration::from_millis(wait_ms) + Duration::from_secs(1);
+                .min(MAX_STEP_TIMEOUT.as_millis() as u64)
+                .min(remaining_ms.max(1));
+            let wait_limit = deadline.saturating_duration_since(Instant::now());
+            let limit = wait_limit.min(
+                Duration::from_millis(wait_ms) + Duration::from_millis(250),
+            ).max(Duration::from_millis(100));
             match eval_step(
                 sandbox,
                 WAIT_LUA,
@@ -4808,11 +5483,19 @@ async fn execute_step(
             .await
             {
                 Ok(value) => match probe_data(value) {
-                    Ok(data) => {
+                    Ok(mut data) => {
                         let satisfied = data
                             .get("satisfied")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
+                        if let Some(map) = data.as_object_mut() {
+                            map.insert("timeout_ms".to_string(), json!(wait_ms));
+                            map.insert("remaining_step_ms".to_string(), json!(remaining_ms));
+                            map.insert(
+                                "observation_source".to_string(),
+                                json!("rpc_semantic"),
+                            );
+                        }
                         outcome.result = Some(data);
                         if satisfied {
                             Ok(Value::Null)
@@ -4828,9 +5511,39 @@ async fn execute_step(
                 Err(e) => Err((StepStatus::Error, e)),
             }
         }
-        Step::Query { probe, params } => run_probe_step(sandbox, probe, params, timeout)
-            .await
-            .map_err(|e| (StepStatus::Error, e)),
+        Step::Query {
+            probe,
+            params,
+            locator,
+        } => {
+            let deadline = Instant::now() + timeout;
+            let mut effective = params.clone();
+            if let Some(locator) = locator {
+                match resolve_locator(sandbox, index, locator, deadline, "query", false).await {
+                    Ok(resolved) => {
+                        effective = merge_locator_params(effective, &resolved);
+                        locator_resolution = Some(resolved);
+                    }
+                    Err((status, message, evidence)) => fail_step!(status, message, evidence),
+                }
+            }
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(100));
+            match run_probe_step(sandbox, probe, &effective, remaining).await {
+                Ok(mut data) => {
+                    if let Some(map) = data.as_object_mut() {
+                        map.insert(
+                            "observation_source".to_string(),
+                            json!("rpc_semantic"),
+                        );
+                    }
+                    outcome.result = Some(data);
+                    Ok(Value::Null)
+                }
+                Err(message) => Err((StepStatus::Error, message)),
+            }
+        }
         Step::Reload {
             plugin_dirs,
             module_prefixes,
@@ -4846,11 +5559,21 @@ async fn execute_step(
                 Err(message) => Err((StepStatus::Error, message)),
             }
         }
-        Step::Keys { keys, mode } => {
+        Step::Keys { keys, mode, locator } => {
+            if let Some(locator) = locator {
+                let deadline = Instant::now() + timeout;
+                match resolve_locator(sandbox, index, locator, deadline, "keys", true).await {
+                    Ok(resolved) => locator_resolution = Some(resolved),
+                    Err((status, message, evidence)) => fail_step!(status, message, evidence),
+                }
+            }
+            let action_timeout = timeout
+                .saturating_sub(started.elapsed())
+                .max(Duration::from_millis(100));
             let mode_str = mode.as_str();
             if let Some(session) = sandbox.agent_tty_session() {
                 if matches!(mode, KeyInputMode::Input) {
-                    match session.write_keys(keys, timeout).await {
+                    match session.write_keys(keys, action_timeout).await {
                         Ok(report) if report.status == "sent" => {
                             outcome.result = Some(json!({
                                 "mode": mode_str,
@@ -4909,7 +5632,7 @@ async fn execute_step(
                         sandbox,
                         KEYS_LUA,
                         json!({ "mode": mode_str, "keys": keys }),
-                        timeout,
+                        action_timeout,
                     )
                     .await
                     {
@@ -4974,7 +5697,7 @@ async fn execute_step(
                         sandbox,
                         KEYS_LUA,
                         json!({ "mode": mode_str, "keys": keys }),
-                        timeout,
+                        action_timeout,
                     )
                     .await
                     {
@@ -4987,7 +5710,7 @@ async fn execute_step(
                     sandbox,
                     KEYS_LUA,
                     json!({ "mode": mode_str, "keys": keys }),
-                    timeout,
+                    action_timeout,
                 )
                 .await
                 {
@@ -5585,9 +6308,24 @@ async fn execute_step(
             op,
             value,
             message,
+            locator,
         } => {
+            let deadline = Instant::now() + timeout;
+            if let Some(locator) = locator {
+                match resolve_locator(sandbox, index, locator, deadline, "assert", false).await {
+                    Ok(resolved) => locator_resolution = Some(resolved),
+                    Err((status, message, evidence)) => fail_step!(status, message, evidence),
+                }
+            }
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(100));
             let subject = if let Some(query) = query {
-                run_probe_step(sandbox, &query.probe, &query.params, timeout)
+                let params = match locator_resolution.as_ref() {
+                    Some(resolved) => merge_locator_params(query.params.clone(), resolved),
+                    None => query.params.clone(),
+                };
+                run_probe_step(sandbox, &query.probe, &params, remaining)
                     .await
                     .map_err(|e| (StepStatus::Error, e))
             } else if let Some(expression) = lua {
@@ -5595,7 +6333,7 @@ async fn execute_step(
                     sandbox,
                     EXPR_LUA,
                     json!({ "expression": expression }),
-                    timeout,
+                    remaining,
                 )
                 .await
                 {
@@ -5612,7 +6350,11 @@ async fn execute_step(
                         Some(path) => extract_path(&subject, path),
                         None => Some(subject.clone()),
                     };
-                    outcome.result = Some(json!({ "actual": actual, "expected": value }));
+                    outcome.result = Some(json!({
+                        "actual": actual,
+                        "expected": value,
+                        "observation_source": "rpc_semantic",
+                    }));
                     match compare(*op, actual.as_ref(), value.as_ref()) {
                         Ok(()) => Ok(Value::Null),
                         Err(reason) => Err((
@@ -5649,6 +6391,29 @@ async fn execute_step(
                 }));
             }
             outcome.message = Some(message);
+        }
+    }
+    attach_locator_resolution(&mut outcome, locator_resolution.as_ref());
+    if let Some(Value::Object(map)) = outcome.result.as_mut() {
+        match step {
+            Step::Query { .. } | Step::Wait { .. } | Step::Assert { .. } => {
+                map.insert(
+                    "observation_source".to_string(),
+                    json!("rpc_semantic"),
+                );
+            }
+            Step::Keys { .. } => {
+                if map.get("source").is_some() {
+                    map.insert(
+                        "observation_source".to_string(),
+                        json!("terminal_control"),
+                    );
+                } else {
+                    map.entry("observation_source".to_string())
+                        .or_insert_with(|| json!("editor_input"));
+                }
+            }
+            _ => {}
         }
     }
     outcome.duration_ms = started.elapsed().as_millis() as u64;
@@ -5754,6 +6519,17 @@ fn resolve_step_references(
 /// Run steps against a sandbox. The run stops at the first step that does
 /// not succeed.
 pub async fn run_steps(sandbox: &Sandbox, steps: &[Step], timeout: Duration) -> RunReport {
+    run_steps_with_context(sandbox, steps, timeout, None).await
+}
+
+/// Run steps with optional explicit relations (for example a reduction trial
+/// id). Only explicitly supplied identifiers appear in failure context.
+pub async fn run_steps_with_context(
+    sandbox: &Sandbox,
+    steps: &[Step],
+    timeout: Duration,
+    run_context: Option<&RunContext>,
+) -> RunReport {
     let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
     let mut outcomes = Vec::new();
     let mut failed_index = None;
@@ -5772,6 +6548,7 @@ pub async fn run_steps(sandbox: &Sandbox, steps: &[Step], timeout: Duration) -> 
                 message: Some(message),
                 result,
                 duration_ms: 0,
+                context: None,
             };
             outcomes.push(outcome);
             failed_index = Some(index);
@@ -5795,11 +6572,21 @@ pub async fn run_steps(sandbox: &Sandbox, steps: &[Step], timeout: Duration) -> 
         }
     }
 
+    let messages = messages_tail(sandbox).await;
+    if let Some(index) = failed_index
+        && let Some(outcome) = outcomes.get(index)
+    {
+        let context =
+            build_failure_context(sandbox, index, outcome, &messages, run_context).await;
+        if let Some(outcome) = outcomes.get_mut(index) {
+            outcome.context = Some(context);
+        }
+    }
     RunReport {
         steps: outcomes,
         completed: failed_index.is_none(),
         failed_index,
-        messages: messages_tail(sandbox).await,
+        messages,
     }
 }
 
@@ -6427,6 +7214,7 @@ mod tests {
             message: Some("m".to_string()),
             result: None,
             duration_ms: 1,
+            context: None,
         }
     }
 
