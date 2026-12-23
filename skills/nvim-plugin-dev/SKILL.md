@@ -444,11 +444,14 @@ frames rather than a fixed delay:
    availability, transcript warning and digest, and require
    `confirm_trusted: true` with the matching `trust_digest`. Missing CLI,
    renderer or media capability is reported with its reason and never falls
-   back to another backend. Use `observe_terminal`, `capture`, `read_image`,
-   `export_recording`, `read_media` and `recover` through the independent
-   control path; never retry uncertain input automatically and recover only by
-   sending one selected control key. A resize mismatch returns both snapshot
-   and RPC evidence and makes visual assertions fail.
+   back to another backend. On `cli_missing` or version failure, show the
+   returned `remediation.command` (`npm install -g agent-tty@0.5.0`) and ask
+   the user before installing; never run install commands yourself. Use
+   `observe_terminal`, `capture`, `read_image`, `export_recording`,
+   `read_media` and `recover` through the independent control path; never
+   retry uncertain input automatically and recover only by sending one
+   selected control key. A resize mismatch returns both snapshot and RPC
+   evidence and makes visual assertions fail.
 4. Use `debug_check_health` summary to locate plugin loading, messages and
    real report errors; missing lazy.nvim or deferred loading is not reported
    as a load failure.
@@ -459,8 +462,9 @@ contract. When driving the UI:
 - Choose the backend from the task and capability declaration: `persistent`
   for grid/floating windows and colors; `temporary` only for legacy one-shot
   sampling; `agent_tty` only explicitly for terminal TUI checks with its plan
-  confirmation. Report missing CLI/renderer/media reasons instead of
-  substituting another backend.
+  confirmation. Report missing CLI/renderer/media reasons and any returned
+  `remediation` instead of substituting another backend; ask the user before
+  installing a missing CLI.
 - Use optional read-only locators for window/buffer/filetype/float/focus checks
   before keys or assertions; zero matches wait within the step deadline,
   multiple matches return candidates and failed locators perform no input.

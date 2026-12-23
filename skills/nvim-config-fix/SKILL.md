@@ -34,6 +34,8 @@ explicitly authorized host task.
   sandboxes. This skill never auto-enables `agent_tty` or terminal capture;
   terminal input/screenshot requires the user's explicit separate approval of
   its plan, capability availability, transcript warning and `trust_digest`.
+  If a missing CLI is reported, show the returned `remediation.command` and
+  let the user decide whether to install it; never install it automatically.
 - Process isolation is not permission isolation. Sandbox modes that execute
   caller configuration, and clean/minimal runs with `seed_data_from` or
   `data_dirs`, require `confirm_trusted: true` and `trust_digest` equal to the

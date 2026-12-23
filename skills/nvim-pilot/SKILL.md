@@ -82,8 +82,11 @@ task:
   installed released CLI, requires `confirm_trusted: true` plus `trust_digest`,
   and records terminal transcripts in a private home. Missing CLI, renderer or
   media capability is reported with its reason and is never replaced by
-  another backend. Removed `pty`/`kitty` or old `terminal` fields are rejected
-  with migration hints.
+  another backend. When `failure_code` is `cli_missing` or a version check
+  fails, surface the returned `remediation` (`command`, prerequisites,
+  `requires_user_confirmation`) and ask the user to install it; never run the
+  install command yourself. Removed `pty`/`kitty` or old `terminal` fields are
+  rejected with migration hints.
 - Use semantic `locator` checks for target/focus/mode before actions; a zero
   match waits within the deadline, multiple matches return candidates, and a
   failed locator performs no keys action. Failures carry `failure_context`

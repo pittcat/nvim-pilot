@@ -287,11 +287,56 @@ async fn u2_missing_capabilities_and_cli_failures_never_start_target()
             plan_data["agent_tty"]["failure"].is_object(),
             "{label}: missing failure evidence: {plan}"
         );
+        if label == "missing" {
+            assert_eq!(
+                plan_data["agent_tty"]["failure"]["code"],
+                json!("cli_missing"),
+                "{label}: {plan}"
+            );
+            let remediation = &plan_data["agent_tty"]["remediation"];
+            assert_eq!(remediation["action"], json!("install_cli"), "{remediation}");
+            assert_eq!(
+                remediation["command"],
+                json!("npm install -g agent-tty@0.5.0"),
+                "{remediation}"
+            );
+            assert_eq!(remediation["automatic_install"], json!(false));
+            assert_eq!(remediation["requires_user_confirmation"], json!(true));
+            assert_eq!(
+                plan_data["capabilities"]["availability"]["core"]["reason"],
+                plan_data["agent_tty"]["failure"]["message"]
+            );
+            assert!(
+                plan_data["capabilities"]["availability"]["core"]["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("npm install -g agent-tty@0.5.0"),
+                "{plan}"
+            );
+        }
         let digest = plan_data["trust_digest"].as_str().unwrap().to_string();
         let error = create_agent_tty(&mut session, &digest, 40, 12)
             .await
             .expect_err("unavailable CLI must refuse creation");
         assert!(error.contains("unsupported_capability"), "{label}: {error}");
+        if label == "missing" {
+            assert!(
+                error.contains("\"failure_code\":\"cli_missing\""),
+                "{label}: missing failure code: {error}"
+            );
+            assert!(
+                error.contains("npm install -g agent-tty@0.5.0"),
+                "{label}: missing install command: {error}"
+            );
+            assert!(
+                error.contains("\"automatic_install\":false"),
+                "{label}: install must not be automatic: {error}"
+            );
+            assert!(
+                error.contains("\"requires_user_confirmation\":true"),
+                "{label}: install must require user confirmation: {error}"
+            );
+        }
         assert!(
             !command_log(dir.path()).iter().any(|c| c == "create"),
             "{label}: create must not run"

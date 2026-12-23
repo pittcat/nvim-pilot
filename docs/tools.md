@@ -710,7 +710,12 @@ markers. Truncated responses never claim to be complete.
       plan/create probe its version, protocol, runtime and doctor capabilities
       and report `capabilities.availability` (`core`, `text`, `wait`, `input`,
       `resize`, `recover`, `screenshot`, `recording`) with missing reasons.
-      Missing CLI/renderer/media is never replaced by another backend. It
+      Missing CLI/renderer/media is never replaced by another backend. A
+      missing or incompatible CLI includes `failure.code` and a structured
+      `remediation` (`command`, `package`, prerequisites,
+      `requires_user_confirmation`, `automatic_install: false`), and a refused
+      create returns `failure_code` plus the same `remediation`; the server
+      never runs the install command. It
       always requires `confirm_trusted: true` and matching `trust_digest`
       (bound to backend, CLI/protocol version, runtime, renderer set,
       availability and media scope), even in clean mode; changing the CLI

@@ -40,6 +40,15 @@ pub const SUPPORTED_PROTOCOL_MAJOR: u64 = 0;
 pub const SUPPORTED_PROTOCOL_MINOR: u64 = 1;
 /// Lifetime of a returned media artifact reference.
 pub const MEDIA_ARTIFACT_TTL_MS: u64 = 5 * 60 * 1000;
+/// Released npm package pinned to the verified CLI compatibility line.
+pub const AGENT_TTY_PACKAGE: &str = "agent-tty@0.5.0";
+/// Install or upgrade command shown to users and agents. It is never run by
+/// nvim-pilot itself.
+pub const AGENT_TTY_INSTALL_COMMAND: &str = "npm install -g agent-tty@0.5.0";
+/// Documentation reference for prerequisites and compatibility.
+pub const AGENT_TTY_DOCS_REFERENCE: &str = "docs/agent-tty.md";
+/// Upstream project location.
+pub const AGENT_TTY_REPOSITORY_URL: &str = "https://github.com/coder/agent-tty";
 
 /// Structured CLI/transport error. It never carries raw stderr beyond a
 /// bounded message.
@@ -57,6 +66,34 @@ pub struct AgentTtyError {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+/// Structured install/upgrade guidance for a failed preflight. It is purely
+/// advisory: nvim-pilot never downloads or installs the CLI automatically.
+pub fn remediation_for(error: &AgentTtyError) -> Option<Value> {
+    let action = match error.code.as_str() {
+        "cli_missing" => "install_cli",
+        "unsupported_cli_version" | "unsupported_protocol" => "upgrade_cli",
+        _ => return None,
+    };
+    Some(json!({
+        "action": action,
+        "package": AGENT_TTY_PACKAGE,
+        "command": AGENT_TTY_INSTALL_COMMAND,
+        "supported_cli": format!("{SUPPORTED_CLI_MAJOR}.{SUPPORTED_CLI_MINOR}.x"),
+        "supported_protocol": format!("{SUPPORTED_PROTOCOL_MAJOR}.{SUPPORTED_PROTOCOL_MINOR}.x"),
+        "verified_platform": "linux-x86_64",
+        "prerequisites": [
+            "Node.js runtime with node-pty build support",
+            "Playwright Chromium only for screenshot and recording export",
+        ],
+        "requires_user_confirmation": true,
+        "automatic_install": false,
+        "alternatives": ["temporary", "persistent"],
+        "docs": AGENT_TTY_DOCS_REFERENCE,
+        "repository": AGENT_TTY_REPOSITORY_URL,
+        "instruction": "Ask the user before running the install command; nvim-pilot never installs or downloads agent-tty automatically.",
+    }))
 }
 
 impl AgentTtyError {
@@ -180,7 +217,7 @@ fn validate_program(path: PathBuf) -> Result<PathBuf, AgentTtyError> {
         AgentTtyError::new(
             "cli_missing",
             format!(
-                "agent-tty executable {} is not usable: {error}",
+                "agent-tty executable {} is not usable: {error}; ask the user to reinstall it with `{AGENT_TTY_INSTALL_COMMAND}` (never install automatically)",
                 path.display()
             ),
         )
@@ -188,7 +225,10 @@ fn validate_program(path: PathBuf) -> Result<PathBuf, AgentTtyError> {
     if !metadata.is_file() {
         return Err(AgentTtyError::new(
             "cli_missing",
-            format!("agent-tty path {} is not a regular file", path.display()),
+            format!(
+                "agent-tty path {} is not a regular file; ask the user to reinstall it with `{AGENT_TTY_INSTALL_COMMAND}` (never install automatically)",
+                path.display()
+            ),
         ));
     }
     #[cfg(unix)]
@@ -197,7 +237,10 @@ fn validate_program(path: PathBuf) -> Result<PathBuf, AgentTtyError> {
         if metadata.permissions().mode() & 0o111 == 0 {
             return Err(AgentTtyError::new(
                 "cli_missing",
-                format!("agent-tty path {} is not executable", path.display()),
+                format!(
+                    "agent-tty path {} is not executable; ask the user to reinstall it with `{AGENT_TTY_INSTALL_COMMAND}` (never install automatically)",
+                    path.display()
+                ),
             ));
         }
     }
@@ -233,7 +276,7 @@ fn find_in_path(name: &Path) -> Result<PathBuf, AgentTtyError> {
     Err(AgentTtyError::new(
         "cli_missing",
         format!(
-            "agent-tty CLI not found (looked for {} on PATH or {AGENT_TTY_BIN_ENV}); install the released agent-tty package or select a native backend",
+            "agent-tty CLI not found (looked for {} on PATH or {AGENT_TTY_BIN_ENV}); ask the user to install the released package with `{AGENT_TTY_INSTALL_COMMAND}` (verified {SUPPORTED_CLI_MAJOR}.{SUPPORTED_CLI_MINOR}.x; never install automatically) or select the native temporary/persistent backend",
             name.display()
         ),
     ))
@@ -606,6 +649,9 @@ pub struct PreflightReport {
     pub reasons: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<Value>,
+    /// Install or upgrade guidance when the CLI is missing or incompatible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remediation: Option<Value>,
 }
 
 impl PreflightReport {
@@ -727,6 +773,7 @@ impl PreflightReport {
                 "exit_code": error.exit_code,
                 "program": program,
             })),
+            remediation: remediation_for(error),
         }
     }
 }
@@ -1207,6 +1254,7 @@ async fn preflight_program(
                 "program": program.display().to_string(),
             }))
         },
+        remediation: None,
     };
     drop(probe_home);
     Ok(report)
@@ -3465,6 +3513,35 @@ mod tests {
                 .unavailable
                 .iter()
                 .all(|item| item["reason"] == json!("agent-tty CLI not found"))
+        );
+        let remediation = report.remediation.as_ref().expect("install remediation");
+        assert_eq!(remediation["action"], json!("install_cli"));
+        assert_eq!(
+            remediation["command"],
+            json!("npm install -g agent-tty@0.5.0")
+        );
+        assert_eq!(remediation["automatic_install"], json!(false));
+        assert_eq!(remediation["requires_user_confirmation"], json!(true));
+        assert_eq!(remediation["docs"], json!("docs/agent-tty.md"));
+        let serialized = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            serialized["remediation"]["command"],
+            json!("npm install -g agent-tty@0.5.0")
+        );
+    }
+
+    #[test]
+    fn remediation_distinguishes_missing_and_incompatible_cli() {
+        assert!(remediation_for(&AgentTtyError::new("other", "x")).is_none());
+        let version = AgentTtyError::new("unsupported_cli_version", "x");
+        assert_eq!(
+            remediation_for(&version).unwrap()["action"],
+            json!("upgrade_cli")
+        );
+        let protocol = AgentTtyError::new("unsupported_protocol", "x");
+        assert_eq!(
+            remediation_for(&protocol).unwrap()["command"],
+            json!("npm install -g agent-tty@0.5.0")
         );
     }
 

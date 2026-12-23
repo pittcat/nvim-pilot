@@ -54,7 +54,10 @@ modes are supported.
   `continuous: false`), validates resize snapshots against RPC-confirmed
   screen text, sends input once without automatic retry and keeps independent
   observe/recover paths outside the run lock. Missing CLI/renderer or media
-  capability is reported with its reason.
+  capability is reported with its reason; a missing or incompatible CLI also
+  returns `failure_code` and a `remediation` object with
+  `npm install -g agent-tty@0.5.0` for the agent to show the user. The CLI is
+  never installed automatically.
 - Removed built-in PTY/Kitty/VT100 implementations, the old `terminal`
   selection field and old `terminal_input`/`terminal_resize` actions are
   rejected before side effects with migration hints. Real desktop pixel

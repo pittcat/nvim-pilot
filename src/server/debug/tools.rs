@@ -1841,14 +1841,35 @@ impl NvimPilotServer {
                             .unwrap_or_else(|| {
                                 "agent-tty preflight did not declare core capabilities".to_string()
                             });
+                        let failure_code = preflight
+                            .as_ref()
+                            .and_then(|report| report.failure.as_ref())
+                            .and_then(|failure| failure.get("code"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
+                        let remediation = preflight
+                            .as_ref()
+                            .and_then(|report| report.remediation.clone());
+                        let recovery = remediation
+                            .as_ref()
+                            .and_then(|value| value.get("command"))
+                            .and_then(Value::as_str)
+                            .map(|command| {
+                                format!(
+                                    "ask the user to install the released agent-tty CLI with `{command}` (never install automatically) or use the native temporary/persistent backend"
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                "install the released agent-tty CLI with its renderer or use the native temporary/persistent backend".to_string()
+                            });
                         return Err(McpError::invalid_request(
-                            format!(
-                                "agent_tty backend cannot start: {reason}; install the released agent-tty CLI with its renderer or use the native temporary/persistent backend"
-                            ),
+                            format!("agent_tty backend cannot start: {reason}; {recovery}"),
                             Some(json!({
                                 "error_type": "unsupported_capability",
                                 "backend": "agent_tty",
                                 "reason": reason,
+                                "failure_code": failure_code,
+                                "remediation": remediation,
                                 "capabilities": spec.capabilities_with_preflight(preflight.as_ref()),
                                 "alternative_backends": ["temporary", "persistent"],
                             })),

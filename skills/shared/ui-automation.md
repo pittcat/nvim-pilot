@@ -29,6 +29,14 @@ effects and never silently falls back to another backend.
   or missing screenshot/recording capability must be reported with the
   returned reason; never substitute another backend. Core text capabilities
   can work while screenshot/recording is unavailable.
+- When `agent_tty` preflight or create fails with `cli_missing` or an
+  incompatible CLI/protocol version, report the `failure_code` (or
+  `failure.code` in the plan), the reason and the returned `remediation`
+  object. Show the user `remediation.command`
+  (`npm install -g agent-tty@0.5.0`), its prerequisites, verified platform and
+  the fact that installing is the user's decision; never execute an install or
+  download yourself. Let the user choose between installing the released CLI
+  and selecting the native `persistent`/`temporary` backend.
 - `agent_tty` always requires `confirm_trusted: true` and the exact
   `trust_digest` from `plan`, including clean mode. A CLI version change
   between plan and create invalidates the digest.
@@ -321,8 +329,10 @@ inferring from buffer text alone:
    optional `agent_tty` backend: show its plan, CLI/version capability
    availability, transcript warning and digest; use `observe_terminal`,
    `capture`/`read_media` and `recover` through the independent control path;
-   report unavailable CLI/renderer/media and missing glyphs as gaps. Never
-   auto-install the CLI or fall back from a failed backend.
+   report unavailable CLI/renderer/media and missing glyphs as gaps. For
+   `cli_missing`/version failures, show the returned `remediation.command` and
+   ask the user whether to install it. Never auto-install the CLI or fall back
+   from a failed backend.
 4. For plugin/config faults use `debug_check_health` summary to distinguish
    missing installation, not-collected probes, partial failure and real
    errors; keep startup messages, provenance and duplicate counts.

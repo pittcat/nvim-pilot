@@ -7,6 +7,42 @@ never installed, downloaded or started implicitly. Selecting `ui_backend:
 "agent_tty"` probes it with `version --json` and `doctor --json` and reports
 each capability with an availability flag and, when missing, a reason.
 
+## Installation and prerequisites
+
+`agent-tty` is optional and separate from `nvim-pilot`. When it is missing,
+`debug_sandbox` `plan` reports `status: "unavailable"`, every capability
+unavailable with a reason, and `agent_tty.failure.code: "cli_missing"`. The
+plan and the `create` refusal both include a `remediation` object:
+
+```json
+{
+  "action": "install_cli",
+  "package": "agent-tty@0.5.0",
+  "command": "npm install -g agent-tty@0.5.0",
+  "supported_cli": "0.5.x",
+  "supported_protocol": "0.1.x",
+  "verified_platform": "linux-x86_64",
+  "requires_user_confirmation": true,
+  "automatic_install": false,
+  "alternatives": ["temporary", "persistent"]
+}
+```
+
+The same object is returned for `unsupported_cli_version` and
+`unsupported_protocol` with `action: "upgrade_cli"`. `create` refusals also
+carry the `failure_code` and `remediation` in their error data so an agent can
+prompt the user without parsing free text. Agents must show the command and
+prerequisites to the user and wait for an explicit decision; `nvim-pilot`
+never runs the install command, downloads Node, or installs Playwright.
+
+Prerequisites for the released CLI: a Node.js runtime able to build
+`node-pty`, and Playwright Chromium only for the visual capabilities
+(`screenshot`, `recording`). Without them, core/text capabilities can still
+work and the unavailable capabilities report their own reasons. The verified
+line is Linux x86_64; other platforms are rejected or reported per capability
+rather than assumed. Set `NVIM_PILOT_AGENT_TTY_BIN` to point at an existing
+executable when the CLI is not on `PATH`.
+
 ## Supported release
 
 The compatibility line is verified against the released npm package
@@ -45,8 +81,9 @@ process list: use isolated fixtures and never type credentials.
   version, missing semantic/visual renderer, or unavailable screenshot/recording
   capability is reported with its reason and never silently replaced by
   another backend. Core text capability can remain available when only media
-  is missing. Refused create, resize or input returns the capability reason and
-  no session/input side effect. Never install the CLI automatically.
+  is missing. Refused create, resize or input returns the capability reason,
+  `failure_code` and any `remediation` with no session/input side effect. Ask
+  the user before installing the CLI; never install it automatically.
 
 ## Capabilities and confirmation
 
