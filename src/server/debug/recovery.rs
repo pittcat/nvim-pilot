@@ -402,6 +402,13 @@ impl SandboxRoot {
         write_record_at(self.path(), record)
     }
 
+    /// Stop owning the directory without removing it. Used only when the
+    /// cleanup path cannot confirm that an external session ended, so its
+    /// private logs remain available for recovery.
+    pub fn preserve(mut self) {
+        let _ = self.path.take();
+    }
+
     /// Remove the directory and its record. On failure the directory (and its
     /// record, which is deleted last) stays in place for recovery retry.
     pub fn close(mut self) -> Result<(), String> {

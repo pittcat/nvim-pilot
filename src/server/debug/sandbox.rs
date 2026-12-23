@@ -13,8 +13,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::time::sleep;
 
+use super::agent_tty::{self, AgentTtySession, Availability, PreflightReport};
 use super::recovery::{self, OwnershipRecord, SandboxRoot};
 use super::terminal::{
     TerminalHandle,
@@ -225,6 +227,9 @@ pub enum UiBackend {
     /// Dedicated real terminal window (Kitty adapter).
     #[serde(alias = "desktop", alias = "real_terminal")]
     Kitty,
+    /// Optional external agent-tty managed terminal backend.
+    #[serde(alias = "agent-tty")]
+    AgentTty,
 }
 
 impl UiBackend {
@@ -234,11 +239,15 @@ impl UiBackend {
             UiBackend::Persistent => "persistent",
             UiBackend::Pty => "pty",
             UiBackend::Kitty => "kitty",
+            UiBackend::AgentTty => "agent_tty",
         }
     }
 
     pub fn is_terminal(self) -> bool {
-        matches!(self, UiBackend::Pty | UiBackend::Kitty)
+        matches!(
+            self,
+            UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
+        )
     }
 
     /// Only the persistent grid backend freezes highlight attribute
@@ -366,7 +375,19 @@ impl SandboxSpec {
     /// Capabilities actually supported by this backend. Unsupported actions
     /// fail before producing side effects.
     pub fn capabilities(&self) -> serde_json::Value {
+        self.capabilities_with_preflight(None)
+    }
+
+    /// Capabilities with the optional external backend probe. `None` for
+    /// `agent_tty` means the CLI was not probed and no item is declared.
+    pub fn capabilities_with_preflight(
+        &self,
+        preflight: Option<&PreflightReport>,
+    ) -> serde_json::Value {
         let backend = self.ui_backend();
+        if backend == UiBackend::AgentTty {
+            return self.agent_tty_capabilities(preflight);
+        }
         let (mode, text_source, input, resize, image) = match backend {
             UiBackend::Temporary => (
                 "temporary",
@@ -396,14 +417,17 @@ impl SandboxSpec {
                 "os window",
                 serde_json::json!("native png"),
             ),
+            UiBackend::AgentTty => unreachable!("handled above"),
         };
         let refresh_basis = match backend {
             UiBackend::Temporary | UiBackend::Persistent => "flush",
             UiBackend::Pty => "parsed_output",
             UiBackend::Kitty => "observable_change",
+            UiBackend::AgentTty => "demand_snapshot",
         };
         let cursor = match backend {
             UiBackend::Kitty => "kitty_get_text_cursor_when_available",
+            UiBackend::AgentTty => "snapshot_when_available",
             _ => "available",
         };
         serde_json::json!({
@@ -443,6 +467,99 @@ impl SandboxSpec {
         })
     }
 
+    fn agent_tty_capabilities(&self, preflight: Option<&PreflightReport>) -> serde_json::Value {
+        let availability = |name: &str| -> Availability {
+            match preflight {
+                Some(report) => report
+                    .availability
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| Availability::no("capability not probed")),
+                None => Availability::no("agent_tty CLI was not probed"),
+            }
+        };
+        let core = availability("core");
+        let text = availability("text");
+        let wait = availability("wait");
+        let input = availability("input");
+        let resize = availability("resize");
+        let recover = availability("recover");
+        let screenshot = availability("screenshot");
+        let recording = availability("recording");
+        let any_image = screenshot.available || recording.available;
+        let unavailable: Vec<serde_json::Value> = ["core", "text", "wait", "input", "resize", "recover", "screenshot", "recording"]
+            .iter()
+            .filter_map(|name| {
+                let item = availability(name);
+                (!item.available).then(|| {
+                    serde_json::json!({
+                        "capability": name,
+                        "reason": item.reason.unwrap_or_else(|| "unavailable".to_string()),
+                    })
+                })
+            })
+            .collect();
+        let source_no_continuous = "agent_tty serves numbered snapshots on demand; no continuous redraw stream is declared".to_string();
+        serde_json::json!({
+            "mode": "agent_tty",
+            "text_source": "agent_tty structured snapshot",
+            "input": if input.available { "agent-tty type/send-keys" } else { "unavailable" },
+            "resize": if resize.available { "agent-tty resize with RPC verification when requested" } else { "unavailable" },
+            "image": if screenshot.available {
+                serde_json::json!("agent-tty screenshot png")
+            } else if recording.available {
+                serde_json::json!("agent-tty webm recording")
+            } else {
+                serde_json::Value::Null
+            },
+            "rows": self.rows(),
+            "cols": self.cols(),
+            "refresh_basis": "demand_snapshot",
+            "cursor": "snapshot_when_available",
+            "availability": {
+                "core": core,
+                "text": text,
+                "wait": wait,
+                "input": input,
+                "resize": resize,
+                "recover": recover,
+                "screenshot": screenshot,
+                "recording": recording,
+            },
+            "unavailable": unavailable,
+            "supports": {
+                "temporary_screen": false,
+                "persistent_screen": false,
+                "terminal_frames": false,
+                "sampled_screen": text.available,
+                "continuous_screen": false,
+                "screen_wait": wait.available,
+                "screen_diff": text.available,
+                "screen_assert": text.available,
+                "screen_assert_float_geometry": false,
+                "screen_assert_mode": false,
+                "screen_assert_cursor": text.available,
+                "screen_assert_cursor_when_available": text.available,
+                "screen_regions": text.available,
+                "screen_pattern": text.available,
+                "screen_text_at": text.available,
+                "coordinate_text_literal_only": true,
+                "terminal_observe": core.available,
+                "terminal_resize": resize.available,
+                "terminal_input": input.available,
+                "terminal_recover": recover.available,
+                "screenshot": screenshot.available,
+                "recording_webm": recording.available,
+                "media_capture": any_image,
+                "pty_png": false,
+                "native_png": false,
+                "live_ui": false,
+                "reason_no_continuous": source_no_continuous,
+            },
+            "source": "probed",
+        })
+    }
+
     pub fn validate_dimensions(&self) -> Result<(), String> {
         if self.rows() == 0 || self.rows() as usize > crate::neovim::ui::grid::MAX_GRID_ROWS {
             return Err(format!(
@@ -476,6 +593,9 @@ pub struct LaunchOptions {
     pub seed_xdg: Option<PathBuf>,
     /// Measures the instrumentation enables: `callbacks` and/or `lua`.
     pub profile_measures: Vec<String>,
+    /// Probe result for the explicit agent_tty backend. Creation refuses to
+    /// launch when this is missing or its core capability is unavailable.
+    pub agent_tty: Option<Arc<PreflightReport>>,
 }
 
 /// One directory brought into the sandbox and how it was brought in.
@@ -621,6 +741,10 @@ pub struct SandboxPlan {
     pub cols: u16,
     pub terminal: Option<TerminalSelection>,
     pub capabilities: serde_json::Value,
+    /// External CLI probe report, when the agent_tty backend was explicitly
+    /// selected. Bound into `trust_digest`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_tty: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -1134,7 +1258,11 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
     Ok(resolved)
 }
 
-fn trust_digest(resolved: &ResolvedInput, spec: &SandboxSpec) -> String {
+fn trust_digest(
+    resolved: &ResolvedInput,
+    spec: &SandboxSpec,
+    agent_tty: Option<&PreflightReport>,
+) -> String {
     let plugins: Vec<serde_json::Value> = resolved
         .plugins
         .iter()
@@ -1185,6 +1313,7 @@ fn trust_digest(resolved: &ResolvedInput, spec: &SandboxSpec) -> String {
         "rows": spec.rows(),
         "cols": spec.cols(),
         "terminal": spec.terminal.map(|terminal| terminal.as_str()),
+        "agent_tty": agent_tty.map(PreflightReport::digest_payload),
     });
     blake3::hash(payload.to_string().as_bytes())
         .to_hex()
@@ -1203,7 +1332,18 @@ impl ResolvedInput {
 
     /// Describe what this resolved input will run. Nothing is started.
     pub fn plan(&self, spec: &SandboxSpec) -> SandboxPlan {
+        self.plan_with_preflight(spec, None)
+    }
+
+    /// Describe what this resolved input will run, including an optional
+    /// explicit agent_tty preflight report.
+    pub fn plan_with_preflight(
+        &self,
+        spec: &SandboxSpec,
+        preflight: Option<&PreflightReport>,
+    ) -> SandboxPlan {
         let mode = self.mode;
+        let agent_tty = spec.ui_backend() == UiBackend::AgentTty;
         let allow_network = spec.allow_network();
         let isolation_not_guaranteed = !self.linked.is_empty()
             || self.plugin_source == PluginSource::Link
@@ -1266,6 +1406,31 @@ impl ResolvedInput {
                 inventory.missing.join(", ")
             ));
         }
+        if agent_tty {
+            risks.push(
+                "agent_tty records the managed terminal transcript, which may contain typed input, terminal output and rendered screens in its private home; logs may remain after destroy."
+                    .to_string(),
+            );
+            risks.push(
+                "CLI arguments may be visible in the process list; avoid typing credentials into the managed terminal and use isolated fixtures."
+                    .to_string(),
+            );
+            risks.push(
+                "Media capture and recording export are disabled unless explicitly requested and are deleted with the private experiment directory."
+                    .to_string(),
+            );
+            if let Some(report) = preflight {
+                for item in &report.unavailable {
+                    risks.push(format!(
+                        "agent_tty capability unavailable: {} ({})",
+                        item.get("capability").and_then(Value::as_str).unwrap_or("unknown"),
+                        item.get("reason").and_then(Value::as_str).unwrap_or("no reason")
+                    ));
+                }
+            } else {
+                risks.push("agent_tty CLI was not probed; creation will refuse to start.".to_string());
+            }
+        }
         for warning in &inventory.warnings {
             risks.push(warning.clone());
         }
@@ -1283,9 +1448,9 @@ impl ResolvedInput {
             copied: self.copied.clone(),
             linked: self.linked.clone(),
             executes_user_code: mode.executes_user_code(),
-            requires_confirmation: self.requires_confirmation(),
+            requires_confirmation: self.requires_confirmation() || agent_tty,
             risks,
-            trust_digest: trust_digest(self, spec),
+            trust_digest: trust_digest(self, spec, preflight),
             data_sources: self.data_sources.clone(),
             seed_data_from: self
                 .seed_data_from
@@ -1307,7 +1472,10 @@ impl ResolvedInput {
             rows: spec.rows(),
             cols: spec.cols(),
             terminal: spec.terminal,
-            capabilities: spec.capabilities(),
+            capabilities: spec.capabilities_with_preflight(preflight),
+            agent_tty: preflight.map(|report| {
+                serde_json::to_value(report).unwrap_or(Value::Null)
+            }),
         }
     }
 }
@@ -1417,9 +1585,13 @@ fn copy_inner(
 struct Pending {
     child: Option<Child>,
     terminal: Option<Arc<TerminalHandle>>,
+    agent_tty: Option<Arc<AgentTtySession>>,
     root: Option<SandboxRoot>,
     pid: Option<u32>,
     record: Option<OwnershipRecord>,
+    /// Keep the private directory and its logs when cleanup could not prove
+    /// that the external session ended.
+    preserve_root: bool,
 }
 
 impl Pending {
@@ -1451,6 +1623,11 @@ impl Pending {
         {
             return Some(status);
         }
+        if let Some(session) = self.agent_tty.as_ref()
+            && let Some(status) = session.try_wait_exit()
+        {
+            return Some(status);
+        }
         None
     }
 }
@@ -1461,7 +1638,20 @@ impl Pending {
     fn abort(mut self) -> (CleanupReport, Option<u32>) {
         let mut report = CleanupReport::default();
         let pid = self.pid;
-        let had_terminal = self.terminal.is_some();
+        let had_terminal = self.terminal.is_some() || self.agent_tty.is_some();
+        if let Some(session) = self.agent_tty.take() {
+            let shutdown = session.shutdown_blocking();
+            report.process_reaped = shutdown.process_reaped;
+            report.notes.extend(shutdown.notes);
+            if !shutdown.process_reaped {
+                self.preserve_root = true;
+            }
+            if !shutdown.reader_stopped {
+                report
+                    .notes
+                    .push("terminal reader did not stop".to_string());
+            }
+        }
         if let Some(terminal) = self.terminal.take() {
             let shutdown = terminal.shutdown_blocking();
             report.process_reaped = shutdown.process_reaped;
@@ -1484,9 +1674,18 @@ impl Pending {
             report.process_reaped = true;
         }
         if let Some(root) = self.root.take() {
-            match root.close() {
-                Ok(()) => report.directory_removed = true,
-                Err(e) => report.notes.push(format!("directory removal failed: {e}")),
+            if self.preserve_root || !report.process_reaped {
+                let path = root.path().display().to_string();
+                root.preserve();
+                report.notes.push(format!(
+                    "private directory {path} was kept for recovery because cleanup was not confirmed"
+                ));
+                report.directory_removed = false;
+            } else {
+                match root.close() {
+                    Ok(()) => report.directory_removed = true,
+                    Err(e) => report.notes.push(format!("directory removal failed: {e}")),
+                }
             }
         } else {
             report.directory_removed = true;
@@ -1502,6 +1701,14 @@ impl Pending {
 
 impl Drop for Pending {
     fn drop(&mut self) {
+        if let Some(session) = self.agent_tty.take() {
+            let shutdown = session.shutdown_blocking();
+            if !shutdown.process_reaped {
+                if let Some(root) = self.root.take() {
+                    root.preserve();
+                }
+            }
+        }
         if let Some(terminal) = self.terminal.take() {
             let _ = terminal.shutdown_blocking();
         }
@@ -1532,13 +1739,25 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub ui: Arc<UiRuntime>,
     pub terminal: Option<Arc<TerminalHandle>>,
+    /// Optional external agent-tty session that owns the terminal.
+    pub agent_tty: Option<Arc<AgentTtySession>>,
     client: NeovimClient<Connection>,
     child: Option<Child>,
 }
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
-        // Last resort: never leave an owned child or directory behind.
+        // Last resort: never leave an owned child or directory behind, but
+        // keep the private logs when the external session could not be
+        // confirmed closed.
+        if let Some(session) = self.agent_tty.take() {
+            let shutdown = session.shutdown_blocking();
+            if !shutdown.process_reaped
+                && let Some(root) = self.root.take()
+            {
+                root.preserve();
+            }
+        }
         if let Some(terminal) = self.terminal.take() {
             let _ = terminal.shutdown_blocking();
         }
@@ -1655,9 +1874,11 @@ impl Sandbox {
         let mut pending = Pending {
             child: None,
             terminal: None,
+            agent_tty: None,
             root: Some(root),
             pid: None,
             record: Some(record),
+            preserve_root: false,
         };
         let ui = UiRuntime::new(session_id, id, spec.cols(), spec.rows());
         match launch(id, spec, resolved, options, plan, &mut pending, &ui).await {
@@ -2052,14 +2273,34 @@ async fn launch(
     if is_terminal {
         // Remove the headless flag so the managed terminal runs a real TUI.
         args.retain(|arg| arg != "--headless");
+        if backend == UiBackend::AgentTty {
+            // The agent-tty host needs the host browser cache for screenshot
+            // and WebM export; Neovim's own XDG directories stay private.
+            if let Some(path) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH") {
+                envs.push((
+                    "PLAYWRIGHT_BROWSERS_PATH".to_string(),
+                    PathBuf::from(path).display().to_string(),
+                ));
+            } else if let Some(home) = std::env::var_os("HOME") {
+                let cache = PathBuf::from(home).join(".cache/ms-playwright");
+                if cache.is_dir() {
+                    envs.push((
+                        "PLAYWRIGHT_BROWSERS_PATH".to_string(),
+                        cache.display().to_string(),
+                    ));
+                }
+            }
+        }
         envs.push(("TERM".to_string(), "xterm-256color".to_string()));
         envs.push(("COLORTERM".to_string(), "truecolor".to_string()));
         let lang = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".to_string());
         envs.push(("LANG".to_string(), lang));
         envs.push(("LC_CTYPE".to_string(), "UTF-8".to_string()));
     }
-    let pid;
+    let mut pid: u32 = 0;
     let mut kitty_session: Option<Arc<KittySession>> = None;
+    let mut agent_tty_session: Option<Arc<AgentTtySession>> = None;
+    let mut agent_tty_program: Option<PathBuf> = None;
     if backend == UiBackend::Pty {
         let session = PtySession::spawn(NVIM_BIN, &args, &envs, &work, spec.cols(), spec.rows())
             .map_err(|message| ("spawn", message))?;
@@ -2122,6 +2363,99 @@ async fn launch(
         );
         kitty_session = Some(Arc::clone(&session));
         pending.terminal = Some(Arc::new(TerminalHandle::kitty(session)));
+    } else if backend == UiBackend::AgentTty {
+        let preflight = options.agent_tty.clone().ok_or_else(|| {
+            (
+                "agent_tty_preflight",
+                "agent-tty backend requires a successful preflight probe before creation"
+                    .to_string(),
+            )
+        })?;
+        if !preflight.available() || !preflight.core_available() {
+            let reason = preflight
+                .reasons
+                .values()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| "agent-tty core capabilities are unavailable".to_string());
+            return Err(("agent_tty_preflight", reason));
+        }
+        let program = agent_tty::resolve_program().map_err(|error| {
+            ("agent_tty_cli", format!("agent-tty executable unavailable: {}", error.message))
+        })?;
+        let nvim_program = agent_tty::resolve_nvim_program().map_err(|error| {
+            ("agent_tty_cli", error.message)
+        })?;
+        agent_tty_program = Some(nvim_program.clone());
+        let agent_home = root_path.join("agent-tty-home");
+        std::fs::create_dir_all(&agent_home).map_err(|error| {
+            (
+                "prepare",
+                format!("cannot create {}: {error}", agent_home.display()),
+            )
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&agent_home, std::fs::Permissions::from_mode(0o700));
+        }
+        let create_timeout = spec.startup_timeout().min(Duration::from_secs(60));
+        match agent_tty::create_session(
+            &program,
+            &agent_home,
+            &format!("nvim-pilot-{id}"),
+            &work,
+            spec.cols(),
+            spec.rows(),
+            &nvim_program,
+            &args,
+            &envs,
+            create_timeout,
+        )
+        .await
+        {
+            Ok(session_id) => {
+                let session = AgentTtySession::new(
+                    id.to_string(),
+                    program,
+                    agent_home,
+                    session_id,
+                    Arc::clone(&preflight),
+                    spec.cols(),
+                    spec.rows(),
+                );
+                pending.agent_tty = Some(Arc::clone(&session));
+                agent_tty_session = Some(session);
+            }
+            Err(error) => {
+                // A lost create response is checked only inside this private
+                // home; creation is never retried.
+                let notes = agent_tty::cleanup_private_home(
+                    &program,
+                    &agent_home,
+                    Duration::from_secs(5),
+                )
+                .await;
+                let unconfirmed = notes
+                    .iter()
+                    .any(|note| note.contains("uncertain") || note.contains("could not"));
+                if unconfirmed {
+                    pending.preserve_root = true;
+                }
+                let cleanup_text = if notes.is_empty() {
+                    "no session record found in the private home".to_string()
+                } else {
+                    notes.join("; ")
+                };
+                return Err((
+                    "agent_tty_create",
+                    format!(
+                        "agent-tty create failed: {}; private home check: {cleanup_text}",
+                        error.message
+                    ),
+                ));
+            }
+        }
     } else {
         let mut command = Command::new(NVIM_BIN);
         command
@@ -2147,8 +2481,11 @@ async fn launch(
 
     // Complete the ownership record with the child identity as soon as the
     // process exists; the prepared record deliberately stays non-reclaimable
-    // until this atomic update succeeds.
-    if let Some(record) = pending.record.as_mut() {
+    // until this atomic update succeeds. For agent_tty the Neovim PID is only
+    // known after the RPC handshake and is recorded there.
+    if agent_tty_session.is_none()
+        && let Some(record) = pending.record.as_mut()
+    {
         record.state = "running".to_string();
         record.child = Some(recovery::record_process_identity(pid));
         if let Some(root) = pending.root.as_ref() {
@@ -2285,7 +2622,7 @@ async fn launch(
         match tokio::time::timeout(
             remaining,
             client.execute_lua_bounded(
-                "return { pid = vim.fn.getpid(), version = tostring(vim.version()), did_enter = vim.v.vim_did_enter == 1 }",
+                "return { pid = vim.fn.getpid(), version = tostring(vim.version()), did_enter = vim.v.vim_did_enter == 1, argv = vim.v.argv }",
                 Vec::new(),
                 remaining,
             ),
@@ -2350,7 +2687,108 @@ async fn launch(
             .find(|(key, _)| key.as_str() == Some("pid"))
             .and_then(|(_, value)| value.as_u64())
     });
-    if reported_pid != Some(u64::from(pid)) {
+    if let Some(session) = agent_tty_session.as_ref() {
+        let Some(nvim_pid) = reported_pid
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|value| *value > 0)
+        else {
+            let _ = client.disconnect().await;
+            return Err((
+                "handshake",
+                format!("RPC answered from pid {reported_pid:?}, expected the Neovim process"),
+            ));
+        };
+        let argv: Vec<String> = info
+            .as_map()
+            .and_then(|pairs| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| key.as_str() == Some("argv"))
+                    .and_then(|(_, value)| {
+                        value.as_array().map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_str().map(str::to_string))
+                                .collect()
+                        })
+                    })
+            })
+            .unwrap_or_default();
+        let expected_socket = socket.display().to_string();
+        if !argv.iter().any(|arg| arg == &expected_socket) {
+            let _ = client.disconnect().await;
+            return Err((
+                "handshake",
+                format!(
+                    "RPC instance argv does not listen on the experiment socket {expected_socket}; argv={argv:?}"
+                ),
+            ));
+        }
+        if let Some(program) = agent_tty_program.as_ref() {
+            let program_name = program
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if !program_name.is_empty()
+                && !argv
+                    .iter()
+                    .any(|arg| arg == &program.display().to_string() || arg.ends_with(&program_name))
+            {
+                let _ = client.disconnect().await;
+                return Err((
+                    "handshake",
+                    format!(
+                        "RPC instance argv does not reference the resolved Neovim executable {}; argv={argv:?}",
+                        program.display()
+                    ),
+                ));
+            }
+        }
+        let inspect = match session.inspect(Duration::from_secs(5)).await {
+            Ok(inspect) => inspect,
+            Err(error) => {
+                let _ = client.disconnect().await;
+                return Err((
+                    "handshake",
+                    format!(
+                        "cannot verify the agent-tty session after RPC handshake: {}",
+                        error.message
+                    ),
+                ));
+            }
+        };
+        let recorded_status = inspect
+            .get("session")
+            .and_then(|value| value.get("status"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !matches!(recorded_status, "running" | "started") {
+            let _ = client.disconnect().await;
+            return Err((
+                "handshake",
+                format!(
+                    "agent-tty session status {recorded_status:?} is not running after the RPC handshake"
+                ),
+            ));
+        }
+        // The agent-tty child PID can be a launcher wrapper around Neovim, so
+        // it is never used as the Neovim PID. Ownership is proven by the
+        // private socket in argv and the session record in our private home.
+        pid = nvim_pid;
+        pending.pid = Some(pid);
+        if let Some(record) = pending.record.as_mut() {
+            record.state = "running".to_string();
+            record.child = Some(recovery::record_process_identity(pid));
+            if let Some(root) = pending.root.as_ref() {
+                root.write_record(record).map_err(|message| {
+                    (
+                        "record",
+                        format!("cannot update ownership record: {message}"),
+                    )
+                })?;
+            }
+        }
+    } else if reported_pid != Some(u64::from(pid)) {
         // Some platform PTY launchers insert a thin exec wrapper between the
         // PTY child and the editor process. The private listening socket is
         // only reachable from this experiment directory, so accept a positive
@@ -2390,6 +2828,7 @@ async fn launch(
         envs,
         ui: Arc::clone(ui),
         terminal: pending.terminal.take(),
+        agent_tty: pending.agent_tty.take(),
         client,
         child: pending.child.take(),
     })
@@ -2446,10 +2885,14 @@ impl Sandbox {
         self.terminal.clone()
     }
 
+    pub fn agent_tty_session(&self) -> Option<Arc<AgentTtySession>> {
+        self.agent_tty.clone()
+    }
+
     /// Whether this experiment owns the only input surface for a prompt
     /// recovery proof: a persistent attached UI or its managed terminal.
     pub fn has_exclusive_prompt_ui(&self) -> bool {
-        self.ui.is_persistent() || self.terminal.is_some()
+        self.ui.is_persistent() || self.terminal.is_some() || self.agent_tty.is_some()
     }
 
     pub fn root_path(&self) -> Option<&Path> {
@@ -2540,7 +2983,23 @@ impl Sandbox {
         self.ui.close();
         let deadline = Instant::now() + QUIT_TIMEOUT;
 
-        if let Some(terminal) = self.terminal.take() {
+        if let Some(session) = self.agent_tty.take() {
+            let shutdown = session
+                .destroy(Duration::from_secs(10).min(QUIT_TIMEOUT.max(Duration::from_secs(5))))
+                .await;
+            report.process_reaped = shutdown.process_reaped;
+            report.notes.extend(shutdown.notes);
+            if !shutdown.reader_stopped {
+                report
+                    .notes
+                    .push("terminal reader did not stop".to_string());
+            }
+            if !report.process_reaped {
+                report
+                    .notes
+                    .push("agent-tty session did not confirm that its process ended".to_string());
+            }
+        } else if let Some(terminal) = self.terminal.take() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if !remaining.is_zero() {
                 let _ = tokio::time::timeout(
@@ -2658,12 +3117,20 @@ impl Sandbox {
 
         if let Some(root) = self.root.take() {
             let path = root.path().display().to_string();
-            match root.close() {
-                Ok(()) => report.directory_removed = true,
-                Err(e) => {
-                    report
-                        .notes
-                        .push(format!("directory removal failed for {path}: {e}"));
+            if !report.process_reaped {
+                root.preserve();
+                report.notes.push(format!(
+                    "private directory {path} was kept because the external session cleanup was not confirmed"
+                ));
+                report.directory_removed = false;
+            } else {
+                match root.close() {
+                    Ok(()) => report.directory_removed = true,
+                    Err(e) => {
+                        report
+                            .notes
+                            .push(format!("directory removal failed for {path}: {e}"));
+                    }
                 }
             }
         } else {

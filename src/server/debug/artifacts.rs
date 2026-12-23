@@ -802,3 +802,249 @@ mod tests {
         assert!(!listed[0].to_string().contains("PNG"));
     }
 }
+
+/// Bounded, session-owned media artifact (for example a short WebM export).
+/// The bytes stay in memory only for the declared lifetime; metadata never
+/// includes filesystem paths.
+#[derive(Debug, Clone)]
+pub struct MediaArtifact {
+    pub id: String,
+    pub format: String,
+    pub source: String,
+    pub owner_id: String,
+    pub bytes: usize,
+    pub sha256: String,
+    pub expiration_ms: u64,
+    pub created_at: String,
+    pub metadata: Value,
+    pub expires_at: std::time::Instant,
+    pub data: Arc<Vec<u8>>,
+}
+
+impl MediaArtifact {
+    pub fn is_expired(&self) -> bool {
+        std::time::Instant::now() >= self.expires_at
+    }
+
+    pub fn describe(&self) -> Value {
+        json!({
+            "artifact_id": self.id,
+            "format": self.format,
+            "source": self.source,
+            "owner_id": self.owner_id,
+            "bytes": self.bytes,
+            "sha256": self.sha256,
+            "expires_in_ms": self.expiration_ms,
+            "expired": self.is_expired(),
+            "created_at": self.created_at,
+            "metadata": self.metadata,
+            "content_available": !self.is_expired(),
+        })
+    }
+}
+
+struct MediaInner {
+    items: HashMap<String, Arc<MediaArtifact>>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+/// Session-scoped bounded store for exported recording artifacts.
+pub struct MediaStore {
+    session_id: String,
+    inner: std::sync::Mutex<MediaInner>,
+    next: AtomicU64,
+    max_item_bytes: usize,
+    max_session_bytes: usize,
+}
+
+impl std::fmt::Debug for MediaStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaStore")
+            .field("session_id", &self.session_id)
+            .finish()
+    }
+}
+
+impl MediaStore {
+    pub fn new(session_id: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            inner: std::sync::Mutex::new(MediaInner {
+                items: HashMap::new(),
+                order: VecDeque::new(),
+                bytes: 0,
+            }),
+            next: AtomicU64::new(0),
+            max_item_bytes: MAX_IMAGE_BYTES,
+            max_session_bytes: MAX_SESSION_IMAGE_BYTES,
+        }
+    }
+
+    pub fn with_limits(mut self, max_item_bytes: usize, max_session_bytes: usize) -> Self {
+        self.max_item_bytes = max_item_bytes.max(1);
+        self.max_session_bytes = max_session_bytes.max(1);
+        self
+    }
+
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn len(&self) -> usize {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .items
+            .len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn insert(
+        &self,
+        owner_id: &str,
+        source: &str,
+        format: &str,
+        data: Vec<u8>,
+        metadata: Value,
+        ttl_ms: u64,
+    ) -> Result<Arc<MediaArtifact>, ArtifactError> {
+        let bytes = data.len();
+        if bytes == 0 {
+            return Err(ArtifactError::Corrupt("empty media payload".to_string()));
+        }
+        if bytes > self.max_item_bytes {
+            return Err(ArtifactError::TooLarge {
+                bytes,
+                limit: self.max_item_bytes,
+            });
+        }
+        if bytes > self.max_session_bytes {
+            return Err(ArtifactError::BudgetExceeded {
+                requested: bytes,
+                available: self.max_session_bytes,
+            });
+        }
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while inner.bytes + bytes > self.max_session_bytes {
+            let Some(old_id) = inner.order.pop_front() else {
+                break;
+            };
+            if let Some(old) = inner.items.remove(&old_id) {
+                inner.bytes = inner.bytes.saturating_sub(old.bytes);
+            }
+        }
+        if inner.bytes + bytes > self.max_session_bytes {
+            return Err(ArtifactError::BudgetExceeded {
+                requested: bytes,
+                available: self.max_session_bytes.saturating_sub(inner.bytes),
+            });
+        }
+        let sequence = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = format!("media-{sequence:04}");
+        let sha256 = blake3::hash(&data).to_hex().to_string();
+        let expires_at =
+            std::time::Instant::now() + std::time::Duration::from_millis(ttl_ms.max(1));
+        let artifact = Arc::new(MediaArtifact {
+            id: id.clone(),
+            format: format.to_string(),
+            source: source.to_string(),
+            owner_id: owner_id.to_string(),
+            bytes,
+            sha256,
+            expiration_ms: ttl_ms,
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            metadata,
+            expires_at,
+            data: Arc::new(data),
+        });
+        inner.bytes += bytes;
+        inner.order.push_back(id.clone());
+        inner.items.insert(id, Arc::clone(&artifact));
+        Ok(artifact)
+    }
+
+    pub fn get(&self, artifact_id: &str) -> Result<Arc<MediaArtifact>, ArtifactError> {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let artifact = if let Some(artifact) = inner.items.get(artifact_id) {
+            Arc::clone(artifact)
+        } else {
+            if artifact_id.contains(':') {
+                return Err(ArtifactError::CrossSession(artifact_id.to_string()));
+            }
+            return Err(ArtifactError::NotFound(artifact_id.to_string()));
+        };
+        drop(inner);
+        if artifact.is_expired() {
+            let mut inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(removed) = inner.items.remove(artifact_id) {
+                inner.bytes = inner.bytes.saturating_sub(removed.bytes);
+            }
+            inner.order.retain(|id| id != artifact_id);
+            return Err(ArtifactError::Evicted(artifact_id.to_string()));
+        }
+        Ok(artifact)
+    }
+
+    pub fn remove_owner(&self, owner_id: &str) -> usize {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ids: Vec<String> = inner
+            .items
+            .iter()
+            .filter(|(_, artifact)| artifact.owner_id == owner_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &ids {
+            if let Some(artifact) = inner.items.remove(id) {
+                inner.bytes = inner.bytes.saturating_sub(artifact.bytes);
+            }
+        }
+        inner.order.retain(|id| !ids.contains(id));
+        ids.len()
+    }
+
+    pub fn remove_expired(&self) -> Vec<String> {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let expired: Vec<String> = inner
+            .items
+            .iter()
+            .filter(|(_, artifact)| artifact.is_expired())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &expired {
+            if let Some(artifact) = inner.items.remove(id) {
+                inner.bytes = inner.bytes.saturating_sub(artifact.bytes);
+            }
+        }
+        inner.order.retain(|id| !expired.contains(id));
+        expired
+    }
+
+    pub fn list(&self) -> Vec<Value> {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut items: Vec<Value> = inner.items.values().map(|a| a.describe()).collect();
+        items.sort_by(|a, b| a["artifact_id"].as_str().cmp(&b["artifact_id"].as_str()));
+        items
+    }
+}

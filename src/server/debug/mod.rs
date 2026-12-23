@@ -6,6 +6,7 @@
 //! API or script that produced them. Lua probes project the fields they need;
 //! Rust then bounds the encoded size.
 
+pub mod agent_tty;
 pub mod artifacts;
 pub mod bisect;
 pub mod breakpoint;

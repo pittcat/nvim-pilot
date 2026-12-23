@@ -21,6 +21,7 @@ use tracing::instrument;
 
 use crate::server::core::NvimPilotServer;
 
+use super::agent_tty::AgentTtySession;
 use super::artifacts::base64_encode;
 use super::bisect::{BisectJob, DEFAULT_BUDGET, SandboxTrialRunner, run_bisect};
 use super::breakpoint::{DebugBreakpointRequest, handle_debug_breakpoint};
@@ -72,6 +73,203 @@ fn step_timeout(timeout_ms: Option<u64>) -> Duration {
             .map(|ms| ms.clamp(100, MAX_STEP_TIMEOUT.as_millis() as u64))
             .unwrap_or(DEFAULT_STEP_TIMEOUT.as_millis() as u64),
     )
+}
+
+const RPC_SCREEN_LUA: &str = r#"
+local cols = vim.o.columns
+local rows = vim.o.lines
+if vim.fn.exists("*screenstring") == 0 then
+    return { error = { code = "screen_unavailable", message = "screenstring() is not available in this Neovim instance" } }
+end
+local lines = {}
+for r = 1, rows do
+    local parts = {}
+    for c = 1, cols do
+        local ok, s = pcall(vim.fn.screenstring, r, c)
+        if ok and type(s) == "string" and s ~= "" then
+            table.insert(parts, s)
+        elseif not ok then
+            table.insert(parts, " ")
+        end
+    end
+    table.insert(lines, (table.concat(parts):gsub("%s+$", "")))
+end
+local cursor = vim.api.nvim_win_get_cursor(0)
+return { data = {
+    columns = cols,
+    lines = rows,
+    text_lines = lines,
+    cursor = { row = cursor[1] - 1, col = cursor[2] },
+    mode = vim.api.nvim_get_mode().mode,
+    buffer = vim.api.nvim_buf_get_name(0),
+    buftype = vim.bo.buftype,
+    line_count = vim.api.nvim_buf_line_count(0),
+} }
+"#;
+
+async fn rpc_screen_probe(
+    sandbox: &Sandbox,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let value = sandbox.eval(RPC_SCREEN_LUA, &json!({}), timeout).await?;
+    if let Some(error) = value.get("error") {
+        return Err(error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("RPC screen probe failed")
+            .to_string());
+    }
+    Ok(value.get("data").cloned().unwrap_or(Value::Null))
+}
+
+fn trimmed_screen_lines(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|line| line.trim_end().to_string()).collect()
+}
+
+async fn verify_agent_tty_resize(
+    handle: &super::session::SandboxHandle,
+    session: &AgentTtySession,
+    cols: u16,
+    rows: u16,
+    budget: Duration,
+) -> Value {
+    let deadline = std::time::Instant::now() + budget.min(Duration::from_secs(3));
+    let mut last_probe = Value::Null;
+    let mut last_error: Option<String>;
+    let mut rpc_verified = false;
+    loop {
+        let probe = {
+            let inner = match handle.inner.try_lock() {
+                Ok(inner) => inner,
+                Err(_) => {
+                    return json!({
+                        "available": false,
+                        "verified": false,
+                        "reason": "the experiment operation lock is held by a running step; RPC screen confirmation is unavailable",
+                        "busy": true,
+                        "snapshot_only": true,
+                        "auto_redraw": false,
+                    });
+                }
+            };
+            let Some(sandbox) = inner.sandbox.as_ref() else {
+                return json!({
+                    "available": false,
+                    "verified": false,
+                    "reason": "the experiment is closed",
+                });
+            };
+            rpc_screen_probe(sandbox, budget.min(Duration::from_secs(2))).await
+        };
+        match probe {
+            Ok(data) => {
+                last_probe = data;
+                last_error = None;
+                let cols_match = last_probe
+                    .get("columns")
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(cols));
+                let rows_match = last_probe.get("lines").and_then(Value::as_u64)
+                    == Some(u64::from(rows));
+                if cols_match && rows_match {
+                    rpc_verified = true;
+                    break;
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    // Re-read the snapshot after the RPC dimensions settled; no redraw key is
+    // ever sent to make the two agree.
+    let snapshot = session.snapshot(budget.min(Duration::from_secs(2))).await;
+    let snapshot_json = match &snapshot {
+        Ok(snapshot) => snapshot.to_json(),
+        Err(error) => json!({ "error": error.to_json() }),
+    };
+    let rpc_lines: Vec<String> = last_probe
+        .get("text_lines")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let rpc_trimmed = trimmed_screen_lines(&rpc_lines);
+    let mut mismatch_rows = Vec::new();
+    let mut visual_verified = false;
+    if let Ok(snapshot) = &snapshot {
+        let snap_trimmed = trimmed_screen_lines(&snapshot.lines);
+        if snapshot.cols == cols && snapshot.rows == rows && rpc_verified {
+            if snap_trimmed == rpc_trimmed {
+                visual_verified = true;
+            } else {
+                let max_rows = snap_trimmed.len().max(rpc_trimmed.len());
+                for row in 0..max_rows {
+                    let visual = snap_trimmed.get(row).cloned().unwrap_or_default();
+                    let semantic = rpc_trimmed.get(row).cloned().unwrap_or_default();
+                    if visual != semantic {
+                        mismatch_rows.push(json!({
+                            "row": row,
+                            "snapshot": visual,
+                            "rpc_screen": semantic,
+                        }));
+                        if mismatch_rows.len() >= 8 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let issue = if visual_verified {
+        None
+    } else {
+        Some(json!({
+            "error_type": "visual_evidence_incomplete",
+            "reason": if !rpc_verified {
+                last_error
+                    .clone()
+                    .unwrap_or_else(|| "RPC screen dimensions did not confirm the resize within the deadline".to_string())
+            } else if snapshot.is_err() {
+                "post-resize snapshot could not be read".to_string()
+            } else {
+                "post-resize snapshot differs from RPC-confirmed screen text; visual assertions cannot pass".to_string()
+            },
+            "requested": { "cols": cols, "rows": rows },
+            "snapshot": snapshot_json,
+            "rpc_confirmation": {
+                "dimensions_confirmed": rpc_verified,
+                "columns": last_probe.get("columns").cloned().unwrap_or(Value::Null),
+                "lines": last_probe.get("lines").cloned().unwrap_or(Value::Null),
+                "mode": last_probe.get("mode").cloned().unwrap_or(Value::Null),
+                "buffer": last_probe.get("buffer").cloned().unwrap_or(Value::Null),
+                "line_count": last_probe.get("line_count").cloned().unwrap_or(Value::Null),
+                "rpc_screen_lines": rpc_trimmed.iter().take(rows as usize).cloned().collect::<Vec<_>>(),
+                "error": last_error,
+            },
+            "mismatch_rows": mismatch_rows,
+            "auto_redraw": false,
+            "auto_retry": false,
+        }))
+    };
+    session.set_visual_issue(issue.clone());
+    json!({
+        "available": true,
+        "verified": visual_verified,
+        "dimensions_confirmed": rpc_verified,
+        "rpc": last_probe,
+        "snapshot": snapshot_json,
+        "mismatch_rows": mismatch_rows,
+        "issue": issue,
+        "auto_redraw": false,
+    })
 }
 
 /// Two runs agree only when every step has the same status, result and
@@ -279,6 +477,13 @@ pub enum SandboxAction {
     Capture,
     /// Return stored image bytes as MCP image content for this session only.
     ReadImage,
+    /// Export a short WebM recording from the agent_tty backend into a
+    /// session-scoped media reference with a bounded lifetime.
+    #[serde(alias = "record_export", alias = "export_media")]
+    ExportRecording,
+    /// Read a session-scoped recording reference before it expires.
+    #[serde(alias = "read_artifact")]
+    ReadMedia,
     /// Send one selected control key to the managed terminal without replaying input.
     Recover,
     /// Resize the managed terminal through the independent ownership path.
@@ -362,6 +567,9 @@ pub struct SandboxRequest {
     pub terminal: Option<super::sandbox::TerminalSelection>,
     /// Image artifact id for `read_image`
     pub image_id: Option<String>,
+    /// Media artifact id for `read_media`
+    #[serde(default, alias = "media_id", alias = "recording_id")]
+    pub artifact_id: Option<String>,
     /// Explicit control key for `recover` (enter, ctrl-c, ctrl-d, escape, tab)
     #[serde(default, alias = "key")]
     pub control_key: Option<String>,
@@ -1337,6 +1545,7 @@ impl NvimPilotServer {
             cols,
             terminal,
             image_id,
+            artifact_id,
             control_key,
             keys,
             cursor,
@@ -1345,6 +1554,39 @@ impl NvimPilotServer {
             key_mode,
         }): Parameters<SandboxRequest>,
     ) -> Result<CallToolResult, McpError> {
+        // Removed terminal selections are rejected before any side effect,
+        // including clean-mode plan/create, so a client cannot silently get a
+        // different backend by ignoring an old field.
+        if terminal.is_some() {
+            return Err(McpError::invalid_request(
+                "the 'terminal' selection field was removed; select ui_backend='agent_tty' explicitly (with a matching confirmation) for terminal input/snapshots, or keep ui_backend omitted/'temporary' or 'persistent' for native UI tests",
+                Some(json!({
+                    "error_type": "deprecated_parameter",
+                    "parameter": "terminal",
+                    "alternatives": {
+                        "terminal_ui": "ui_backend: agent_tty",
+                        "native_ui": "ui_backend: temporary or persistent"
+                    }
+                })),
+            ));
+        }
+        if let Some(backend @ (super::sandbox::UiBackend::Pty | super::sandbox::UiBackend::Kitty)) = ui_backend {
+            return Err(McpError::invalid_request(
+                format!(
+                    "ui_backend '{}' was removed; choose ui_backend='agent_tty' explicitly with confirmation for terminal tests, or use the native 'temporary'/'persistent' backends",
+                    backend.as_str()
+                ),
+                Some(json!({
+                    "error_type": "deprecated_parameter",
+                    "parameter": "ui_backend",
+                    "value": backend.as_str(),
+                    "alternatives": {
+                        "terminal_ui": "ui_backend: agent_tty",
+                        "native_ui": "ui_backend: temporary or persistent"
+                    }
+                })),
+            ));
+        }
         // Orphan recovery calls must be read-only listings and targeted
         // deletions; they do not trigger incidental idle reaping of the
         // current session's own experiments.
@@ -1486,14 +1728,67 @@ impl NvimPilotServer {
                     terminal,
                 };
                 let resolved = resolve(&spec).map_err(invalid_params)?;
-                let plan = resolved.plan(&spec);
+                let preflight = if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
+                    match super::agent_tty::preflight(Duration::from_secs(30)).await {
+                        Ok(report) => Some(report),
+                        Err(error) => Some(super::agent_tty::PreflightReport::unavailable(
+                            &error,
+                            None,
+                        )),
+                    }
+                } else {
+                    None
+                };
+                let plan = resolved.plan_with_preflight(&spec, preflight.as_ref());
                 if action == SandboxAction::Plan {
+                    let mut plan_value = serde_json::to_value(&plan).unwrap_or(Value::Null);
+                    if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
+                        if let Some(report) = preflight.as_ref()
+                            && let Some(map) = plan_value.as_object_mut()
+                            && let Some(agent) = map.get_mut("agent_tty")
+                        {
+                            *agent = serde_json::to_value(report).unwrap_or(Value::Null);
+                        }
+                    }
                     return tool_result(envelope(
                         session_target,
-                        json!({ "plan": plan }),
+                        json!({ "plan": plan_value }),
                         Vec::new(),
                         None,
                     ));
+                }
+                if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
+                    let available = preflight
+                        .as_ref()
+                        .is_some_and(super::agent_tty::PreflightReport::core_available);
+                    if !available {
+                        let reason = preflight
+                            .as_ref()
+                            .and_then(|report| report.reasons.get("core").cloned())
+                            .or_else(|| {
+                                preflight
+                                    .as_ref()
+                                    .and_then(|report| report.failure.as_ref())
+                                    .and_then(|failure| failure.get("message"))
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                            })
+                            .unwrap_or_else(|| {
+                                "agent-tty preflight did not declare core capabilities".to_string()
+                            });
+                        return Err(McpError::invalid_request(
+                            format!(
+                                "agent_tty backend cannot start: {reason}; install the released agent-tty CLI with its renderer or use the native temporary/persistent backend"
+                            ),
+                            Some(json!({
+                                "error_type": "unsupported_capability",
+                                "backend": "agent_tty",
+                                "reason": reason,
+                                "capabilities": spec.capabilities_with_preflight(preflight.as_ref()),
+                                "alternative_backends": ["temporary", "persistent"],
+                            })),
+                        ));
+                    }
                 }
                 if plan.requires_confirmation {
                     let confirmed = confirm_trusted == Some(true);
@@ -1520,11 +1815,15 @@ impl NvimPilotServer {
                 }
 
                 let id = self.debug_session.next_id("exp");
+                let launch_options = LaunchOptions {
+                    agent_tty: preflight.as_ref().map(|report| Arc::new(report.clone())),
+                    ..LaunchOptions::default()
+                };
                 let sandbox = Sandbox::create_resolved_with_session(
                     &id,
                     &spec,
                     &resolved,
-                    &LaunchOptions::default(),
+                    &launch_options,
                     self.debug_session.id(),
                 )
                 .await
@@ -1613,46 +1912,77 @@ impl NvimPilotServer {
                     .sandbox(&id)
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
-                let terminal = handle.terminal.clone().ok_or_else(|| {
-                    McpError::invalid_request(
-                        "this experiment does not have a managed terminal backend",
-                        Some(json!({
-                            "error_type": "unsupported_capability",
-                            "backend": handle.spec.ui_backend().as_str(),
-                        })),
-                    )
-                })?;
                 let budget = step_timeout(timeout_ms);
-                if let Some(idle) = idle_ms {
-                    let idle = idle.min(budget.as_millis() as u64);
-                    let deadline = std::time::Instant::now() + budget;
-                    let mut last_seq = terminal.output_seq();
-                    loop {
-                        tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
-                        let seq = terminal.output_seq();
-                        if seq == last_seq || std::time::Instant::now() >= deadline {
-                            break;
+                let mut data = if let Some(session) = handle.agent_tty.as_ref() {
+                    if let Some(idle) = idle_ms {
+                        let idle = idle.min(budget.as_millis() as u64);
+                        let deadline = std::time::Instant::now() + budget;
+                        let mut last_seq = session.output_seq();
+                        loop {
+                            tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
+                            let seq = session.output_seq();
+                            if seq == last_seq || std::time::Instant::now() >= deadline {
+                                break;
+                            }
+                            last_seq = seq;
                         }
-                        last_seq = seq;
                     }
-                }
-                let observation = terminal.observation().map_err(|message| {
-                    McpError::invalid_request(
-                        message.clone(),
-                        Some(json!({ "error_type": "terminal_unavailable", "message": message })),
-                    )
-                })?;
-                let mut data = observation;
+                    session.observation(budget).await.map_err(|error| {
+                        let code = error.code.clone();
+                        let message = error.message.clone();
+                        McpError::internal_error(
+                            format!("agent-tty observation failed: {message}"),
+                            Some(json!({
+                                "error_type": code,
+                                "message": message,
+                                "details": error.details,
+                            })),
+                        )
+                    })?
+                } else {
+                    let terminal = handle.terminal.clone().ok_or_else(|| {
+                        McpError::invalid_request(
+                            "this experiment does not have a managed terminal backend",
+                            Some(json!({
+                                "error_type": "unsupported_capability",
+                                "backend": handle.spec.ui_backend().as_str(),
+                            })),
+                        )
+                    })?;
+                    if let Some(idle) = idle_ms {
+                        let idle = idle.min(budget.as_millis() as u64);
+                        let deadline = std::time::Instant::now() + budget;
+                        let mut last_seq = terminal.output_seq();
+                        loop {
+                            tokio::time::sleep(Duration::from_millis(idle.max(1))).await;
+                            let seq = terminal.output_seq();
+                            if seq == last_seq || std::time::Instant::now() >= deadline {
+                                break;
+                            }
+                            last_seq = seq;
+                        }
+                    }
+                    let mut observation = terminal.observation().map_err(|message| {
+                        McpError::invalid_request(
+                            message.clone(),
+                            Some(json!({ "error_type": "terminal_unavailable", "message": message })),
+                        )
+                    })?;
+                    if let Some(map) = observation.as_object_mut() {
+                        map.insert("experiment_id".to_string(), json!(id));
+                        map.insert("terminal_kind".to_string(), json!(terminal.kind.as_str()));
+                        map.insert(
+                            "size".to_string(),
+                            json!({
+                                "cols": terminal.size().0,
+                                "rows": terminal.size().1,
+                            }),
+                        );
+                    }
+                    observation
+                };
                 if let Some(map) = data.as_object_mut() {
                     map.insert("experiment_id".to_string(), json!(id));
-                    map.insert("terminal_kind".to_string(), json!(terminal.kind.as_str()));
-                    map.insert(
-                        "size".to_string(),
-                        json!({
-                            "cols": terminal.size().0,
-                            "rows": terminal.size().1,
-                        }),
-                    );
                     if cursor.is_some() || limit.is_some() {
                         let all_lines: Vec<String> = map
                             .get("lines")
@@ -1668,8 +1998,8 @@ impl NvimPilotServer {
                         let total = all_lines.len();
                         let start = cursor.unwrap_or(0).min(total);
                         let page_limit = page_size(limit);
-                        let end = (start + page_limit).min(total);
-                        let page_lines: Vec<String> = all_lines[start..end].to_vec();
+                        let page_end = (start + page_limit).min(total);
+                        let page_lines: Vec<String> = all_lines[start..page_end].to_vec();
                         map.insert("lines".to_string(), json!(page_lines.clone()));
                         map.insert("text".to_string(), json!(page_lines.join("\n")));
                         map.insert(
@@ -1677,15 +2007,21 @@ impl NvimPilotServer {
                             json!({
                                 "cursor": start,
                                 "limit": page_limit,
-                                "returned": end - start,
+                                "returned": page_end - start,
                                 "total": total,
-                                "next_cursor": (end < total).then_some(end),
+                                "next_cursor": (page_end < total).then_some(page_end),
                             }),
                         );
                     }
                 }
+                let source = handle
+                    .agent_tty
+                    .as_ref()
+                    .map(|session| session.source())
+                    .or_else(|| handle.terminal.as_ref().map(|terminal| terminal.source()))
+                    .unwrap_or("unknown");
                 tool_result(envelope(
-                    json!({ "experiment_id": id, "source": terminal.source() }),
+                    json!({ "experiment_id": id, "source": source }),
                     data,
                     Vec::new(),
                     None,
@@ -1699,6 +2035,92 @@ impl NvimPilotServer {
                     .sandbox(&id)
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
+                if let Some(session) = handle.agent_tty.as_ref() {
+                    let budget = timeout_ms
+                        .map(|ms| Duration::from_millis(ms.clamp(100, 180_000)))
+                        .unwrap_or(Duration::from_secs(30));
+                    let (bytes, extra) = session.screenshot(budget).await.map_err(|error| {
+                        McpError::internal_error(
+                            format!("agent-tty screenshot failed: {}", error.message),
+                            Some(json!({
+                                "error_type": "media_capture_failed",
+                                "code": error.code,
+                                "message": error.message,
+                                "experiment_id": id,
+                                "backend": "agent_tty",
+                                "available": session.preflight.screenshot_available(),
+                                "reason": session.preflight.reasons.get("screenshot"),
+                            })),
+                        )
+                    })?;
+                    let expected = match (
+                        extra.get("width").and_then(Value::as_u64),
+                        extra.get("height").and_then(Value::as_u64),
+                    ) {
+                        (Some(width), Some(height)) => Some((
+                            width as u32,
+                            height as u32,
+                        )),
+                        _ => None,
+                    };
+                    let decoded = super::artifacts::decode_and_validate_png(&bytes, expected)
+                        .map_err(|error| {
+                            McpError::internal_error(
+                                format!("agent-tty screenshot is not a valid image: {}", error.message()),
+                                Some(json!({
+                                    "error_type": "media_invalid",
+                                    "code": error.code(),
+                                    "message": error.message(),
+                                    "experiment_id": id,
+                                    "source": "agent_tty_screenshot",
+                                })),
+                            )
+                        })?;
+                    let mut metadata = extra
+                        .get("metadata")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    if let Some(map) = metadata.as_object_mut() {
+                        map.insert("source".to_string(), json!("agent_tty_screenshot"));
+                        map.insert("backend".to_string(), json!("agent_tty"));
+                        map.insert("width".to_string(), json!(decoded.width));
+                        map.insert("height".to_string(), json!(decoded.height));
+                    }
+                    let artifact = self
+                        .debug_session
+                        .artifacts
+                        .insert(
+                            &id,
+                            "agent_tty_screenshot",
+                            bytes,
+                            decoded.width,
+                            decoded.height,
+                            metadata,
+                        )
+                        .map_err(|error| {
+                            McpError::internal_error(error.message(), Some(error.to_json()))
+                        })?;
+                    let mut data = artifact.describe();
+                    if let Some(map) = data.as_object_mut() {
+                        map.insert("experiment_id".to_string(), json!(id));
+                        map.insert(
+                            "source".to_string(),
+                            json!("agent_tty_screenshot"),
+                        );
+                        map.insert(
+                            "visual_pass".to_string(),
+                            json!(decoded.non_background_pixels > 0),
+                        );
+                        map.insert("missing_glyphs".to_string(), json!([]));
+                        map.insert("media_ref_only".to_string(), json!(false));
+                    }
+                    return tool_result(envelope(
+                        json!({ "experiment_id": id, "source": "agent_tty_screenshot" }),
+                        data,
+                        Vec::new(),
+                        None,
+                    ));
+                }
                 let terminal = handle.terminal.clone().ok_or_else(|| {
                     McpError::invalid_request(
                         "this experiment does not have a managed terminal backend",
@@ -1764,6 +2186,137 @@ impl NvimPilotServer {
                 contents.push(rmcp::model::Content::image(encoded, "image/png"));
                 Ok(CallToolResult::success(contents))
             }
+            SandboxAction::ExportRecording => {
+                let id = experiment_id
+                    .ok_or_else(|| invalid_params("experiment_id is required for export_recording"))?;
+                let handle = self
+                    .debug_session
+                    .sandbox(&id)
+                    .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
+                handle.touch(self.debug_session.now_ms());
+                let session = handle.agent_tty.clone().ok_or_else(|| {
+                    McpError::invalid_request(
+                        "export_recording is only available for an explicit agent_tty experiment",
+                        Some(json!({
+                            "error_type": "unsupported_capability",
+                            "backend": handle.spec.ui_backend().as_str(),
+                            "alternative": "ui_backend: agent_tty",
+                        })),
+                    )
+                })?;
+                if !session.preflight.recording_available() {
+                    let reason = session
+                        .preflight
+                        .reasons
+                        .get("recording")
+                        .cloned()
+                        .unwrap_or_else(|| "recording export capability is unavailable".to_string());
+                    return Err(McpError::invalid_request(
+                        format!("agent_tty recording export is unavailable: {reason}"),
+                        Some(json!({
+                            "error_type": "unsupported_capability",
+                            "backend": "agent_tty",
+                            "capability": "recording",
+                            "reason": reason,
+                            "capabilities": handle.spec.capabilities_with_preflight(Some(&session.preflight)),
+                        })),
+                    ));
+                }
+                let budget = timeout_ms
+                    .map(|ms| Duration::from_millis(ms.clamp(100, 300_000)))
+                    .unwrap_or(super::agent_tty::RECORD_EXPORT_TIMEOUT);
+                let (bytes, metadata) = session.export_recording(budget).await.map_err(|error| {
+                    McpError::internal_error(
+                        format!("agent-tty recording export failed: {}", error.message),
+                        Some(json!({
+                            "error_type": "media_export_failed",
+                            "code": error.code,
+                            "message": error.message,
+                            "experiment_id": id,
+                            "backend": "agent_tty",
+                            "auto_retry": false,
+                        })),
+                    )
+                })?;
+                let captured_at_seq = metadata
+                    .get("captured_at_seq")
+                    .and_then(Value::as_i64);
+                let artifact = self
+                    .debug_session
+                    .media
+                    .insert(
+                        &id,
+                        "agent_tty_record_export",
+                        "webm",
+                        bytes,
+                        metadata.clone(),
+                        super::agent_tty::MEDIA_ARTIFACT_TTL_MS,
+                    )
+                    .map_err(|error| {
+                        McpError::internal_error(error.message(), Some(error.to_json()))
+                    })?;
+                let mut data = artifact.describe();
+                if let Some(map) = data.as_object_mut() {
+                    map.insert("experiment_id".to_string(), json!(id));
+                    map.insert("source".to_string(), json!("agent_tty_record_export"));
+                    map.insert("owner_experiment".to_string(), json!(id));
+                    map.insert(
+                        "captured_at_seq".to_string(),
+                        json!(captured_at_seq),
+                    );
+                    map.insert(
+                        "duration_ms".to_string(),
+                        metadata.get("duration_ms").cloned().unwrap_or(Value::Null),
+                    );
+                    map.insert(
+                        "media_kind".to_string(),
+                        json!("webm_recording"),
+                    );
+                    map.insert(
+                        "time_mapping".to_string(),
+                        json!("media is linked to the step and session sequence; no per-frame video timestamp is inferred"),
+                    );
+                }
+                tool_result(envelope(
+                    json!({ "experiment_id": id, "source": "agent_tty_record_export" }),
+                    data,
+                    Vec::new(),
+                    None,
+                ))
+            }
+            SandboxAction::ReadMedia => {
+                let artifact_id = artifact_id
+                    .or(image_id)
+                    .ok_or_else(|| invalid_params("artifact_id is required for read_media"))?;
+                let artifact = self.debug_session.media.get(&artifact_id).map_err(|error| {
+                    McpError::invalid_request(error.message(), Some(error.to_json()))
+                })?;
+                let meta = envelope(
+                    json!({ "session_id": self.debug_session.id() }),
+                    artifact.describe(),
+                    Vec::new(),
+                    None,
+                );
+                let encoded = base64_encode(&artifact.data);
+                let mime = match artifact.format.as_str() {
+                    "webm" => "video/webm",
+                    _ => "application/octet-stream",
+                };
+                let resource = rmcp::model::ResourceContents::BlobResourceContents {
+                    uri: format!(
+                        "nvim-pilot://media/{}/{}",
+                        self.debug_session.id(),
+                        artifact.id
+                    ),
+                    mime_type: Some(mime.to_string()),
+                    blob: encoded,
+                    meta: None,
+                };
+                Ok(CallToolResult::success(vec![
+                    rmcp::model::Content::json(meta)?,
+                    rmcp::model::Content::resource(resource),
+                ]))
+            }
             SandboxAction::Recover => {
                 let id = experiment_id
                     .ok_or_else(|| invalid_params("experiment_id is required for recover"))?;
@@ -1772,15 +2325,51 @@ impl NvimPilotServer {
                     .sandbox(&id)
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
+                let key = control_key
+                    .or(keys)
+                    .ok_or_else(|| invalid_params("recover requires an explicit control_key"))?;
+                let budget = step_timeout(timeout_ms);
+                if let Some(session) = handle.agent_tty.as_ref() {
+                    let recovered = session.recover(&key, budget).await.map_err(|message| {
+                        McpError::invalid_request(
+                            message.clone(),
+                            Some(json!({ "error_type": "invalid_control_key", "message": message })),
+                        )
+                    })?;
+                    if recovered.get("status").and_then(Value::as_str) != Some("sent") {
+                        return Err(McpError::internal_error(
+                            "recovery control key outcome is uncertain; it was not retried",
+                            Some(json!({
+                                "error_type": "input_outcome_unknown",
+                                "experiment_id": id,
+                                "auto_retry": false,
+                                "recovered": recovered,
+                                "source": session.source(),
+                            })),
+                        ));
+                    }
+                    let observation = session.observation(budget).await.unwrap_or(Value::Null);
+                    return tool_result(envelope(
+                        json!({ "experiment_id": id, "source": session.source() }),
+                        json!({
+                            "experiment_id": id,
+                            "recovered": recovered,
+                            "observation": observation,
+                            "auto_retry": false,
+                            "input_replayed": false,
+                            "source": session.source(),
+                            "serialized": true,
+                        }),
+                        Vec::new(),
+                        None,
+                    ));
+                }
                 let terminal = handle.terminal.clone().ok_or_else(|| {
                     McpError::invalid_request(
                         "this experiment does not have a managed terminal backend",
                         Some(json!({ "error_type": "unsupported_capability" })),
                     )
                 })?;
-                let key = control_key
-                    .or(keys)
-                    .ok_or_else(|| invalid_params("recover requires an explicit control_key"))?;
                 let recovered = terminal.recover(&key).map_err(|message| {
                     McpError::invalid_request(
                         message.clone(),
@@ -1821,14 +2410,97 @@ impl NvimPilotServer {
                     .sandbox(&id)
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
+                let new_cols = cols.ok_or_else(|| invalid_params("cols is required for resize"))?;
+                let new_rows = rows.ok_or_else(|| invalid_params("rows is required for resize"))?;
+                if let Some(session) = handle.agent_tty.as_ref() {
+                    if !session.preflight.resize_available() {
+                        let reason = session
+                            .preflight
+                            .availability
+                            .get("resize")
+                            .and_then(|item| item.reason.clone())
+                            .unwrap_or_else(|| "resize capability is unavailable".to_string());
+                        return Err(McpError::invalid_request(
+                            format!("agent_tty resize is unavailable: {reason}"),
+                            Some(json!({
+                                "error_type": "unsupported_capability",
+                                "backend": "agent_tty",
+                                "capability": "resize",
+                                "reason": reason,
+                                "capabilities": handle.spec.capabilities_with_preflight(Some(&session.preflight)),
+                            })),
+                        ));
+                    }
+                    let budget = step_timeout(timeout_ms).max(Duration::from_secs(2));
+                    let resized = session
+                        .resize(new_cols, new_rows, budget)
+                        .await
+                        .map_err(|error| {
+                            McpError::invalid_request(
+                                error.message.clone(),
+                                Some(json!({
+                                    "error_type": "terminal_resize_failed",
+                                    "code": error.code,
+                                    "message": error.message,
+                                    "actual": { "cols": session.size().0, "rows": session.size().1 },
+                                })),
+                            )
+                        })?;
+                    let verification =
+                        verify_agent_tty_resize(&handle, session, new_cols, new_rows, budget).await;
+                    let visual_verified = verification
+                        .get("verified")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let visual_issue = verification
+                        .get("issue")
+                        .cloned()
+                        .filter(|value| !value.is_null());
+                    let mut data = resized;
+                    if let Some(map) = data.as_object_mut() {
+                        map.insert("experiment_id".to_string(), json!(id));
+                        map.insert("resized".to_string(), json!(true));
+                        map.insert("cols".to_string(), json!(session.size().0));
+                        map.insert("rows".to_string(), json!(session.size().1));
+                        map.insert("source".to_string(), json!(session.source()));
+                        map.insert(
+                            "rpc_confirmation".to_string(),
+                            verification.get("rpc").cloned().unwrap_or(Value::Null),
+                        );
+                        map.insert(
+                            "visual_verified".to_string(),
+                            json!(visual_verified),
+                        );
+                        map.insert(
+                            "visual_verification".to_string(),
+                            verification.clone(),
+                        );
+                        map.insert(
+                            "visual_issue".to_string(),
+                            visual_issue.clone().unwrap_or(Value::Null),
+                        );
+                    }
+                    let warnings = if visual_verified || visual_issue.is_none() {
+                        Vec::new()
+                    } else {
+                        vec![
+                            "resize visual evidence is incomplete: the snapshot and RPC-confirmed screen differ; visual assertions will not pass until a later snapshot matches. No redraw key was sent automatically."
+                                .to_string(),
+                        ]
+                    };
+                    return tool_result(envelope(
+                        json!({ "experiment_id": id, "source": session.source() }),
+                        data,
+                        warnings,
+                        None,
+                    ));
+                }
                 let terminal = handle.terminal.clone().ok_or_else(|| {
                     McpError::invalid_request(
                         "this experiment does not have a managed terminal backend",
                         Some(json!({ "error_type": "unsupported_capability" })),
                     )
                 })?;
-                let new_cols = cols.ok_or_else(|| invalid_params("cols is required for resize"))?;
-                let new_rows = rows.ok_or_else(|| invalid_params("rows is required for resize"))?;
                 let resized = terminal
                     .resize(new_cols, new_rows, step_timeout(timeout_ms))
                     .await
@@ -1869,14 +2541,106 @@ impl NvimPilotServer {
                     .sandbox(&id)
                     .ok_or_else(|| invalid(format!("unknown experiment: {id}")))?;
                 handle.touch(self.debug_session.now_ms());
+                let raw_keys =
+                    keys.ok_or_else(|| invalid_params("keys is required for terminal input"))?;
+                if let Some(session) = handle.agent_tty.as_ref() {
+                    if matches!(
+                        key_mode,
+                        Some(super::replay::KeyInputMode::Normal)
+                            | Some(super::replay::KeyInputMode::Insert)
+                    ) {
+                        return Err(McpError::invalid_request(
+                            "explicit normal/insert operations keep Neovim editor semantics and are not terminal key input; use a replay step with type=keys or pass key_mode=input for literal terminal keys",
+                            Some(json!({
+                                "error_type": "editor_operation_not_terminal_input",
+                                "input": "terminal_keys",
+                                "alternatives": {
+                                    "terminal": "key_mode: input",
+                                    "editor_operation": "debug_reproduce_issue/debug_sandbox run steps with type: keys"
+                                }
+                            })),
+                        ));
+                    }
+                    if !session.preflight.input_available() {
+                        let reason = session
+                            .preflight
+                            .availability
+                            .get("input")
+                            .and_then(|item| item.reason.clone())
+                            .unwrap_or_else(|| "terminal input capability is unavailable".to_string());
+                        return Err(McpError::invalid_request(
+                            format!("agent_tty input is unavailable: {reason}"),
+                            Some(json!({
+                                "error_type": "unsupported_capability",
+                                "backend": "agent_tty",
+                                "capability": "input",
+                                "reason": reason,
+                            })),
+                        ));
+                    }
+                    let budget = step_timeout(timeout_ms);
+                    let report = match session.write_keys(&raw_keys, budget).await {
+                        Ok(report) => report,
+                        Err(error) if error.code == "invalid_keys" => {
+                            return Err(McpError::invalid_request(
+                                error.message.clone(),
+                                Some(json!({
+                                    "error_type": "invalid_keys",
+                                    "message": error.message,
+                                })),
+                            ));
+                        }
+                        Err(error) => {
+                            return Err(McpError::internal_error(
+                                format!("agent-tty input failed: {}", error.message),
+                                Some(json!({
+                                    "error_type": "input_failed",
+                                    "code": error.code,
+                                    "message": error.message,
+                                    "auto_retry": false,
+                                })),
+                            ));
+                        }
+                    };
+                    if report.status != "sent" {
+                        return Err(McpError::internal_error(
+                            "terminal input outcome is uncertain; the remaining bytes were not retried",
+                            Some(json!({
+                                "error_type": "input_outcome_unknown",
+                                "experiment_id": id,
+                                "accepted_bytes": report.accepted_bytes,
+                                "total_bytes": report.total_bytes,
+                                "status": report.status,
+                                "uncertain": report.uncertain,
+                                "write": report.to_json(),
+                                "auto_retry": false,
+                                "source": session.source(),
+                            })),
+                        ));
+                    }
+                    return tool_result(envelope(
+                        json!({ "experiment_id": id, "source": session.source() }),
+                        json!({
+                            "experiment_id": id,
+                            "accepted": true,
+                            "status": "sent",
+                            "write": report.to_json(),
+                            "output_seq": session.output_seq(),
+                            "auto_retry": false,
+                            "input_kind": "terminal_keys",
+                            "source": session.source(),
+                        }),
+                        Vec::new(),
+                        None,
+                    ));
+                }
                 let terminal = handle.terminal.clone().ok_or_else(|| {
                     McpError::invalid_request(
                         "this experiment does not have a managed terminal backend",
                         Some(json!({ "error_type": "unsupported_capability" })),
                     )
                 })?;
-                let mut input_keys =
-                    keys.ok_or_else(|| invalid_params("keys is required for terminal input"))?;
+                let mut input_keys = raw_keys;
                 if matches!(key_mode, Some(super::replay::KeyInputMode::Insert)) {
                     input_keys = format!("i{input_keys}<Esc>");
                 }

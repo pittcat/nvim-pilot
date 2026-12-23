@@ -17,7 +17,8 @@ use dashmap::DashMap;
 use rmcp::ErrorData as McpError;
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::artifacts::ArtifactStore;
+use super::agent_tty::AgentTtySession;
+use super::artifacts::{ArtifactStore, MediaStore};
 use super::bisect::BisectJob;
 use super::live::LiveGrant;
 use super::recording::{RecordingSession, invalidate_all_recordings, invalidate_recording};
@@ -117,6 +118,9 @@ pub struct SandboxHandle {
     /// Terminal ownership kept outside `inner` so observe/recover/resize/capture
     /// can proceed while a run holds the experiment operation lock (KTD9).
     pub terminal: Option<Arc<TerminalHandle>>,
+    /// Optional external agent-tty session kept outside the lock for the same
+    /// independent observation path.
+    pub agent_tty: Option<Arc<AgentTtySession>>,
     pub inner: AsyncMutex<SandboxInner>,
 }
 
@@ -206,6 +210,8 @@ pub struct DebugSession {
     recordings: DashMap<String, Arc<RecordingSession>>,
     /// Image evidence owned by this MCP session (KTD9).
     pub artifacts: Arc<ArtifactStore>,
+    /// Expiring media artifact references owned by this MCP session.
+    pub media: Arc<MediaStore>,
     /// Experiment identifiers destroyed in this session, used to report a
     /// closed experiment without leaking other sessions' identifiers.
     closed_sandboxes: DashMap<String, ()>,
@@ -242,6 +248,7 @@ impl std::fmt::Debug for DebugSession {
             .field("live_grants", &self.live_grants.len())
             .field("recordings", &self.recordings.len())
             .field("images", &self.artifacts.len())
+            .field("media", &self.media.len())
             .finish()
     }
 }
@@ -276,7 +283,8 @@ impl DebugSession {
             job_handles: DashMap::new(),
             live_grants: DashMap::new(),
             recordings: DashMap::new(),
-            artifacts: Arc::new(ArtifactStore::new(session_id_for_artifacts)),
+            artifacts: Arc::new(ArtifactStore::new(session_id_for_artifacts.clone())),
+            media: Arc::new(MediaStore::new(session_id_for_artifacts)),
             closed_sandboxes: DashMap::new(),
         });
 
@@ -472,7 +480,7 @@ impl DebugSession {
         let handle = self.sandbox(experiment_id)?;
         if !matches!(
             handle.spec.ui_backend(),
-            UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty
+            UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
         ) {
             return None;
         }
@@ -500,7 +508,7 @@ impl DebugSession {
                 let backend = handle.spec.ui_backend();
                 if !matches!(
                     backend,
-                    UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty
+                    UiBackend::Persistent | UiBackend::Pty | UiBackend::Kitty | UiBackend::AgentTty
                 ) {
                     return None;
                 }
@@ -979,6 +987,7 @@ impl DebugSession {
         let _ = self
             .artifacts
             .remove_expired(Duration::from_millis(idle_ms));
+        let _ = self.media.remove_expired();
         let stale_jobs: Vec<String> = self
             .jobs
             .iter()
@@ -1029,6 +1038,7 @@ impl DebugSession {
         };
         inner.cleanup = Some(cleanup.clone());
         let removed_images = self.artifacts.remove_owner(&handle.id);
+        let _ = self.media.remove_owner(&handle.id);
         if removed_images > 0 {
             // Artifacts are private to the session; only the count is noted.
             let _ = removed_images;
@@ -1102,6 +1112,7 @@ impl SandboxHandle {
     ) -> Arc<Self> {
         let ui = Arc::clone(&sandbox.ui);
         let terminal = sandbox.terminal.clone();
+        let agent_tty = sandbox.agent_tty.clone();
         Arc::new(Self {
             id,
             spec,
@@ -1110,6 +1121,7 @@ impl SandboxHandle {
             confirmed_digest,
             ui,
             terminal,
+            agent_tty,
             inner: AsyncMutex::new(SandboxInner {
                 sandbox: Some(sandbox),
                 status: SandboxStatus::Ready,
@@ -1299,6 +1311,7 @@ mod tests {
             confirmed_digest: None,
             ui: UiRuntime::new("test-session", "closed", 80, 24),
             terminal: None,
+            agent_tty: None,
             inner: AsyncMutex::new(SandboxInner {
                 sandbox: None,
                 status: SandboxStatus::Closed,

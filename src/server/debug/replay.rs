@@ -1363,6 +1363,7 @@ fn backend_refresh_basis(backend: UiBackend) -> &'static str {
         UiBackend::Temporary | UiBackend::Persistent => "flush",
         UiBackend::Pty => "parsed_output",
         UiBackend::Kitty => "observable_change",
+        UiBackend::AgentTty => "demand_snapshot",
     }
 }
 

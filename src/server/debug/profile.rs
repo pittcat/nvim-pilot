@@ -473,6 +473,7 @@ pub async fn run_profile_resolved(
             enabled_plugins: spec.plugins.clone(),
             seed_xdg: seed.as_ref().map(|dir| dir.path().join("xdg")),
             profile_measures: options.measures.clone(),
+            agent_tty: None,
         };
         let mut sandbox =
             Sandbox::create_resolved(&format!("profile-{index}"), spec, resolved, &launch)
