@@ -16,6 +16,11 @@ AI assistants and Neovim editors, enabling operations like LSP integration,
 diagnostic analysis, and file manipulation through structured MCP tools and
 resources.
 
+## Feature Scope
+
+Before designing or implementing a feature, check what `agent-tty` already
+provides. Do not design or implement overlapping capabilities in `nvim-pilot`.
+
 ## Git Rules
 
 - **Never create a new branch without explicit user permission.** Stay on the

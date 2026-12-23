@@ -5,6 +5,11 @@ Nvim Pilot (`nvim-pilot`) is an independent project originally derived from
 appears only in migration notes, historical documents, negative tests, and
 provenance/acknowledgement notices (`NOTICE` and README credits).
 
+## Feature Scope
+
+Before designing or implementing a feature, check what `agent-tty` already
+provides. Do not design or implement overlapping capabilities in `nvim-pilot`.
+
 ## Project Structure & Module Organization
 `src/` contains the Rust code. `src/server/` implements the MCP server, tool routing, resources, and transport logic; `src/neovim/` contains the Neovim client, connection handling, embedded Lua helpers, and integration tests. `src/testdata/` holds Go, Lua, Zig, and TypeScript fixtures used by LSP-heavy tests. The Neovim plugin entrypoint lives in `lua/nvim-pilot/init.lua`. User and developer documentation is under `docs/`, and helper scripts live in `scripts/`.
 
