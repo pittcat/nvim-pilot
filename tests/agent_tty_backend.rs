@@ -979,3 +979,228 @@ async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
     let _ = std::fs::remove_dir_all(&private_root);
     Ok(())
 }
+
+#[tokio::test]
+async fn u4_lost_input_ack_is_uncertain_and_recovery_does_not_replay_input()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let log = dir.path().join("commands.log");
+    let cli = fake_wrapper(
+        dir.path(),
+        "lose-input-once",
+        None,
+        &[
+            ("FAKE_AGENT_TTY_LOG", log.to_str().unwrap()),
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKEINPUT000000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+            ("FAKE_AGENT_TTY_LOSE_INPUT_ONCE", "1"),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 40, 12).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 40, 12)
+        .await
+        .expect("fake input session");
+    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+
+    let lost = session
+        .call_response(
+            "debug_sandbox",
+            json!({"action": "input", "experiment_id": id, "keys": "iABC<Esc>"}),
+        )
+        .await
+        .expect_err("lost acknowledgement must be uncertain");
+    assert!(lost.contains("input_outcome_unknown"), "{lost}");
+    assert!(lost.contains("auto_retry\":false"), "{lost}");
+    let commands = command_log(dir.path());
+    assert_eq!(
+        commands.iter().filter(|command| *command == "type").count(),
+        1,
+        "input must not be retried: {commands:?}"
+    );
+    assert!(
+        !commands.iter().any(|command| command == "send-keys"),
+        "remaining chunks of uncertain input must not be sent: {commands:?}"
+    );
+
+    let recovered = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "recover", "experiment_id": id, "control_key": "escape"}),
+        )
+        .await?;
+    assert_eq!(recovered["data"]["recovered"]["status"], json!("sent"));
+    let commands = command_log(dir.path());
+    assert_eq!(
+        commands.iter().filter(|command| *command == "type").count(),
+        1
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| *command == "send-keys")
+            .count(),
+        1
+    );
+    session.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let lines = dir.path().join("lines.txt");
+    std::fs::write(&lines, "中文 😀 e\u{0301}\nSTATIC\n")?;
+    let cli = fake_wrapper(
+        dir.path(),
+        "sampled-screen",
+        None,
+        &[
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKESCREEN0000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+            ("FAKE_AGENT_TTY_LINES_FILE", lines.to_str().unwrap()),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 20, 4).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 20, 4)
+        .await
+        .expect("fake screen session");
+    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+
+    let first = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "screen"},
+                {"type": "screen_assert", "text": "中文"},
+                {"type": "screen_wait", "condition": "text_present", "text": "STATIC", "timeout_ms": 1000},
+                {"type": "screen"},
+                {"type": "screen_assert", "text": "😀"}
+            ]}),
+        )
+        .await?;
+    assert_eq!(first["data"]["verdict"], json!("pass"), "{first}");
+    let screen_step = &first["data"]["run"]["steps"][0];
+    assert_eq!(screen_step["result"]["source"], json!("agent_tty_snapshot"));
+    assert_eq!(screen_step["result"]["sampled"], json!(true));
+    assert_eq!(screen_step["result"]["visual_trusted"], json!(true));
+    assert_eq!(
+        screen_step["result"]["backend"],
+        json!("agent_tty")
+    );
+    let wait_step = &first["data"]["run"]["steps"][2];
+    assert_eq!(wait_step["result"]["matched"], json!(true));
+    assert_eq!(wait_step["result"]["sampled"], json!(true));
+    assert_eq!(
+        wait_step["result"]["refresh_basis"],
+        json!("demand_snapshot")
+    );
+
+    // Stable but wrong snapshot content cannot satisfy a text assertion.
+    std::fs::write(&lines, "WRONG\n")?;
+    let failed = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "screen_assert", "text": "EXPECTED"}
+            ]}),
+        )
+        .await?;
+    assert_eq!(failed["data"]["verdict"], json!("fail"), "{failed}");
+    assert_eq!(
+        failed["data"]["run"]["steps"][0]["result"]["error_type"],
+        json!("screen_assertion_failed"),
+        "{failed}"
+    );
+
+    // A bounded wait reports timeout with sampled evidence.
+    let timeout = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "run", "experiment_id": id, "steps": [
+                {"type": "screen_wait", "condition": "text_present", "text": "NEVER", "timeout_ms": 120}
+            ]}),
+        )
+        .await?;
+    assert_eq!(timeout["data"]["verdict"], json!("invalid"), "{timeout}");
+    let timed_step = &timeout["data"]["run"]["steps"][0];
+    assert_eq!(timed_step["status"], json!("timeout"));
+    assert_eq!(timed_step["result"]["error_type"], json!("wait_timeout"));
+    assert_eq!(timed_step["result"]["source"], json!("agent_tty_snapshot"));
+
+    // Sampled screen resource reads work on demand; continuous subscription
+    // is refused explicitly without pretending it exists.
+    let resource = session
+        .request(
+            "resources/read",
+            json!({"uri": format!("nvim://sandbox/{id}/screen")}),
+        )
+        .await?;
+    let text = resource["contents"][0]["text"].as_str().unwrap();
+    let payload: Value = serde_json::from_str(text)?;
+    assert_eq!(payload["backend"], json!("agent_tty"));
+    assert_eq!(payload["sampled"], json!(true));
+    assert_eq!(payload["continuous"], json!(false));
+    assert_eq!(payload["visual_trusted"], json!(true));
+    let subscription = session
+        .request(
+            "resources/subscribe",
+            json!({"uri": format!("nvim://sandbox/{id}/screen")}),
+        )
+        .await
+        .expect_err("continuous subscription must be refused");
+    assert!(subscription.contains("unsupported_capability"), "{subscription}");
+    assert!(subscription.contains("continuous_screen"), "{subscription}");
+    session.close().await;
+
+    // Stale snapshot sequences are rejected.
+    let stale_cli = fake_wrapper(
+        dir.path(),
+        "stale",
+        Some("snapshot_stale"),
+        &[
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKESTALE00000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+        ],
+    );
+    let mut stale_session = start_with_cli(&stale_cli, &[]).await;
+    let plan = plan_agent_tty(&mut stale_session, 20, 4).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut stale_session, &digest, 20, 4)
+        .await
+        .expect("fake stale session");
+    let stale_id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let first = stale_session
+        .call(
+            "debug_sandbox",
+            json!({"action": "observe_terminal", "experiment_id": stale_id}),
+        )
+        .await?;
+    assert_eq!(first["data"]["captured_at_seq"], json!(100));
+    let error = stale_session
+        .call_response(
+            "debug_sandbox",
+            json!({"action": "observe_terminal", "experiment_id": stale_id}),
+        )
+        .await
+        .expect_err("stale sequence must be refused");
+    assert!(error.contains("stale_snapshot_sequence"), "{error}");
+    stale_session.close().await;
+    Ok(())
+}

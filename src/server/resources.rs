@@ -65,6 +65,23 @@ impl NvimPilotServer {
         &self,
         handle: &Arc<SandboxHandle>,
     ) -> Result<Arc<Frame>, McpError> {
+        if let Some(session) = handle.agent_tty.as_ref() {
+            let frame = session
+                .sync_frame(&handle.ui, false, Duration::from_secs(3))
+                .await
+                .map_err(|message| {
+                    McpError::resource_not_found(
+                        "sandbox_screen_unavailable",
+                        Some(json!({
+                            "error_type": "sandbox_screen_unavailable",
+                            "backend": "agent_tty",
+                            "message": message,
+                            "sampled": true,
+                        })),
+                    )
+                })?;
+            return Ok(frame);
+        }
         if let Some(terminal) = handle.terminal.as_ref() {
             return terminal
                 .sync_frame(&handle.ui, false, Duration::from_millis(2000))
@@ -155,6 +172,16 @@ impl NvimPilotServer {
                 json!(!next_cursor.is_null() || truncated_line),
             );
             map.insert("next_cursor".to_string(), next_cursor);
+            if let Some(session) = handle.agent_tty.as_ref() {
+                let issue = session.visual_issue();
+                map.insert("sampled".to_string(), json!(true));
+                map.insert("continuous".to_string(), json!(false));
+                map.insert("refresh_basis".to_string(), json!("demand_snapshot"));
+                map.insert("visual_trusted".to_string(), json!(issue.is_none()));
+                if let Some(issue) = issue {
+                    map.insert("visual_issue".to_string(), issue);
+                }
+            }
         }
         let text = serde_json::to_string_pretty(&payload).map_err(|error| {
             McpError::internal_error(
@@ -477,6 +504,18 @@ impl ServerHandler for NvimPilotServer {
                     else {
                         return Err(sandbox_resource_not_found());
                     };
+                    if handle.spec.ui_backend() == super::debug::sandbox::UiBackend::AgentTty {
+                        return Err(McpError::invalid_request(
+                            "agent_tty does not provide continuous screen subscriptions; read the screen resource on demand for numbered snapshots or use sampled frame resources",
+                            Some(json!({
+                                "error_type": "unsupported_capability",
+                                "capability": "continuous_screen",
+                                "backend": "agent_tty",
+                                "refresh_basis": "demand_snapshot",
+                                "sampled": true,
+                            })),
+                        ));
+                    }
                     self.subscriptions
                         .subscribe_sandbox_screen(
                             request.uri,

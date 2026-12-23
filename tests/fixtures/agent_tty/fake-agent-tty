@@ -353,7 +353,22 @@ def main():
             emit(envelope(True, "snapshot", result={"capturedAtSeq": 1}))
         seq = state["seq"]
         if fake_mode == "snapshot_stale":
-            seq = max(-1, seq - 5)
+            if state.get("stale_seen", 0) == 0:
+                state["stale_seen"] = 1
+                seq = 100
+            else:
+                seq = 1
+            save_state(home, session_id, state)
+        lines_file = os.environ.get("FAKE_AGENT_TTY_LINES_FILE")
+        if lines_file and os.path.isfile(lines_file):
+            with open(lines_file, "r", encoding="utf-8") as handle:
+                custom = [line.rstrip("\n") for line in handle]
+            if state.get("custom_lines") != custom:
+                state["custom_lines"] = custom
+                state["lines"] = custom
+                state["seq"] += 1
+                save_state(home, session_id, state)
+                seq = state["seq"]
         lines = list(state["lines"])
         while len(lines) < state["rows"]:
             lines.append("~")
@@ -381,7 +396,13 @@ def main():
     if command in ("type", "send-keys", "paste"):
         session_id = command_args[0] if command_args else ""
         state = load_state(home, session_id)
+        lose_once = os.environ.get("FAKE_AGENT_TTY_LOSE_INPUT_ONCE") == "1"
+        marker = os.path.join(home, "input-lost-used")
         if fake_mode == "input_lost" or os.environ.get("FAKE_AGENT_TTY_INPUT_LOST") == "1":
+            fail("type", "HOST_TIMEOUT", "input acknowledgement lost", 5)
+        if lose_once and not os.path.exists(marker):
+            with open(marker, "w", encoding="utf-8") as handle:
+                handle.write("1")
             fail("type", "HOST_TIMEOUT", "input acknowledgement lost", 5)
         state["seq"] += 1
         save_state(home, session_id, state)

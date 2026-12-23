@@ -1641,6 +1641,467 @@ async fn terminal_screen_page(
     Ok(page)
 }
 
+const AGENT_TTY_RPC_SCREEN_LUA: &str = r#"
+local cols = vim.o.columns
+local rows = vim.o.lines
+if vim.fn.exists("*screenstring") == 0 then
+    return { error = { code = "screen_unavailable", message = "screenstring() is not available in this Neovim instance" } }
+end
+local lines = {}
+for r = 1, rows do
+    local parts = {}
+    for c = 1, cols do
+        local ok, s = pcall(vim.fn.screenstring, r, c)
+        if ok and type(s) == "string" and s ~= "" then
+            table.insert(parts, s)
+        elseif not ok then
+            table.insert(parts, " ")
+        end
+    end
+    table.insert(lines, (table.concat(parts):gsub("%s+$", "")))
+end
+local cursor = vim.api.nvim_win_get_cursor(0)
+return { data = {
+    columns = cols,
+    lines = rows,
+    text_lines = lines,
+    cursor = { row = cursor[1] - 1, col = cursor[2] },
+    mode = vim.api.nvim_get_mode().mode,
+    buffer = vim.api.nvim_buf_get_name(0),
+    buftype = vim.bo.buftype,
+    line_count = vim.api.nvim_buf_line_count(0),
+} }
+"#;
+
+async fn agent_tty_rpc_screen(
+    sandbox: &Sandbox,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let value = sandbox
+        .eval(AGENT_TTY_RPC_SCREEN_LUA, &json!({}), timeout)
+        .await?;
+    if let Some(error) = value.get("error") {
+        return Err(error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("RPC screen probe failed")
+            .to_string());
+    }
+    Ok(value.get("data").cloned().unwrap_or(Value::Null))
+}
+
+fn agent_tty_trimmed_lines(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|line| line.trim_end().to_string()).collect()
+}
+
+async fn sync_agent_tty_frame(
+    sandbox: &Sandbox,
+    session: &super::agent_tty::AgentTtySession,
+    timeout: Duration,
+) -> Result<Arc<Frame>, (StepStatus, String, Option<Value>)> {
+    if session.is_exited() {
+        let message = "agent-tty session or Neovim process is gone".to_string();
+        sandbox.ui.mark_source_lost(message.clone());
+        return Err(terminal_source_error(
+            message,
+            true,
+            sandbox.ui.latest().ok().as_deref(),
+        ));
+    }
+    match session.sync_frame(&sandbox.ui, false, timeout).await {
+        Ok(frame) => Ok(frame),
+        Err(message) => Err(terminal_source_error(
+            message,
+            false,
+            sandbox.ui.latest().ok().as_deref(),
+        )),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn agent_tty_screen_page(
+    sandbox: &Sandbox,
+    session: &super::agent_tty::AgentTtySession,
+    frame_id: Option<&str>,
+    width: Option<u16>,
+    height: Option<u16>,
+    region: Option<Region>,
+    cursor: usize,
+    limit: Option<usize>,
+    max_bytes: Option<usize>,
+    index: usize,
+    timeout: Duration,
+) -> Result<Value, (StepStatus, String, Option<Value>)> {
+    let backend = sandbox.spec.ui_backend();
+    if width.is_some() || height.is_some() {
+        return Err(terminal_capability_error(
+            backend,
+            "screen_size",
+            "screen step cannot resize an agent_tty session; use the resize step",
+        ));
+    }
+    let frame = if let Some(frame_id) = frame_id {
+        sandbox.ui.get(frame_id).map_err(history_failure)?
+    } else {
+        sync_agent_tty_frame(sandbox, session, timeout).await?
+    };
+    let mut page = screen_page_for_frame(sandbox, &frame, region, cursor, limit, max_bytes, index)?;
+    let issue = session.visual_issue();
+    if let Some(map) = page.as_object_mut() {
+        map.insert("backend".to_string(), json!(backend.as_str()));
+        map.insert("refresh_basis".to_string(), json!("demand_snapshot"));
+        map.insert("source".to_string(), json!(session.source()));
+        map.insert("sampled".to_string(), json!(true));
+        map.insert("continuous".to_string(), json!(false));
+        map.insert("visual_trusted".to_string(), json!(issue.is_none()));
+        if let Some(issue) = issue {
+            map.insert("visual_issue".to_string(), issue);
+        }
+    }
+    Ok(page)
+}
+
+fn agent_tty_visual_failure(
+    step: usize,
+    issue: Value,
+) -> (StepStatus, String, Option<Value>) {
+    let message = issue
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("visual evidence is incomplete")
+        .to_string();
+    let evidence = json!({
+        "error_type": "visual_evidence_incomplete",
+        "message": message,
+        "step": step,
+        "visual_issue": issue,
+        "source": "agent_tty_snapshot",
+        "visual_trusted": false,
+        "auto_redraw": false,
+    });
+    (StepStatus::Failed, message, Some(evidence))
+}
+
+async fn verify_agent_tty_resize_sandbox(
+    sandbox: &Sandbox,
+    session: &super::agent_tty::AgentTtySession,
+    cols: u16,
+    rows: u16,
+    timeout: Duration,
+) -> Value {
+    let deadline = Instant::now() + timeout.min(Duration::from_secs(3));
+    let mut last_probe = Value::Null;
+    let mut last_error: Option<String>;
+    let mut rpc_verified = false;
+    loop {
+        match agent_tty_rpc_screen(sandbox, timeout.min(Duration::from_secs(2))).await {
+            Ok(data) => {
+                last_probe = data;
+                last_error = None;
+                let cols_match = last_probe
+                    .get("columns")
+                    .and_then(Value::as_u64)
+                    == Some(u64::from(cols));
+                let rows_match = last_probe.get("lines").and_then(Value::as_u64)
+                    == Some(u64::from(rows));
+                if cols_match && rows_match {
+                    rpc_verified = true;
+                    break;
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let snapshot = session.snapshot(timeout.min(Duration::from_secs(2))).await;
+    let snapshot_json = match &snapshot {
+        Ok(snapshot) => snapshot.to_json(),
+        Err(error) => json!({ "error": error.to_json() }),
+    };
+    let rpc_lines: Vec<String> = last_probe
+        .get("text_lines")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let rpc_trimmed = agent_tty_trimmed_lines(&rpc_lines);
+    let mut mismatch_rows = Vec::new();
+    let mut visual_verified = false;
+    if let Ok(snapshot) = &snapshot {
+        let snap_trimmed = agent_tty_trimmed_lines(&snapshot.lines);
+        if snapshot.cols == cols && snapshot.rows == rows && rpc_verified {
+            if snap_trimmed == rpc_trimmed {
+                visual_verified = true;
+            } else {
+                let max_rows = snap_trimmed.len().max(rpc_trimmed.len());
+                for row in 0..max_rows {
+                    let visual = snap_trimmed.get(row).cloned().unwrap_or_default();
+                    let semantic = rpc_trimmed.get(row).cloned().unwrap_or_default();
+                    if visual != semantic {
+                        mismatch_rows.push(json!({
+                            "row": row,
+                            "snapshot": visual,
+                            "rpc_screen": semantic,
+                        }));
+                        if mismatch_rows.len() >= 8 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let issue = if visual_verified {
+        None
+    } else {
+        Some(json!({
+            "error_type": "visual_evidence_incomplete",
+            "reason": if !rpc_verified {
+                last_error.clone().unwrap_or_else(|| "RPC screen dimensions did not confirm the resize within the deadline".to_string())
+            } else if snapshot.is_err() {
+                "post-resize snapshot could not be read".to_string()
+            } else {
+                "post-resize snapshot differs from RPC-confirmed screen text; visual assertions cannot pass".to_string()
+            },
+            "requested": { "cols": cols, "rows": rows },
+            "snapshot": snapshot_json,
+            "rpc_confirmation": {
+                "dimensions_confirmed": rpc_verified,
+                "columns": last_probe.get("columns").cloned().unwrap_or(Value::Null),
+                "lines": last_probe.get("lines").cloned().unwrap_or(Value::Null),
+                "mode": last_probe.get("mode").cloned().unwrap_or(Value::Null),
+                "buffer": last_probe.get("buffer").cloned().unwrap_or(Value::Null),
+                "line_count": last_probe.get("line_count").cloned().unwrap_or(Value::Null),
+                "rpc_screen_lines": rpc_trimmed.iter().take(rows as usize).cloned().collect::<Vec<_>>(),
+                "error": last_error,
+            },
+            "mismatch_rows": mismatch_rows,
+            "auto_redraw": false,
+            "auto_retry": false,
+        }))
+    };
+    session.set_visual_issue(issue.clone());
+    json!({
+        "available": true,
+        "verified": visual_verified,
+        "dimensions_confirmed": rpc_verified,
+        "rpc": last_probe,
+        "snapshot": snapshot_json,
+        "mismatch_rows": mismatch_rows,
+        "issue": issue,
+        "auto_redraw": false,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn agent_tty_wait_step(
+    sandbox: &Sandbox,
+    session: &super::agent_tty::AgentTtySession,
+    index: usize,
+    condition_raw: &str,
+    text: Option<&str>,
+    pattern: Option<&str>,
+    region: Option<Region>,
+    since: Option<&str>,
+    timeout_ms: Option<u64>,
+    idle_ms: Option<u64>,
+) -> Result<Value, (StepStatus, String, Option<Value>)> {
+    let Some(condition) = parse_condition(condition_raw) else {
+        let message = format!("unknown screen wait condition: {condition_raw}");
+        let evidence = json!({
+            "error_type": "invalid_condition",
+            "message": message,
+            "condition": condition_raw,
+            "step": index,
+        });
+        return Err((StepStatus::Error, message, Some(evidence)));
+    };
+    validate_region_static(region.as_ref(), index)?;
+    let matcher = validate_match_arguments(index, text, pattern)?;
+    let wants_text = matches!(
+        condition,
+        WaitCondition::TextPresent | WaitCondition::TextAbsent
+    );
+    if wants_text && matcher.is_none() {
+        let message = "text or pattern is required for a text wait condition".to_string();
+        let mut evidence = HistoryError::EmptyText.to_json();
+        if let Some(map) = evidence.as_object_mut() {
+            map.insert("step".to_string(), json!(index));
+            map.insert("message".to_string(), json!(message));
+        }
+        return Err((StepStatus::Error, message, Some(evidence)));
+    }
+    if !wants_text && pattern.is_some() {
+        return Err(invalid_match_evidence(
+            index,
+            "invalid_params",
+            "pattern is only valid with text_present or text_absent waits",
+            json!({ "condition": condition_raw }),
+        ));
+    }
+    let wait_ms = timeout_ms
+        .unwrap_or(DEFAULT_WAIT_MS)
+        .min(MAX_STEP_TIMEOUT.as_millis() as u64)
+        .max(1);
+    let idle = idle_ms.unwrap_or(if condition == WaitCondition::Idle {
+        wait_ms.min(250)
+    } else {
+        0
+    });
+    let since_frame = match since {
+        Some(frame_id) => Some(sandbox.ui.get(frame_id).map_err(history_failure)?),
+        None => None,
+    };
+    let expected = match &matcher {
+        Some(matcher) => matcher.describe(),
+        None => json!({ "condition": condition.as_str() }),
+    };
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(wait_ms);
+    let baseline = sync_agent_tty_frame(
+        sandbox,
+        session,
+        Duration::from_millis(wait_ms.clamp(100, 3000)),
+    )
+    .await?;
+    let _validated_region = validate_region_for_frame(&baseline, region.as_ref(), index)?;
+    let mut last_frame: Arc<Frame>;
+    let mut last_change = Instant::now();
+    let mut previous_content = baseline.clone();
+    let evidence_base = |data: &mut Value, frame: &Arc<Frame>, elapsed_ms: u64| {
+        if let Some(map) = data.as_object_mut() {
+            map.insert("condition".to_string(), json!(condition.as_str()));
+            map.insert("condition_input".to_string(), json!(condition_raw));
+            map.insert("timeout_ms".to_string(), json!(wait_ms));
+            map.insert("idle_ms".to_string(), json!(idle));
+            map.insert("text".to_string(), json!(text));
+            map.insert("pattern".to_string(), json!(pattern));
+            map.insert(
+                "region".to_string(),
+                region.as_ref().map(|r| r.to_json()).unwrap_or(Value::Null),
+            );
+            map.insert(
+                "position".to_string(),
+                region.as_ref().map(|r| r.to_json()).unwrap_or(Value::Null),
+            );
+            map.insert("expected".to_string(), expected.clone());
+            map.insert("step".to_string(), json!(index));
+            map.insert(
+                "backend".to_string(),
+                json!(sandbox.spec.ui_backend().as_str()),
+            );
+            map.insert("refresh_basis".to_string(), json!("demand_snapshot"));
+            map.insert("source".to_string(), json!(session.source()));
+            map.insert("sampled".to_string(), json!(true));
+            map.insert("continuous".to_string(), json!(false));
+            map.insert("elapsed_ms".to_string(), json!(elapsed_ms));
+            map.insert("frame_id".to_string(), json!(frame.frame_id));
+            map.insert("seq".to_string(), json!(frame.seq));
+            map.insert("columns_source".to_string(), json!(frame.columns_source));
+            map.insert(
+                "cursor_available".to_string(),
+                json!(frame.cursor_available),
+            );
+        }
+    };
+    loop {
+        if let Some(issue) = session.visual_issue() {
+            let (status, message, evidence) = agent_tty_visual_failure(index, issue);
+            return Err((status, message, evidence));
+        }
+        let frame = match sync_agent_tty_frame(
+            sandbox,
+            session,
+            Duration::from_millis(wait_ms.clamp(100, 5000)),
+        )
+        .await
+        {
+            Ok(frame) => frame,
+            Err((status, message, result)) => return Err((status, message, result)),
+        };
+        last_frame = frame.clone();
+        let matched = match condition {
+            WaitCondition::TextPresent | WaitCondition::TextAbsent => {
+                let validated = validate_region_for_frame(&frame, region.as_ref(), index)?;
+                let lines = region_lines_for(&frame, validated);
+                let found = matcher
+                    .as_ref()
+                    .is_some_and(|matcher| lines.iter().any(|line| matcher.matches_line(line)));
+                if condition == WaitCondition::TextPresent {
+                    found
+                } else {
+                    !found
+                }
+            }
+            WaitCondition::Changed => {
+                let base = since_frame.as_ref().unwrap_or(&baseline);
+                !frame.content_eq(base)
+            }
+            WaitCondition::NextRefresh => frame.seq > baseline.seq && !frame.content_eq(&baseline),
+            WaitCondition::Idle => {
+                if !frame.content_eq(&previous_content) {
+                    previous_content = frame.clone();
+                    last_change = Instant::now();
+                }
+                last_change.elapsed() >= Duration::from_millis(idle)
+            }
+        };
+        if matched {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            let page = frame.page_json(0, None, MAX_TEXT_BYTES, None);
+            let mut data = json!({
+                "matched": true,
+                "matched_frame": page,
+                "matched_frame_id": frame.frame_id,
+                "frame_id": frame.frame_id,
+                "seq": frame.seq,
+                "has_evidence": true,
+            });
+            evidence_base(&mut data, &frame, elapsed_ms);
+            return Ok(data);
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let excerpt = region_scoped_excerpt(Some(&last_frame), region.as_ref());
+    let actual = if excerpt.is_null() {
+        Value::Null
+    } else {
+        excerpt.get("text").cloned().unwrap_or(Value::Null)
+    };
+    let mut data = json!({
+        "matched": false,
+        "error_type": "wait_timeout",
+        "last_frame": region_scoped_summary(&last_frame, region.as_ref()),
+        "last_frame_id": last_frame.frame_id,
+        "frame_id": last_frame.frame_id,
+        "has_evidence": true,
+        "excerpt": excerpt,
+        "actual": actual,
+        "resync_required": false,
+    });
+    evidence_base(&mut data, &last_frame, elapsed_ms);
+    Err((
+        StepStatus::Timeout,
+        format!(
+            "agent_tty snapshot wait for {} was not satisfied within {wait_ms} ms (elapsed {elapsed_ms} ms)",
+            condition.as_str()
+        ),
+        Some(data),
+    ))
+}
+
 fn terminal_wait_evidence(
     mut data: Value,
     condition: WaitCondition,
@@ -2939,7 +3400,13 @@ async fn screen_assert_step(
 ) -> Result<Value, (StepStatus, String, Option<Value>)> {
     let op = args.op.unwrap_or(AssertOp::Eq);
     let backend = sandbox.spec.ui_backend();
-    let is_terminal = sandbox.terminal().is_some();
+    if let Some(session) = sandbox.agent_tty_session()
+        && let Some(issue) = session.visual_issue()
+    {
+        let (status, message, evidence) = agent_tty_visual_failure(index, issue);
+        return Err((status, message, evidence));
+    }
+    let is_terminal = sandbox.terminal().is_some() || sandbox.agent_tty_session().is_some();
     if args.text.is_some() && args.pattern.is_some() {
         return Err(invalid_match_evidence(
             index,
@@ -3059,7 +3526,11 @@ async fn screen_assert_step(
         Some(frame_id) => Some(sandbox.ui.get(frame_id).map_err(history_failure)?),
         None => {
             if is_terminal {
-                Some(sync_terminal_frame(sandbox, timeout).await?)
+                if let Some(session) = sandbox.agent_tty_session() {
+                    Some(sync_agent_tty_frame(sandbox, &session, timeout).await?)
+                } else {
+                    Some(sync_terminal_frame(sandbox, timeout).await?)
+                }
             } else {
                 if sandbox.ui.is_persistent() {
                     refresh_persistent_screen(sandbox, timeout).await?;
@@ -4377,7 +4848,84 @@ async fn execute_step(
         }
         Step::Keys { keys, mode } => {
             let mode_str = mode.as_str();
-            if let Some(terminal) = sandbox.terminal() {
+            if let Some(session) = sandbox.agent_tty_session() {
+                if matches!(mode, KeyInputMode::Input) {
+                    match session.write_keys(keys, timeout).await {
+                        Ok(report) if report.status == "sent" => {
+                            outcome.result = Some(json!({
+                                "mode": mode_str,
+                                "keys": keys,
+                                "sent": keys,
+                                "write": report.to_json(),
+                                "output_seq": session.output_seq(),
+                                "source": session.source(),
+                                "input_kind": "terminal_keys",
+                                "auto_retry": false,
+                            }));
+                            Ok(Value::Null)
+                        }
+                        Ok(report) => {
+                            outcome.result = Some(json!({
+                                "mode": mode_str,
+                                "keys": keys,
+                                "write": report.to_json(),
+                                "accepted_bytes": report.accepted_bytes,
+                                "total_bytes": report.total_bytes,
+                                "status": report.status,
+                                "uncertain": report.uncertain,
+                                "auto_retry": false,
+                                "error_type": "input_outcome_unknown",
+                                "source": session.source(),
+                            }));
+                            Err((
+                                StepStatus::Error,
+                                format!(
+                                    "terminal input outcome is uncertain: accepted {} of {} bytes; not retried",
+                                    report.accepted_bytes, report.total_bytes
+                                ),
+                            ))
+                        }
+                        Err(error) => {
+                            outcome.result = Some(json!({
+                                "mode": mode_str,
+                                "keys": keys,
+                                "error_type": if error.code == "invalid_keys" { "invalid_keys" } else { "input_failed" },
+                                "error": error.to_json(),
+                                "auto_retry": false,
+                                "source": session.source(),
+                            }));
+                            Err((StepStatus::Error, error.message))
+                        }
+                    }
+                } else if !matches!(mode, KeyInputMode::Insert)
+                    && let Err(message) = validate_keys(keys)
+                {
+                    outcome.result = Some(json!({ "mode": mode_str, "keys": keys }));
+                    Err((StepStatus::Error, message))
+                } else {
+                    // Explicit normal/insert operations keep Neovim editor
+                    // semantics; they are not sent as terminal key input.
+                    match eval_step(
+                        sandbox,
+                        KEYS_LUA,
+                        json!({ "mode": mode_str, "keys": keys }),
+                        timeout,
+                    )
+                    .await
+                    {
+                        Ok(value) => probe_data(value).map(|mut data| {
+                            if let Some(map) = data.as_object_mut() {
+                                map.insert(
+                                    "input_kind".to_string(),
+                                    json!("editor_operation"),
+                                );
+                            }
+                            data
+                        }),
+                        Err(e) => Err((StepStatus::Error, e)),
+                    }
+                }
+            } else if let Some(terminal) = sandbox.terminal() {
                 let effective = if matches!(mode, KeyInputMode::Insert) {
                     format!("i{keys}<Esc>")
                 } else {
@@ -4533,7 +5081,22 @@ async fn execute_step(
             max_bytes,
         } => {
             let cursor = cursor.unwrap_or(0);
-            let result = if sandbox.terminal.is_some() {
+            let result = if let Some(session) = sandbox.agent_tty_session() {
+                agent_tty_screen_page(
+                    sandbox,
+                    &session,
+                    frame_id.as_deref(),
+                    *width,
+                    *height,
+                    *region,
+                    cursor,
+                    *limit,
+                    *max_bytes,
+                    index,
+                    timeout,
+                )
+                .await
+            } else if sandbox.terminal.is_some() {
                 terminal_screen_page(
                     sandbox,
                     frame_id.as_deref(),
@@ -4624,7 +5187,21 @@ async fn execute_step(
             timeout_ms,
             idle_ms,
         } => {
-            let wait_result = if sandbox.terminal.is_some() {
+            let wait_result = if let Some(session) = sandbox.agent_tty_session() {
+                agent_tty_wait_step(
+                    sandbox,
+                    &session,
+                    index,
+                    condition,
+                    text.as_deref(),
+                    pattern.as_deref(),
+                    *region,
+                    since.as_deref(),
+                    *timeout_ms,
+                    *idle_ms,
+                )
+                .await
+            } else if sandbox.terminal.is_some() {
                 terminal_wait_step(
                     sandbox,
                     index,
@@ -4808,6 +5385,119 @@ async fn execute_step(
                         outcome.result = result;
                         Err((status, message))
                     }
+                }
+            } else if backend == UiBackend::AgentTty {
+                if let Some(session) = sandbox.agent_tty_session() {
+                    if !session.preflight.resize_available() {
+                        let reason = session
+                            .preflight
+                            .availability
+                            .get("resize")
+                            .and_then(|item| item.reason.clone())
+                            .unwrap_or_else(|| "resize capability is unavailable".to_string());
+                        outcome.result = Some(json!({
+                            "error_type": "unsupported_capability",
+                            "capability": "resize",
+                            "backend": backend.as_str(),
+                            "reason": reason,
+                        }));
+                        Err((StepStatus::Error, format!("agent_tty resize is unavailable: {reason}")))
+                    } else {
+                        let (current_w, current_h) = session.size();
+                        let (w, h) = screen_dimensions(
+                            requested_width,
+                            requested_height,
+                            (current_w, current_h),
+                        );
+                        match session.resize(w, h, timeout).await {
+                            Ok(mut data) => {
+                                let verification =
+                                    verify_agent_tty_resize_sandbox(sandbox, &session, w, h, timeout)
+                                        .await;
+                                let visual_verified = verification
+                                    .get("verified")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                                let frame_result = session
+                                    .sync_frame(&sandbox.ui, false, timeout)
+                                    .await;
+                                if let Some(map) = data.as_object_mut() {
+                                    map.insert("resized".to_string(), json!(true));
+                                    map.insert(
+                                        "visual_verified".to_string(),
+                                        json!(visual_verified),
+                                    );
+                                    map.insert(
+                                        "visual_verification".to_string(),
+                                        verification.clone(),
+                                    );
+                                    map.insert(
+                                        "rpc_confirmation".to_string(),
+                                        verification.get("rpc").cloned().unwrap_or(Value::Null),
+                                    );
+                                    map.insert(
+                                        "visual_issue".to_string(),
+                                        verification
+                                            .get("issue")
+                                            .cloned()
+                                            .unwrap_or(Value::Null),
+                                    );
+                                    match frame_result {
+                                        Ok(frame) => {
+                                            map.insert(
+                                                "frame_id".to_string(),
+                                                json!(frame.frame_id),
+                                            );
+                                            map.insert("seq".to_string(), json!(frame.seq));
+                                            map.insert(
+                                                "columns_source".to_string(),
+                                                json!(frame.columns_source),
+                                            );
+                                            map.insert(
+                                                "cursor_available".to_string(),
+                                                json!(frame.cursor_available),
+                                            );
+                                            map.insert(
+                                                "source".to_string(),
+                                                json!(session.source()),
+                                            );
+                                        }
+                                        Err(message) => {
+                                            map.insert(
+                                                "frame_error".to_string(),
+                                                json!({
+                                                    "message": message,
+                                                    "resync_required": true,
+                                                }),
+                                            );
+                                        }
+                                    }
+                                }
+                                Ok(data)
+                            }
+                            Err(error) => {
+                                outcome.result = Some(json!({
+                                    "error_type": "terminal_resize_failed",
+                                    "code": error.code,
+                                    "message": error.message,
+                                    "actual": { "cols": session.size().0, "rows": session.size().1 },
+                                    "source": session.source(),
+                                    "auto_redraw": false,
+                                }));
+                                Err((StepStatus::Error, error.message))
+                            }
+                        }
+                    }
+                } else {
+                    let evidence = json!({
+                        "error_type": "terminal_not_ready",
+                        "message": "the agent_tty session is not available",
+                    });
+                    outcome.result = Some(evidence);
+                    Err((
+                        StepStatus::Error,
+                        "the agent_tty session is not available".to_string(),
+                    ))
                 }
             } else if backend == UiBackend::Pty || backend == UiBackend::Kitty {
                 if let Some(terminal) = sandbox.terminal() {
