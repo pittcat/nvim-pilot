@@ -2394,6 +2394,19 @@ async fn launch(
                 format!("cannot create {}: {error}", agent_home.display()),
             )
         })?;
+        // Record ownership of the private home before creating any session,
+        // so a crash during create still leaves an auditable directory.
+        if let Some(record) = pending.record.as_mut() {
+            record.agent_tty_home = Some(agent_home.display().to_string());
+            if let Some(root) = pending.root.as_ref() {
+                root.write_record(record).map_err(|message| {
+                    (
+                        "record",
+                        format!("cannot record agent-tty home ownership: {message}"),
+                    )
+                })?;
+            }
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -2415,6 +2428,17 @@ async fn launch(
         .await
         {
             Ok(session_id) => {
+                if let Some(record) = pending.record.as_mut() {
+                    record.agent_tty_session_id = Some(session_id.clone());
+                    if let Some(root) = pending.root.as_ref() {
+                        root.write_record(record).map_err(|message| {
+                            (
+                                "record",
+                                format!("cannot record agent-tty session ownership: {message}"),
+                            )
+                        })?;
+                    }
+                }
                 let session = AgentTtySession::new(
                     id.to_string(),
                     program,

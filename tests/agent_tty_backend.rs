@@ -883,3 +883,99 @@ async fn u1_real_agent_tty_backend_ae1_ae2_media_and_cleanup()
     session.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn u3_ownership_record_and_unconfirmed_cleanup_report_residual()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let log = dir.path().join("commands.log");
+    let cli = fake_wrapper(
+        dir.path(),
+        "destroy-fail",
+        Some("destroy_fail"),
+        &[
+            ("FAKE_AGENT_TTY_LOG", log.to_str().unwrap()),
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKELIFECYCLE000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+    let plan = plan_agent_tty(&mut session, 40, 12).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 40, 12)
+        .await
+        .expect("fake lifecycle session");
+    let id = created["data"]["experiment_id"].as_str().unwrap().to_string();
+    let private_root = PathBuf::from(created["data"]["private_root"].as_str().unwrap());
+    let pid = created["data"]["pid"].as_u64().unwrap() as u32;
+    let record_path = private_root.join(".nvim-pilot-ownership.json");
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(&record_path)?)?;
+    assert_eq!(record["state"], json!("running"));
+    assert_eq!(
+        record["agent_tty_session_id"],
+        json!("FAKELIFECYCLE000000000000000001")
+    );
+    assert!(
+        record["agent_tty_home"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("agent-tty-home")),
+        "{record}"
+    );
+
+    let destroyed = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    assert_eq!(destroyed["data"]["status"], json!("cleanup_failed"));
+    assert_eq!(
+        destroyed["data"]["cleanup"]["process_reaped"],
+        json!(false)
+    );
+    assert_eq!(
+        destroyed["data"]["cleanup"]["directory_removed"],
+        json!(false)
+    );
+    assert_eq!(destroyed["data"]["cleanup"]["residual_pid"], json!(pid));
+    assert!(
+        destroyed["data"]["cleanup"]["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| note
+                .as_str()
+                .is_some_and(|text| text.contains("kept"))),
+        "{destroyed}"
+    );
+    assert!(
+        private_root.exists(),
+        "unconfirmed cleanup must preserve private logs"
+    );
+
+    // Repeated destroy is idempotent and does not invoke another destroy.
+    let repeated = session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
+    assert_eq!(repeated["data"]["status"], json!("cleanup_failed"));
+    let destroy_calls = command_log(dir.path())
+        .iter()
+        .filter(|command| *command == "destroy")
+        .count();
+    assert_eq!(destroy_calls, 1);
+    session.close().await;
+
+    // Test cleanup: stop the leftover fake child and remove the preserved dir.
+    let _ = Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status();
+    let _ = std::fs::remove_dir_all(&private_root);
+    Ok(())
+}

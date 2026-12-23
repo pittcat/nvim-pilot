@@ -60,6 +60,13 @@ pub struct OwnershipRecord {
     pub service: ProcessIdentity,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child: Option<ProcessIdentity>,
+    /// Private agent-tty home recorded before any session is created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_tty_home: Option<String>,
+    /// agent-tty session id returned by create; used only for reporting and
+    /// read-only reconciliation, never to signal an unverified process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_tty_session_id: Option<String>,
 }
 
 /// Process existence result for a stored identity.
@@ -381,6 +388,8 @@ impl SandboxRoot {
             state: "prepared".to_string(),
             service,
             child: None,
+            agent_tty_home: None,
+            agent_tty_session_id: None,
         };
         if let Err(error) = root.write_record(&record) {
             return Err(format!("cannot write ownership record: {error}"));
@@ -1805,6 +1814,8 @@ mod tests {
                 start: "start".into(),
             },
             child: None,
+            agent_tty_home: None,
+            agent_tty_session_id: None,
         };
         validate_record(&record).expect("prepared record is valid");
         let mut running = record.clone();
@@ -1859,6 +1870,8 @@ mod tests {
             state: "running".to_string(),
             service,
             child: Some(child),
+            agent_tty_home: None,
+            agent_tty_session_id: None,
         }
     }
 
