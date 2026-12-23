@@ -1,0 +1,93 @@
+# Optional agent-tty backend
+
+`nvim-pilot` keeps its native `temporary` and `persistent` Grid backends for
+editor tests and can explicitly route terminal observations through the
+external [`agent-tty`](https://github.com/coder/agent-tty) CLI. The CLI is
+never installed, downloaded or started implicitly. Selecting `ui_backend:
+"agent_tty"` probes it with `version --json` and `doctor --json` and reports
+each capability with an availability flag and, when missing, a reason.
+
+## Supported release
+
+The compatibility line is verified against the released npm package
+`agent-tty@0.5.0` (protocol `0.1.x`) on Linux x86_64. The server rejects other
+CLI minor lines, unknown protocol versions, invalid JSON, truncated or
+oversized output and executable paths that are not regular executable files.
+Tests also cover a fake CLI that implements the same fixed subcommands.
+
+Observed in the 0.5.0 release environment:
+
+| Item | Result |
+| --- | --- |
+| CLI / protocol | `0.5.0` / `0.1.0` |
+| Runtime | Node 24.15.0, Linux x64 |
+| Semantic renderer | `libghostty-vt` (`snapshot`, `wait`) |
+| Visual renderer | `ghostty-web` through Playwright Chromium (`screenshot`, `record export --format webm`) |
+| Native dependencies | `node-pty` build plus Playwright Chromium for visual media |
+| Core terminal path | pty spawn, structured snapshot, `type`/`send-keys`, resize command, RPC verification |
+| Resize observation | **Unverified / known gap**: after resizing 80x24 to 96x28 the released CLI could return a stable snapshot that omitted buffer content while Neovim RPC retained it. When sensor and RPC evidence disagree the resize result reports both and visual assertions cannot pass; no redraw key is sent automatically. |
+
+The CLI creates private homes and session logs and can leave a session host
+running until `destroy` confirms exit. Sessions are owned by the experiment's
+private directory; `debug_sandbox` destroys them before removing that
+directory. When cleanup cannot be confirmed the private directory is kept and
+reported as residual. The managed terminal transcript may contain typed input,
+terminal output and rendered screens, and CLI arguments can appear in the
+process list: use isolated fixtures and never type credentials.
+
+## Capabilities and confirmation
+
+Every `agent_tty` plan/create result includes `capabilities.availability` and
+`capabilities.unavailable` with reasons for `core`, `text`, `wait`, `input`,
+`resize`, `recover`, `screenshot` and `recording`. Missing optional renderers
+only remove the affected capabilities (for example screenshots fail while text
+snapshots still work). Missing core capabilities refuse creation before a
+session is created. Unsupported operations never fall back to another backend.
+
+`agent_tty` always requires `confirm_trusted=true` and a matching
+`trust_digest`, including in `clean` mode. The digest includes the resolved
+configuration, backend, CLI/protocol version, runtime, renderer set,
+availability table and media scope. A CLI version change between `plan` and
+`create` invalidates the digest.
+
+## Operations and evidence
+
+- `plan` preflights the CLI in a temporary private directory and removes it.
+- `create` re-probes and verifies the RPC instance in the private socket by
+  checking that Neovim's `argv` points at that socket and that the session
+  record belongs to the private home. The agent-tty host PID is never used as
+  the Neovim PID.
+- `observe_terminal` returns a numbered, sampled snapshot (`sampled: true`,
+  `continuous: false`). No continuous frame stream is promised.
+- `run` screen waits poll numbered snapshots within the step deadline. Text
+  assertions use sampled frames; semantic assertions use Neovim RPC and are
+  not mixed with terminal text assertions.
+- `input` sends literal text and recognized key tokens through the CLI exactly
+  once. If the acknowledgement is lost the result is `input_outcome_unknown`
+  and no bytes are retried. `recover` sends one whitelisted control key
+  (`enter`, `ctrl-c`, `ctrl-d`, `escape`, `tab`) through the serialized input
+  path. Explicit `normal`/`insert` editor operations keep Neovim semantics and
+  are not treated as terminal key input.
+- `resize` reads a post-resize snapshot and compares it with RPC-confirmed
+  screen text. On mismatch the result contains both evidences and
+  `visual_trusted: false`; visual assertions then fail with
+  `visual_evidence_incomplete`.
+- `capture` exports a PNG into the session's controlled directory and validates
+  it before storing a bounded session image. `export_recording` exports WebM
+  into a controlled directory, requires a regular file inside the private home
+  (symlinks and path escapes are rejected), validates the EBML header and
+  stores an expiring session media reference (`read_media`). `read_image` and
+  `read_media` are session-scoped.
+
+## Migration from removed terminal fields
+
+| Previous interface | Replacement |
+| --- | --- |
+| omitted backend or `temporary` | unchanged native behavior |
+| `persistent` | unchanged native persistent Grid testing |
+| `pty`, `terminal` | explicitly select `ui_backend: "agent_tty"` and confirm its plan/digest |
+| `kitty`, `desktop`, `real_terminal` | removed; real window pixel capture has no replacement; test terminal rendering through `agent_tty` |
+| request field `terminal` | removed and rejected before side effects; use `ui_backend` |
+| actions `terminal_input`, `terminal_resize` | use `input` and `resize` (enabled only when declared available) |
+| `observe_terminal`, `recover` | retained as controlled external operations |
+| `capture`, `read_image` | the session-scoped image/media artifacts above |

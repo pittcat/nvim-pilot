@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Deterministic fake agent-tty CLI used by Rust integration tests.
+
+It implements the released 0.5.0 JSON command envelopes and can be switched
+into failure modes through environment variables. It never talks to the
+network and only writes below its --home directory.
+"""
+
+import base64
+import json
+import os
+import signal
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+
+def envelope(ok, command, result=None, error=None):
+    value = {
+        "ok": ok,
+        "command": command,
+        "timestamp": "2026-12-23T00:00:00.000Z",
+    }
+    if result is not None:
+        value["result"] = result
+    if error is not None:
+        value["error"] = error
+    return value
+
+
+def emit(value, code=0):
+    sys.stdout.write(json.dumps(value) + "\n")
+    sys.stdout.flush()
+    raise SystemExit(code)
+
+
+def fail(command, code, message, exit_code=1, details=None):
+    error = {"code": code, "message": message, "retryable": False}
+    if details is not None:
+        error["details"] = details
+    emit(envelope(False, command, error=error), exit_code)
+
+
+def parse(argv):
+    home = None
+    rest = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--home" and i + 1 < len(argv):
+            home = argv[i + 1]
+            i += 2
+            continue
+        if arg in ("--no-color",):
+            i += 1
+            continue
+        if arg in ("--log-level", "--profile", "--renderer") and i + 1 < len(argv):
+            i += 2
+            continue
+        rest.append(arg)
+        i += 1
+    return home, rest
+
+
+def mode(name, default="normal"):
+    return os.environ.get("FAKE_AGENT_TTY_MODE", default)
+
+
+def state_path(home, session_id):
+    return os.path.join(home, "sessions", session_id, "state.json")
+
+
+def load_state(home, session_id):
+    path = state_path(home, session_id)
+    if not os.path.isfile(path):
+        fail("state", "SESSION_NOT_FOUND", f"unknown session: {session_id}", 3)
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def save_state(home, session_id, state):
+    path = state_path(home, session_id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def tiny_png(width=4, height=4):
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            row.extend((255, 0, 0, 255) if (x + y) % 2 == 0 else (0, 64, 255, 255))
+        rows.append(bytes(row))
+    raw = b"".join(rows)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def main():
+    home, args = parse(sys.argv[1:])
+    if not args:
+        fail("agent-tty", "INVALID_INPUT", "missing command", 2)
+    command = args[0]
+    command_args = args[1:]
+    fake_mode = mode("normal")
+    log_path = os.environ.get("FAKE_AGENT_TTY_LOG")
+    if log_path:
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"command": command, "args": command_args, "home": home}) + "\n")
+
+    if command == "version":
+        if fake_mode == "bad_json":
+            sys.stdout.write("not json\n")
+            raise SystemExit(0)
+        if fake_mode == "huge_output":
+            sys.stdout.write("{" + "a" * (5 * 1024 * 1024) + "}\n")
+            raise SystemExit(0)
+        version_file = os.environ.get("FAKE_AGENT_TTY_VERSION_FILE")
+        file_version = None
+        if version_file and os.path.isfile(version_file):
+            with open(version_file, "r", encoding="utf-8") as handle:
+                file_version = handle.read().strip()
+        version = "0.6.0" if fake_mode == "unknown_version" else (
+            file_version or os.environ.get("FAKE_AGENT_TTY_VERSION", "0.5.0")
+        )
+        protocol = "0.2.0" if fake_mode == "unknown_protocol" else os.environ.get(
+            "FAKE_AGENT_TTY_PROTOCOL", "0.1.0"
+        )
+        emit(
+            envelope(
+                True,
+                "version",
+                result={
+                    "cliVersion": version,
+                    "protocolVersion": protocol,
+                    "rendererBackends": ["ghostty-web", "libghostty-vt"],
+                    "runtime": {"node": "v24.15.0", "platform": "linux", "arch": "x64"},
+                    "capabilities": [
+                        {"name": "snapshot", "status": "available"},
+                        {"name": "wait", "status": "available"},
+                        {"name": "screenshot", "status": "available"},
+                        {"name": "record-export-webm", "status": "available"},
+                    ],
+                },
+            )
+        )
+
+    if command == "doctor":
+        if not home:
+            fail("doctor", "INVALID_INPUT", "--home must not be empty", 2)
+        if fake_mode == "doctor_missing":
+            emit(envelope(True, "doctor"))
+        pty_status = "pass"
+        snapshot_status = "available"
+        wait_status = "available"
+        screenshot_status = "available"
+        recording_status = "available"
+        renderer_checks = {
+            "playwright_available": "pass",
+            "browser_launch": "pass",
+            "ghostty_web_available": "pass",
+            "screenshot_viable": "pass",
+            "libghostty_vt_available": "pass",
+        }
+        reasons = {}
+        if fake_mode in ("no_media_renderer", "missing_renderer"):
+            renderer_checks.update(
+                {
+                    "playwright_available": "fail",
+                    "browser_launch": "fail",
+                    "screenshot_viable": "fail",
+                }
+            )
+            screenshot_status = "unavailable"
+            recording_status = "unavailable"
+            reasons["screenshot"] = "renderer smoke checks failed"
+            reasons["record-export-webm"] = "browser-backed export unavailable"
+        if fake_mode == "no_text_renderer":
+            renderer_checks.update(
+                {"libghostty_vt_available": "fail", "ghostty_web_available": "fail"}
+            )
+            snapshot_status = "unavailable"
+            wait_status = "unavailable"
+            reasons["snapshot"] = "no semantic renderer available"
+            reasons["wait"] = "no semantic renderer available"
+        if fake_mode == "doctor_pty_warn":
+            pty_status = "fail"
+        capabilities = []
+        for name, status in [
+            ("snapshot", snapshot_status),
+            ("wait", wait_status),
+            ("screenshot", screenshot_status),
+            ("record-export-webm", recording_status),
+        ]:
+            item = {"name": name, "status": status}
+            if status != "available":
+                item["reason"] = reasons.get(name, "unavailable")
+            capabilities.append(item)
+        result = {
+            "ok": fake_mode not in ("doctor_fail", "doctor_pty_warn"),
+            "checks": {
+                "environment": [
+                    {"name": "node-runtime", "status": "pass", "message": "ok"},
+                    {"name": "pty-spawn", "status": pty_status, "message": "spawn"},
+                    {"name": "socket-viable", "status": "pass", "message": "ok"},
+                ],
+                "renderer": [
+                    {"name": name, "status": status, "message": status}
+                    for name, status in renderer_checks.items()
+                ],
+            },
+            "capabilities": capabilities,
+        }
+        emit(envelope(True, "doctor", result=result))
+
+    if command == "create":
+        if not home:
+            fail("create", "INVALID_INPUT", "--home is required", 2)
+        if fake_mode == "create_lost":
+            # The session record exists even though the response is lost.
+            session_id = "FAKE0000000000000000000001"
+            directory = os.path.join(home, "sessions", session_id)
+            os.makedirs(directory, exist_ok=True)
+            with open(os.path.join(directory, "session.json"), "w", encoding="utf-8") as handle:
+                json.dump({"sessionId": session_id, "status": "running", "childPid": 999999}, handle)
+            fail("create", "HOST_TIMEOUT", "host did not answer", 5)
+        opts = {"cols": 80, "rows": 24, "env": [], "cwd": os.getcwd(), "name": "fake"}
+        command_argv = []
+        i = 0
+        while i < len(command_args):
+            item = command_args[i]
+            if item == "--":
+                command_argv = command_args[i + 1 :]
+                break
+            if item in ("--cols", "--rows", "--cwd", "--name", "--term"):
+                opts[item[2:]] = command_args[i + 1]
+                i += 2
+            elif item == "--env":
+                opts["env"].append(command_args[i + 1])
+                i += 2
+            elif item == "--json":
+                i += 1
+            else:
+                i += 1
+        if not command_argv:
+            fail("create", "INVALID_INPUT", "missing command", 2)
+        session_id = os.environ.get("FAKE_AGENT_TTY_SESSION", "FAKE0000000000000000000000")
+        directory = os.path.join(home, "sessions", session_id)
+        os.makedirs(directory, exist_ok=True)
+        child_pid = int(os.environ.get("FAKE_AGENT_TTY_CHILD_PID", "4242"))
+        if os.environ.get("FAKE_AGENT_TTY_SPAWN") == "1":
+            child_env = os.environ.copy()
+            for item in opts["env"]:
+                if "=" in item:
+                    key, value = item.split("=", 1)
+                    child_env[key] = value
+            for key in ("NVIM", "NVIM_LISTEN_ADDRESS", "NVIM_APPNAME"):
+                child_env.pop(key, None)
+            try:
+                spawned = subprocess.Popen(
+                    command_argv,
+                    cwd=opts["cwd"],
+                    env=child_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                child_pid = spawned.pid
+                with open(os.path.join(home, "sessions", session_id, "spawned.pid"), "w", encoding="utf-8") as handle:
+                    handle.write(str(child_pid))
+            except OSError as error:
+                fail("create", "CREATE_FAILED", f"cannot spawn command: {error}", 1)
+        state = {
+            "sessionId": session_id,
+            "cols": int(opts["cols"]),
+            "rows": int(opts["rows"]),
+            "seq": 1,
+            "lines": [""] * int(opts["rows"]),
+            "status": "running",
+            "childPid": child_pid,
+            "command": command_argv,
+            "cwd": opts["cwd"],
+        }
+        with open(os.path.join(directory, "session.json"), "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "sessionId": session_id,
+                    "status": "running",
+                    "childPid": state["childPid"],
+                    "command": state["command"],
+                    "cwd": state["cwd"],
+                },
+                handle,
+            )
+        save_state(home, session_id, state)
+        emit(
+            envelope(
+                True,
+                "create",
+                result={
+                    "sessionId": session_id,
+                    "createdAt": "2026-12-23T00:00:00.000Z",
+                    "cols": state["cols"],
+                    "rows": state["rows"],
+                    "shell": "/bin/zsh",
+                },
+            )
+        )
+
+    if command == "inspect":
+        session_id = command_args[0] if command_args else ""
+        state = load_state(home, session_id)
+        emit(
+            envelope(
+                True,
+                "inspect",
+                result={
+                    "session": {
+                        "sessionId": session_id,
+                        "status": state["status"],
+                        "childPid": state["childPid"],
+                        "hostPid": state["childPid"] + 1,
+                        "cols": state["cols"],
+                        "rows": state["rows"],
+                    },
+                    "eventCount": state["seq"],
+                    "lastEventSeq": state["seq"],
+                    "terminationCategory": state["status"],
+                },
+            )
+        )
+
+    if command == "snapshot":
+        session_id = command_args[0] if command_args else ""
+        state = load_state(home, session_id)
+        if fake_mode == "snapshot_invalid":
+            emit(envelope(True, "snapshot", result={"capturedAtSeq": 1}))
+        seq = state["seq"]
+        if fake_mode == "snapshot_stale":
+            seq = max(-1, seq - 5)
+        lines = list(state["lines"])
+        while len(lines) < state["rows"]:
+            lines.append("~")
+        lines = lines[: state["rows"]]
+        visible = [{"row": row, "text": text} for row, text in enumerate(lines)]
+        emit(
+            envelope(
+                True,
+                "snapshot",
+                result={
+                    "format": "structured",
+                    "sessionId": session_id,
+                    "capturedAtSeq": seq,
+                    "cols": state["cols"],
+                    "rows": state["rows"],
+                    "cursorRow": 0,
+                    "cursorCol": 0,
+                    "isAltScreen": True,
+                    "visibleLines": visible,
+                    "screenHash": "0" * 64,
+                },
+            )
+        )
+
+    if command in ("type", "send-keys", "paste"):
+        session_id = command_args[0] if command_args else ""
+        state = load_state(home, session_id)
+        if fake_mode == "input_lost" or os.environ.get("FAKE_AGENT_TTY_INPUT_LOST") == "1":
+            fail("type", "HOST_TIMEOUT", "input acknowledgement lost", 5)
+        state["seq"] += 1
+        save_state(home, session_id, state)
+        key = " ".join(command_args[1:])
+        emit(
+            envelope(
+                True,
+                command,
+                result={"seq": state["seq"], "accepted": [key], "bytesWritten": len(key)},
+            )
+        )
+
+    if command == "resize":
+        session_id = command_args[0] if command_args else ""
+        state = load_state(home, session_id)
+        cols = int(command_args[command_args.index("--cols") + 1])
+        rows = int(command_args[command_args.index("--rows") + 1])
+        state["cols"] = cols
+        state["rows"] = rows
+        state["seq"] += 1
+        if fake_mode == "resize_drop":
+            state["lines"] = ["~"] * rows
+        else:
+            state["lines"] = (state["lines"] + [""] * rows)[:rows]
+        save_state(home, session_id, state)
+        emit(envelope(True, "resize", result={"cols": cols, "rows": rows}))
+
+    if command == "screenshot":
+        session_id = command_args[0] if command_args else ""
+        state = load_state(home, session_id)
+        artifacts = os.path.join(home, "sessions", session_id, "artifacts")
+        os.makedirs(artifacts, exist_ok=True)
+        path = os.path.join(artifacts, f"screenshot-{state['seq']}.png")
+        if fake_mode == "corrupt_png":
+            data = b"\x89PNG\r\n\x1a\nbroken"
+        else:
+            data = tiny_png()
+        with open(path, "wb") as handle:
+            handle.write(data)
+        if fake_mode == "symlink_artifact":
+            outside = os.path.join(home, "outside.png")
+            with open(outside, "wb") as handle:
+                handle.write(tiny_png())
+            link = os.path.join(artifacts, "link.png")
+            try:
+                os.symlink(outside, link)
+            except OSError:
+                pass
+            path = link
+        if fake_mode == "media_missing":
+            os.unlink(path)
+        emit(
+            envelope(
+                True,
+                "screenshot",
+                result={
+                    "sessionId": session_id,
+                    "capturedAtSeq": state["seq"],
+                    "profileName": "fake-profile",
+                    "cols": state["cols"],
+                    "rows": state["rows"],
+                    "artifactPath": path,
+                    "pngSizeBytes": len(data),
+                    "cursorVisible": False,
+                    "rendererBackend": "ghostty-web",
+                    "pixelWidth": 4,
+                    "pixelHeight": 4,
+                    "sha256": "0" * 64,
+                },
+            )
+        )
+
+    if command == "record" and len(command_args) >= 2 and command_args[0] == "export":
+        session_id = command_args[1]
+        state = load_state(home, session_id)
+        artifacts = os.path.join(home, "sessions", session_id, "artifacts")
+        os.makedirs(artifacts, exist_ok=True)
+        path = os.path.join(artifacts, f"recording-{state['seq']}-webm.webm")
+        data = b"\x1a\x45\xdf\xa3" + b"\x00" * 128
+        if fake_mode == "corrupt_webm":
+            data = b"not webm"
+        with open(path, "wb") as handle:
+            handle.write(data)
+        if fake_mode == "media_missing":
+            os.unlink(path)
+        emit(
+            envelope(
+                True,
+                "record export",
+                result={
+                    "sessionId": session_id,
+                    "format": "webm",
+                    "artifactPath": path,
+                    "bytes": len(data),
+                    "sha256": "0" * 64,
+                    "capturedAtSeq": state["seq"],
+                    "durationMs": 120,
+                    "metadata": {"width": state["cols"], "height": state["rows"]},
+                },
+            )
+        )
+
+    if command == "destroy":
+        session_id = command_args[0] if command_args else ""
+        if fake_mode == "destroy_fail":
+            fail("destroy", "HOST_TIMEOUT", "destroy did not confirm exit", 5)
+        directory = os.path.join(home, "sessions", session_id)
+        if not os.path.isdir(directory):
+            fail("destroy", "SESSION_NOT_FOUND", f"unknown session: {session_id}", 3)
+        state_path_file = os.path.join(directory, "state.json")
+        if os.path.isfile(state_path_file):
+            with open(state_path_file, "r", encoding="utf-8") as handle:
+                state = json.load(handle)
+            state["status"] = "destroyed"
+            save_state(home, session_id, state)
+        child_pid = 0
+        with open(os.path.join(directory, "session.json"), "r", encoding="utf-8") as handle:
+            try:
+                child_pid = int(json.load(handle).get("childPid") or 0)
+            except (ValueError, json.JSONDecodeError):
+                child_pid = 0
+        if child_pid > 0:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(child_pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        os.kill(child_pid, sig)
+                    except (ProcessLookupError, PermissionError):
+                        break
+                time.sleep(0.05)
+        with open(os.path.join(directory, "session.json"), "w", encoding="utf-8") as handle:
+            json.dump({"sessionId": session_id, "status": "destroyed"}, handle)
+        emit(envelope(True, "destroy", result={"sessionId": session_id, "destroyed": True}))
+
+    if command in ("list", "ls"):
+        sessions = []
+        root = os.path.join(home or "", "sessions")
+        if os.path.isdir(root):
+            for name in sorted(os.listdir(root)):
+                sessions.append({"sessionId": name, "status": "running"})
+        emit(envelope(True, "list", result={"sessions": sessions}))
+
+    if command == "wait":
+        failed = False
+        emit(envelope(True, "wait", result={"matched": not failed, "capturedAtSeq": 1}))
+
+    fail(command, "INVALID_INPUT", f"unknown command: {command}", 2)
+
+
+if __name__ == "__main__":
+    main()
