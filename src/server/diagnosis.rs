@@ -2696,7 +2696,10 @@ mod tests {
         let cursor = cache.encode_cursor("rev-r1", 50);
         assert_eq!(cache.decode_cursor("rev-r1", &cursor), Some(50));
         assert!(cache.decode_cursor("rev-r2", &cursor).is_none());
-        let forged = cursor.replacen('0', "1", 1);
+        let mut forged = cursor.chars().collect::<Vec<_>>();
+        forged[0] = if forged[0] == '0' { '1' } else { '0' };
+        let forged: String = forged.into_iter().collect();
+        assert_ne!(forged, cursor);
         assert!(cache.decode_cursor("rev-r1", &forged).is_none());
     }
 }

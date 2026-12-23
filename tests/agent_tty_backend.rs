@@ -1077,6 +1077,12 @@ async fn u4_lost_input_ack_is_uncertain_and_recovery_does_not_replay_input()
             .count(),
         1
     );
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
     session.close().await;
     Ok(())
 }
@@ -1196,6 +1202,12 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
         "{subscription}"
     );
     assert!(subscription.contains("continuous_screen"), "{subscription}");
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": id}),
+        )
+        .await?;
     session.close().await;
 
     // Stale snapshot sequences are rejected.
@@ -1237,6 +1249,12 @@ async fn u4_sampled_screen_wait_assertions_and_stale_sequence()
         .await
         .expect_err("stale sequence must be refused");
     assert!(error.contains("stale_snapshot_sequence"), "{error}");
+    stale_session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": stale_id}),
+        )
+        .await?;
     stale_session.close().await;
     Ok(())
 }
