@@ -1,0 +1,51 @@
+=== :NvimPilotInfo screen ===
+local alpha = 1
+local beta = 2
+local gamma = 3
+local delta = 4
+local epsilon = 5
+~
+~
+~
+~ ┌───────────────────────────── nvim-pilot info ──────────────────────────────┐
+~ │source window: 1000  buffer: 1  pid: 28136                                  │
+~ │target: /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/np-float-final-nkc0│
+~ │project: /private/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/np-float-f│
+~ │file: sample.lua                                                            │
+~ │line: 4  byte_col: 6  modified: false                                       │
+~ │keys: y = copy identifier, c = copy context, q = close and return           │
+~ └────────────────────────────────────────────────────────────────────────────┘
+~
+~
+~
+~
+~
+~
+sample.lua                                                    4,6            All
+                                                              1,1           All
+
+=== after pressing y ===
+local alpha = 1
+local beta = 2
+local gamma = 3
+local delta = 4
+local epsilon = 5
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+
+nvim-pilot: instance identifier handed to clipboard provider (+); check before s
+haring
+Press ENTER or type command to continue

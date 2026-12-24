@@ -11,8 +11,8 @@ Read `references/connection-safety.md` first, then
 `references/symptoms.md`. Read each advanced contract before use: plugin
 command failure or effective config → `references/plugin-state.md`; remote
 host, lists, marks or traces/snapshots → `references/connection-operations.md`;
-vanished transient → `references/live-debug.md`; waiting prompt, UI clue or
-monitored call → `references/interaction-state.md`; tracing, breakpoints or
+vanished transient → `references/live-debug.md`; waiting prompt, UI clue,
+`execution_status` or monitored call → `references/interaction-state.md`; tracing, breakpoints or
 replay → `references/lua-runtime-debug.md`; visible screen, float, mode or
 terminal → `references/ui-automation.md`; repair or async completion →
 `references/authorized-repair.md` and `references/async-execution.md`.
@@ -23,7 +23,10 @@ terminal → `references/ui-automation.md`; repair or async completion →
    `inspect_instance`; confirm with `connection_status` and call
    `debug_get_environment`. Report `connection_id`, PID, cwd, config root and
    entry, and current buffer. Later probes target that instance; never reuse
-   evidence across instances.
+   evidence across instances. A pasted `@nvim-pilot` identifier overrides
+   listing-based choice: verify it by the handoff rules in
+   `references/connection-safety.md` (always pass its `connection_id`), and
+   stop on conflict or failed verification.
 2. **Read messages first.** Call `debug_get_messages` with a small `limit`.
 3. **Select the probe.** Follow `references/symptoms.md` and ask the narrowest
    question that confirms or rejects the user's hypothesis.

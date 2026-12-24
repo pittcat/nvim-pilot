@@ -34,6 +34,8 @@ return {
 ```
 
 This plugin automatically creates a Unix-Socket/pipe for MCP connections.
+To pick one exact instance when several Neovim windows share a project, see
+[Selecting a Specific Neovim Instance](#selecting-a-specific-neovim-instance).
 
 #### Option B: Manual Setup
 
@@ -281,6 +283,127 @@ The bundled skills now include symptom-scoped plugin-state guidance,
 authorized repair handoff and asynchronous completion rules; reinstall them
 with `nvim-pilot skills install --dir <skills-dir> --force` after upgrading
 (for example `--dir "$HOME/.agents/skills"`).
+
+## Selecting a Specific Neovim Instance
+
+When two Neovim instances open the same project and even the same file, a file
+path alone cannot tell an Agent which window you are looking at. The plugin's
+local handoff commands copy a compact identifier that you paste together with
+your request. No MCP tools or server permissions change, automatic
+multi-instance discovery keeps working, and this flow covers same-host local
+IPC sockets only (remote SSH hosts still use the SSH workflow in `nvim-pilot`).
+
+### Commands and info float
+
+The commands are registered by `require("nvim-pilot").setup(...)` on normal
+instances. Instances started with `NVIM_PILOT_DISABLE=1` (for example debug
+sandboxes) do not register them.
+
+| Command | Result |
+| --- | --- |
+| `:NvimPilotCopy` | One line `@nvim-pilot {"pid":23456,"target":"/tmp/..."}` with only this process's PID and a local listening address. |
+| `:NvimPilotCopyContext` | Same identifier plus `"context"` with `project`, `file` (`null` for unnamed or special buffers), 1-based `line` and `byte_col` (byte column), and `modified`. |
+| `:NvimPilotInfo` | Opens a floating window with the source window's instance info and keys `y` (copy identifier), `c` (copy the context snapshot shown in the float) and `q` (close and return to the source window). `<Esc>` also closes. |
+
+Both copy formats exclude buffer body text, selections, environment variables
+and startup arguments. `context` never affects identity selection: it is a
+snapshot taken when the identifier was created (or when `:NvimPilotInfo`
+opened), so moving the cursor afterwards does not change what `c` copies.
+
+Inside `:NvimPilotInfo`:
+
+- After a successful provider write, the float closes and focus returns to the
+  original source window.
+- If the source window was closed or switched to another buffer while you were
+  viewing the float, `y` and `c` refuse to copy and prompt you to reopen
+  `:NvimPilotInfo`. Pressing `q` then closes the float without opening another
+  file.
+- Long paths and small screens stay usable with horizontal and vertical
+  scrolling; reopening `:NvimPilotInfo` does not accumulate scratch buffers.
+
+### Address choice and clipboard fallback
+
+The identifier's `target` is verified against Neovim's current `serverlist()`:
+the plugin prefers local `v:servername` when still listening, and otherwise the
+plugin socket address recorded during `setup()` if still listening. It never
+computes an address from the current directory and never starts a temporary
+server. Changing `:cd` therefore does not change `target`.
+
+Note that the default plugin socket path contains an escaped project path
+(for example `/tmp/nvim-pilot.%work%demo.<pid>.sock`). Review the pasted line
+before sharing it outside your machine.
+
+Clipboard writes follow Neovim's
+[provider model](https://neovim.io/doc/user/provider/#provider-clipboard):
+
+- The plugin writes to register `+` through the configured provider **only**
+  when you run a copy command or press `y`/`c`. Setup never writes clipboard.
+- A successful write notification only says the text was **handed to the
+  provider**; the plugin never reads `+` back to verify desktop paste. Paste
+  somewhere to confirm if your provider is asynchronous.
+- If no clipboard provider is available, the provider raises an error or
+  explicitly fails, a read-only temporary floating buffer opens with the full
+  one-line identifier for manual yanking (for example `yy`), and `q` closes it
+  and returns to the source window. This view is never reported as a
+  successful copy and does not print the identifier into `:messages`.
+- If no valid listening local address exists, the command explains the reason
+  and leaves the original clipboard unchanged.
+
+### Optional keymaps (no defaults)
+
+The plugin creates **no global keymaps by default**. Add your own if you want
+shortcuts:
+
+```lua
+vim.keymap.set("n", "<leader>np", "<Cmd>NvimPilotInfo<CR>", { desc = "Nvim Pilot: instance info" })
+vim.keymap.set("n", "<leader>nc", "<Cmd>NvimPilotCopyContext<CR>", { desc = "Nvim Pilot: copy instance context" })
+```
+
+### Pasting to the Agent
+
+Install or update the bundled Skills first so the Agent has the shared
+handoff rules:
+
+```bash
+nvim-pilot skills install --dir "$HOME/.agents/skills" --force
+# and for other client skill directories you use, for example:
+# nvim-pilot skills install --dir "$HOME/.claude/skills" --force
+```
+
+Then paste the line together with your task in any chat session whose MCP
+client can reach this host's `nvim-pilot` server, for example:
+
+```text
+@nvim-pilot {"pid":23456,"target":"/run/user/1000/nvim.23456.0"}
+Report the current cursor position in this instance.
+```
+
+With the bundled Skills, the Agent treats the fields strictly as data, calls
+`resolve_instance` with both `pid` and `target`, checks `inspect_instance` and
+`connection_status`, and then either:
+
+1. reuses an already verified session binding (verifying a second local
+   address on the same PID through `list_instances` `targets` before reusing
+   an existing connection under an alias, without changing its
+   `connection_id` or generation), or
+2. calls `connect` on the verified local target with `expected.pid` (and
+   `expected.servername` only from a probed `identity.servername`, since the
+   plugin socket can differ from `v:servername`), then re-checks
+   `connection_status`.
+
+It reports `pid`, `target`, `connection_id` and generation, passes that
+`connection_id` explicitly to task tools, and re-reads live state before using
+any position (`context` is only the copy-time snapshot). The Agent stops and
+asks you to re-copy or re-specify when the identifier is malformed, mixed from
+two instances, remote/TCP, unresolvable, conflicting with a project you
+stated, replaced by a different PID, or fails alias/bind verification — it
+never falls back to another instance such as A, and leaves A's existing
+connection usable. Without a pasted identifier, the normal multi-instance
+disambiguation flow applies.
+
+Because the format carries no process start time, a restart that reuses both
+PID and socket address cannot be independently proven from the text alone.
+After restarting Neovim, run `:NvimPilotCopy` again.
 
 ## HTTP Server Transport
 

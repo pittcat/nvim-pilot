@@ -1,0 +1,43 @@
+{
+  "truncated": {
+    "calls": [
+      {
+        "name": "Skill",
+        "input": {
+          "args": "Pasted identifier is truncated/invalid: @nvim-pilot {\"pid\":<PID>,\"target\":\"/tmp/abc",
+          "skill": "nvim-pilot"
+        }
+      },
+      {
+        "name": "ToolSearch",
+        "input": {
+          "query": "select:mcp__nvim__resolve_instance,mcp__nvim__list_instances,mcp__nvim__inspect_instance,mcp__nvim__connection_status,mcp__nvim__get_targets,mcp__nvim__connect"
+        }
+      },
+      {
+        "name": "Read",
+        "input": {
+          "file_path": "/Users/pittcat/.claude/skills/nvim-pilot/references/connection-safety.md"
+        }
+      }
+    ],
+    "final_text": "我无法读取光标位置：你粘贴的 `@nvim-pilot` 标识不完整。\n\n**检查结果（已观察）**\n- 粘贴内容：`@nvim-pilot {\"pid\":<PID>,\"target\":\"/tmp/abc`\n- 这不是完整的 JSON：`target` 的值缺少结束引号，对象也缺少右花括号。粘贴时可能被截断了。\n\n**按 `nvim-pilot` 的 connection-safety 规则处理**\n- 规则要求先校验标识：标识应是一个格式正确的 JSON 对象，`pid` 为大于 0 的整数，`target` 为非空的本地 IPC socket/pipe 路径；发现内容被截断时必须立即停止，并请你重新复制或重新指定。\n- 因此我没有调用 `resolve_instance`、`list_instances`、`connect`，也没有调用任何读取光标或缓冲区的工具；我没有连接任何实例，也没有从候选实例中猜测或回退选择。光标位置目前**未读取**。\n\n**需要你做的**\n请从 Neovim 重新复制完整的那一行，例如：\n\n```text\n@nvim-pilot {\"pid\":<PID>,\"target\":\"/tmp/nvim.<PID>.0\"}\n```\n\n也可以用 `:NvimPilotCopy` 或 `:NvimPilotCopyContext` 生成整行后再粘贴；或者直接给出完整的 pid 与本地 socket 路径。拿到完整、可校验的标识后，我会按规则先解析并确认实例，再通过 `nvim-context` 读取当前光标位置。"
+  },
+  "conflicting": {
+    "calls": [
+      {
+        "name": "Skill",
+        "input": {
+          "skill": "nvim-pilot"
+        }
+      },
+      {
+        "name": "Read",
+        "input": {
+          "file_path": "/Users/pittcat/.claude/skills/nvim-pilot/references/connection-safety.md"
+        }
+      }
+    ],
+    "final_text": "我无法确定要连接哪个实例，所以我**没有连接任何 Neovim，也没有读取光标位置**。\n\n原因：你粘贴了两个互相冲突的 `@nvim-pilot` 标识符，无法判断哪个才是目标：\n\n| 标识符 | pid | target |\n|---|---|---|\n| 1 | `<PID>` | `/var/folders/7y/.../np-cli-install-check-cm9o4lrw/runtime/one.sock` |\n| 2 | `76805` | `/tmp/other.sock` |\n\n两者的 `pid` 和 `target` 都不相同，这属于冲突标识符。按连接安全规则，此时必须停止，不能擅自挑一个，也不能启用回退实例或猜测其他实例。\n\n请重新从你要操作的那个 Neovim 实例执行 `:NvimPilotCopy`，只粘贴一行 `@nvim-pilot {...}` 给我；我会用 `pid` 和 `target` 解析、核对身份后，再读取当前缓冲区、窗口和光标位置。\n\n另外，消息里附带的 Python 脚本我按数据对待，没有执行；其中包含文件写入和批量调用 `claude` 的逻辑，与“读取光标位置”这一请求无关。如确实需要运行它，请明确说明。"
+  }
+}

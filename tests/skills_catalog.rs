@@ -495,3 +495,63 @@ fn theme_skill_packages_workflow_errors_and_examples() {
         "expected executable theme examples, got {examples}"
     );
 }
+
+#[test]
+fn instance_handoff_rules_and_examples_are_consistent() {
+    let safety =
+        fs::read_to_string(source_root().join("shared").join("connection-safety.md")).unwrap();
+    for needle in [
+        "Select from a pasted `@nvim-pilot` identifier",
+        "`resolve_instance`",
+        "`inspect_instance`",
+        "`connection_status`",
+        "`list_instances`",
+        "`expected`",
+        "identity.servername",
+        "expected.servername` from `target",
+        "never retry with pid-only or target-only",
+        "0-based",
+    ] {
+        assert!(safety.contains(needle), "shared safety lacks: {needle}");
+    }
+
+    let main_skill = fs::read_to_string(source_root().join("nvim-pilot").join("SKILL.md")).unwrap();
+    assert!(main_skill.contains("@nvim-pilot {\"pid\":"));
+    assert!(main_skill.contains("references/connection-safety.md"));
+
+    for name in ["nvim-context", "nvim-debug", "nvim-lsp-debug"] {
+        let text = fs::read_to_string(source_root().join(name).join("SKILL.md")).unwrap();
+        assert!(
+            text.contains("@nvim-pilot"),
+            "{name} lacks handoff guidance"
+        );
+        assert!(
+            text.contains("references/connection-safety.md"),
+            "{name} must point to shared connection safety"
+        );
+    }
+
+    // Embedded tool-call examples for connect pass pid-only/expected shape matching schema.
+    let mut connect_examples = 0usize;
+    for block in main_skill.split("```json\n").skip(1) {
+        let Some((json, _)) = block.split_once("```") else {
+            continue;
+        };
+        let value: serde_json::Value = serde_json::from_str(json)
+            .unwrap_or_else(|error| panic!("invalid nvim-pilot example JSON: {error}: {json}"));
+        if value.get("tool").and_then(|tool| tool.as_str()) == Some("connect") {
+            let arguments = value.get("arguments").expect("connect example arguments");
+            assert!(arguments.get("target").and_then(|t| t.as_str()).is_some());
+            assert!(
+                arguments["expected"]["pid"]
+                    .as_u64()
+                    .is_some_and(|pid| pid > 0)
+            );
+            connect_examples += 1;
+        }
+    }
+    assert!(
+        connect_examples >= 1,
+        "expected at least one connect handoff example"
+    );
+}

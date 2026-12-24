@@ -1005,3 +1005,71 @@ fn every_installed_skill_has_resolvable_markdown_references_and_detects_a_missin
         );
     }
 }
+
+#[test]
+fn installed_skills_receive_handoff_rules_on_fresh_install_and_force_upgrade() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("skills handoff");
+    let source_safety =
+        fs::read_to_string(source_root().join("shared").join("connection-safety.md")).unwrap();
+    assert!(source_safety.contains("Select from a pasted `@nvim-pilot` identifier"));
+
+    // Standalone install of each Skill carries the shared rules in its own directory.
+    for skill in ["nvim-pilot", "nvim-context", "nvim-lsp-debug"] {
+        let single = temp.path().join(format!("single-{skill}"));
+        assert_ok(&install(&single, &[skill]));
+        let skill_dir = single.join(skill);
+        let installed_safety =
+            fs::read_to_string(skill_dir.join("references").join("connection-safety.md")).unwrap();
+        assert_eq!(installed_safety, source_safety);
+        let skill_md = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
+        assert!(skill_md.contains("@nvim-pilot"), "{skill}");
+        assert!(missing_references(&skill_dir).is_empty(), "{skill}");
+    }
+
+    // Full install followed by an outdated safety reference is blocked without --force
+    // and replaced with the current shared rules with --force.
+    assert_ok(&install(&target, &[]));
+    for skill in ["nvim-pilot", "nvim-context", "nvim-debug", "nvim-lsp-debug"] {
+        let safety_path = target
+            .join(skill)
+            .join("references")
+            .join("connection-safety.md");
+        assert_eq!(fs::read_to_string(&safety_path).unwrap(), source_safety);
+        fs::write(&safety_path, "# outdated safety rules without handoff\n").unwrap();
+    }
+    let blocked = install(&target, &[]);
+    assert!(
+        !blocked.status.success(),
+        "stale rules must block plain reinstall"
+    );
+    assert!(
+        fs::read_to_string(target.join("nvim-context/references/connection-safety.md"))
+            .unwrap()
+            .contains("without handoff")
+    );
+
+    assert_ok(&install(&target, &["--force"]));
+    for skill in NEW_SKILLS {
+        let safety_path = target
+            .join(skill)
+            .join("references")
+            .join("connection-safety.md");
+        assert_eq!(
+            fs::read_to_string(&safety_path).unwrap(),
+            source_safety,
+            "{skill} did not receive updated shared handoff rules"
+        );
+        let skill_dir = target.join(skill);
+        assert!(
+            missing_references(&skill_dir).is_empty(),
+            "{skill} has broken references after force upgrade"
+        );
+    }
+    assert!(missing_references(&target.join("nvim-pilot")).is_empty());
+    assert!(
+        target
+            .join("nvim-context/references/connection-safety.md")
+            .is_file()
+    );
+}

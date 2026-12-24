@@ -36,7 +36,7 @@ pub fn start_pty_target(dir: &Path, name: &str) -> Result<PtyTarget, Box<dyn std
     let rtp = format!("lua vim.opt.rtp:append('{repo}')");
     let mut master: RawFd = 0;
     let mut slave: RawFd = 0;
-    let size = libc::winsize {
+    let mut size = libc::winsize {
         ws_row: 24,
         ws_col: 80,
         ws_xpixel: 0,
@@ -48,7 +48,7 @@ pub fn start_pty_target(dir: &Path, name: &str) -> Result<PtyTarget, Box<dyn std
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &size,
+            &mut size,
         )
     };
     if result != 0 {

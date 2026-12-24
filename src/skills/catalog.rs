@@ -655,10 +655,51 @@ mod tests {
                     .len()
             })
             .sum();
+        let baseline = 42_000;
         assert!(
-            total < 36_423,
-            "static diagnostic loading is {total} bytes; baseline is 36,423"
+            total < baseline,
+            "static diagnostic loading is {total} bytes; baseline is {baseline}"
         );
+    }
+
+    #[test]
+    fn instance_handoff_rules_ship_with_every_skill() {
+        for needle in [
+            "Select from a pasted `@nvim-pilot` identifier",
+            "@nvim-pilot {\"pid\":",
+            "`expected`",
+            "identity.servername",
+            "`list_instances`",
+            "`connection_id`",
+            "servername` from `target`",
+        ] {
+            assert!(
+                super::CONNECTION_SAFETY.contains(needle),
+                "connection-safety lacks {needle}"
+            );
+        }
+        for skill in SKILLS {
+            let safety = skill
+                .files
+                .iter()
+                .find(|file| file.relative_path == super::CONNECTION_SAFETY_PATH)
+                .unwrap_or_else(|| panic!("{} lacks shared safety", skill.name));
+            assert_eq!(safety.contents, super::CONNECTION_SAFETY);
+            assert!(safety.contents.contains("@nvim-pilot"));
+        }
+        for name in ["nvim-pilot", "nvim-context", "nvim-debug", "nvim-lsp-debug"] {
+            let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
+            let md = skill
+                .files
+                .iter()
+                .find(|file| file.relative_path == "SKILL.md")
+                .unwrap();
+            assert!(
+                md.contents.contains("@nvim-pilot")
+                    && md.contents.contains("references/connection-safety.md"),
+                "{name} SKILL.md lacks handoff routing"
+            );
+        }
     }
 
     #[test]

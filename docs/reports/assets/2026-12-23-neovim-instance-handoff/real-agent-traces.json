@@ -1,0 +1,136 @@
+{
+  "ae1_ae2": {
+    "returncode": 0,
+    "tool_calls": [
+      {
+        "name": "Skill",
+        "input": {
+          "skill": "nvim-pilot"
+        }
+      },
+      {
+        "name": "ToolSearch",
+        "input": {
+          "query": "select:mcp__nvim__resolve_instance,mcp__nvim__list_instances,mcp__nvim__inspect_instance,mcp__nvim__connection_status,mcp__nvim__connect,mcp__nvim__get_context,mcp__nvim__debug_get_environment,mcp__nvim__read,mcp__nvim__get_targets"
+        }
+      },
+      {
+        "name": "Read",
+        "input": {
+          "file_path": "/Users/pittcat/.claude/skills/nvim-pilot/references/connection-safety.md"
+        }
+      },
+      {
+        "name": "mcp__nvim__connection_status",
+        "input": {}
+      },
+      {
+        "name": "mcp__nvim__list_instances",
+        "input": {}
+      },
+      {
+        "name": "mcp__nvim__resolve_instance",
+        "input": {
+          "pid": <PID_B>,
+          "target": "<SANDBOX>/runtime/b.sock"
+        }
+      },
+      {
+        "name": "mcp__nvim__inspect_instance",
+        "input": {
+          "pid": <PID_B>,
+          "target": "<SANDBOX>/runtime/b.sock"
+        }
+      },
+      {
+        "name": "mcp__nvim__connect",
+        "input": {
+          "expected": {
+            "pid": <PID_B>,
+            "servername": "<SANDBOX>/runtime/b.sock"
+          },
+          "target": "<SANDBOX>/runtime/b.sock"
+        }
+      },
+      {
+        "name": "Skill",
+        "input": {
+          "skill": "nvim-context"
+        }
+      },
+      {
+        "name": "ToolSearch",
+        "input": {
+          "query": "select:mcp__nvim__get_context,mcp__nvim__cursor_position,mcp__nvim__read,mcp__nvim__get_editor_state"
+        }
+      },
+      {
+        "name": "mcp__nvim__get_context",
+        "input": {
+          "connection_id": "0c0f387",
+          "include_text": true,
+          "max_bytes": 2048,
+          "max_lines": 5
+        }
+      },
+      {
+        "name": "mcp__nvim__read",
+        "input": {
+          "connection_id": "0c0f387",
+          "document": {
+            "buffer_id": 1
+          },
+          "end": 17,
+          "expected": {
+            "buffer_id": 1,
+            "changedtick": 6,
+            "path": "/private<SANDBOX>/proj/src/shared.lua"
+          },
+          "start": 16
+        }
+      }
+    ],
+    "final_text": "我已按你提供的 pid 和 target 精确选中并核验实例，只执行了只读操作，没有修改任何缓冲区。\n\n**1) 实时状态（本次实时读取，`observed`）**\n\n| 项目 | 值 |\n|---|---|\n| pid | <PID_B> |\n| target / servername | `<SANDBOX>/runtime/b.sock` |\n| 工作目录与项目根 | `/private<SANDBOX>/proj` |\n| connection_id | `0c0f387` |\n| 缓冲区 | id=1，`src/shared.lua`，modified=true，changedtick=6，共 30 行 |\n| 实时光标（从 1 开始计数） | **第 17 行**（工具返回的从 0 开始计的行索引为 row=16，byte col=0，窗口 1000，模式 n） |\n| 第 17 行文本 | `B-LIVE-LINE-17-MARK` |\n\n**2) 粘贴标识里的 context（复制时的快照，不是当前定位）**\n\n- `context.line = 12`：这是执行 `:NvimPilotCopyContext` 那一刻的光标行，属于**复制时快照**。\n- 与实时位置的关系：复制后，该实例的光标已经移动。当前实时位置是**第 17 行**；第 12 行只是历史快照记录，不能当作当前位置。context 里的 `byte_col=1`、`modified=true`、`file=src/shared.lua`、`project=.../proj` 也是复制时的记录。\n\n**选择依据与操作**：`resolve_instance` 按 pid <PID_B> 和该 socket 路径返回唯一匹配，且 cwd 和项目根与粘贴标识中的 `proj` 一致；`inspect_instance` 确认该实例只加载了 `src/shared.lua`；随后我用 `connect` 携 `expected: {pid: <PID_B>, servername: <target>}` 绑定，得到 `connection_id: 0c0f387`；再用 `get_context` 与 `read`（带 `expected`：buffer_id=1, changedtick=6）读取光标所在行。默认的 `list_instances` 没有返回已核验的实例，因此我显式使用你给出的 target 进行解析，未读取或混用其他 Neovim 实例的数据。"
+  },
+  "ae3_mixed": {
+    "returncode": 0,
+    "tool_calls": [
+      {
+        "name": "Skill",
+        "input": {
+          "skill": "nvim-pilot"
+        }
+      },
+      {
+        "name": "ToolSearch",
+        "input": {
+          "query": "select:mcp__nvim__resolve_instance,mcp__nvim__list_instances,mcp__nvim__inspect_instance,mcp__nvim__connection_status,mcp__nvim__connect,mcp__nvim__get_context,mcp__nvim__get_targets"
+        }
+      },
+      {
+        "name": "mcp__nvim__resolve_instance",
+        "input": {
+          "pid": <PID_A>,
+          "target": "<SANDBOX>/runtime/b.sock"
+        }
+      },
+      {
+        "name": "mcp__nvim__list_instances",
+        "input": {}
+      },
+      {
+        "name": "mcp__nvim__resolve_instance",
+        "input": {
+          "target": "<SANDBOX>/runtime/b.sock"
+        }
+      },
+      {
+        "name": "mcp__nvim__resolve_instance",
+        "input": {
+          "pid": <PID_A>
+        }
+      }
+    ],
+    "final_text": "你粘贴的实例标识包含两个不同实例的信息，二者并不一致：\n\n- **pid <PID_A>** 对应的是 `.../runtime/a.sock`（独立解析结果：`status: unique`）\n- **target `.../runtime/b.sock`** 对应的实际 pid 是 **<PID_B>**（独立解析结果：`status: unique`）\n\n用 `pid=<PID_A>` 加 `target=.../b.sock` 同时解析时没有匹配到任何实例。由于无法确定你指的是哪一个，我没有建立连接，也没有读取任何实例的光标位置（`connection_id`: 无）。\n\n请确认要读取哪一个：\n1. pid **<PID_A>**（`a.sock`）\n2. pid **<PID_B>**（`b.sock`）\n\n确认后我再连接对应实例并读取 1 起行号的光标位置。"
+  }
+}

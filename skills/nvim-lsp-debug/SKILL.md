@@ -22,7 +22,11 @@ runtime variable snapshots or call tracing see
    directory and the buffer ID and file type. Call `list_buffers` when the
    user did not name the buffer. Re-run `debug_get_environment` after the
    binding changes; two editors can open the same project, so never carry
-   client or diagnostics evidence from one instance to the other.
+   client or diagnostics evidence from one instance to the other. When the
+   user pasted an `@nvim-pilot` identifier, verify and pin `connection_id`
+   by the handoff rules in `references/connection-safety.md` (stopping on
+   conflict or failed verification) and read buffer state live from that
+   instance rather than trusting pasted file or position fields.
    Use `get_context` when you only need the compact versioned diagnostic counts
    and semantic scope chain in one call; it still leaves full diagnostics and
    attachment evidence to `debug_inspect_lsp`.

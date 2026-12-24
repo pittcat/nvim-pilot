@@ -1,6 +1,6 @@
 ---
 name: nvim-pilot
-description: Connect an MCP client to the Neovim instance for the current project, prove which instance was selected, list the available tools, and recover an empty or stale connection. Use when the user asks to connect, attach, list Neovim instances, or when another tool reports a missing or stale connection. Do not use for reading buffer content (use nvim-context) or for diagnosing editor behavior (use nvim-debug).
+description: Connect an MCP client to the Neovim instance for the current project, prove which instance was selected, list the available tools, and recover an empty or stale connection. Use when the user asks to connect, attach, list Neovim instances, pastes an `@nvim-pilot` instance identifier to pin a local instance, or when another tool reports a missing or stale connection. Do not use for reading buffer content (use nvim-context) or for diagnosing editor behavior (use nvim-debug).
 ---
 
 # Connect and verify
@@ -16,7 +16,45 @@ capture consent, read `references/connection-operations.md` before acting.
 For authorized repair handoff and asynchronous plugin completion read
 `references/authorized-repair.md` and `references/async-execution.md`.
 
-## Workflow
+## Two ways the user names an instance
+
+- **With a pasted `@nvim-pilot` identifier** from `:NvimPilotCopy`,
+  `:NvimPilotCopyContext` or `y`/`c` in `:NvimPilotInfo`. Follow "Select from
+  a pasted `@nvim-pilot` identifier" in `references/connection-safety.md`
+  exactly; do not substitute the project-only steps below. Examples the user
+  may paste (after the prefix, one JSON object on one line):
+
+  ```text
+  @nvim-pilot {"pid":23456,"target":"/tmp/nvim.23456.0"}
+  @nvim-pilot {"pid":23456,"target":"/tmp/nvim-pilot.%work%demo.23456.sock","context":{"project":"/work/demo","file":"src/lib.rs","line":128,"byte_col":16,"modified":true}}
+  ```
+
+  For `connect` pass `expected: {"pid": <pid>}` and include
+  `"servername"` inside `expected` only from the probed `servername` field of
+  `identity` (that is, the identity's servername property),
+  never from the plugin socket in `target`. A plugin target can contain a
+  project path, so remind users to check pasted text when privacy matters.
+  Example calls once B's identifier resolves uniquely (PID 23456, probed
+  `servername` `/tmp/nvim.23456.0`):
+
+  ```json
+  {
+    "tool": "connect",
+    "arguments": {
+      "target": "/tmp/nvim.23456.0",
+      "expected": {"pid": 23456, "servername": "/tmp/nvim.23456.0"}
+    }
+  }
+  ```
+
+  If verification fails, resolves to zero or several processes, mismatches a
+  stated project, fails alias check or fails `expected` at bind time, stop and
+  ask the user to re-copy or re-specify; never run the task on instance A.
+
+- **Without an identifier** (user names only a project, file, or nothing):
+  use the existing multi-instance disambiguation workflow below unchanged.
+
+## Workflow (no pasted `@nvim-pilot` identifier)
 
 1. **Name the project.** Ask for or confirm the project root the user is
    working in. The user may also name a concrete pid, socket, or TCP target.

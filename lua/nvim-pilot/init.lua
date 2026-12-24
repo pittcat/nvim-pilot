@@ -135,8 +135,15 @@ function M.setup(opts)
     local pipe_path = generate_pipe_path()
     -- vim.notify("Using pipe path: " .. pipe_path, vim.log.levels.INFO)
 
-    -- Start Neovim RPC server on the pipe
-    vim.fn.serverstart(pipe_path)
+    -- Start Neovim RPC server on the pipe and keep the actual started address
+    -- for explicit local instance handoff.
+    local started_address = vim.fn.serverstart(pipe_path)
+    M._server_address = (type(started_address) == "string" and started_address ~= "") and started_address or pipe_path
+
+    local instance_loaded, instance = pcall(require, "nvim-pilot.instance")
+    if instance_loaded and type(instance.setup) == "function" then
+        instance.setup({ server_address = M._server_address })
+    end
 end
 
 -- Tool Discovery API for MCP Server

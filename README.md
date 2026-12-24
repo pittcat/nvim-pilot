@@ -299,6 +299,16 @@ The plugin is optional for discovery: native sockets, `$NVIM` and explicit
 `--listen` addresses are also supported. Sandbox instances and anything marked
 `NVIM_PILOT_DISABLE` are excluded.
 
+To pin an Agent task to one exact local Neovim window when several instances
+share a project, run `:NvimPilotCopy` (identifier only),
+`:NvimPilotCopyContext` (adds project/file/cursor/modified snapshot, never
+buffer text or selection) or `:NvimPilotInfo` (info float with `y`/`c`/`q`)
+and paste the `@nvim-pilot ...` line with your request. Installed Skills verify
+PID and local socket together and stop on mismatch instead of falling back to
+another instance. The plugin sets no default global keymaps; optional mapping
+examples and clipboard fallback details are in
+[Selecting a Specific Neovim Instance](docs/usage.md#selecting-a-specific-neovim-instance).
+
 ### 3. Install the agent skills (optional)
 
 The binary ships ten agent skills and installs them without the source tree
