@@ -1,0 +1,3 @@
+[mcp_servers.nvim]
+command = "nvim-pilot"
+args = ["--connect", "auto"]

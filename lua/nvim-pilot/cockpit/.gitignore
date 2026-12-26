@@ -1,0 +1,9 @@
+# Lux install tree (commit lux.lock instead)
+.lux/
+
+# Local build and release artifacts
+dist/
+*.src.rock
+*.rock
+*.log
+.DS_Store

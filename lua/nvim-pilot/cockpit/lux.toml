@@ -1,0 +1,40 @@
+package = "nvim-cockpit"
+version = "0.1.0"
+lua = ">=5.1"
+
+[description]
+summary = "nvim-cockpit — Neovim plugin for reactive events, bounded blackbox recording, scoped resources and generation-based hot reload"
+maintainer = "nvim-cockpit contributors"
+license = "MIT"
+
+# Replace OWNER with your repository owner before publishing a rockspec.
+[source]
+url = "https://github.com/OWNER/nvim-cockpit/archive/refs/tags/$(REF).tar.gz"
+dev = "git+https://github.com/OWNER/nvim-cockpit.git"
+
+[build]
+type = "builtin"
+
+[build.modules]
+"nvim_cockpit" = "lua/nvim_cockpit/init.lua"
+"nvim_cockpit.blackbox" = "lua/nvim_cockpit/blackbox.lua"
+"nvim_cockpit.config" = "lua/nvim_cockpit/config.lua"
+"nvim_cockpit.events" = "lua/nvim_cockpit/events.lua"
+"nvim_cockpit.export" = "lua/nvim_cockpit/export.lua"
+"nvim_cockpit.health" = "lua/nvim_cockpit/health.lua"
+"nvim_cockpit.resources" = "lua/nvim_cockpit/resources.lua"
+"nvim_cockpit.reload" = "lua/nvim_cockpit/reload.lua"
+"nvim_cockpit.ring" = "lua/nvim_cockpit/ring.lua"
+"nvim_cockpit.runs" = "lua/nvim_cockpit/runs.lua"
+"nvim_cockpit.scheduler" = "lua/nvim_cockpit/scheduler.lua"
+"nvim_cockpit.targets" = "lua/nvim_cockpit/targets.lua"
+"nvim_cockpit.ui.jump" = "lua/nvim_cockpit/ui/jump.lua"
+"nvim_cockpit.ui.panel" = "lua/nvim_cockpit/ui/panel.lua"
+"nvim_cockpit.scope" = "lua/nvim_cockpit/scope.lua"
+"nvim_cockpit.util" = "lua/nvim_cockpit/util.lua"
+
+[test_dependencies]
+mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }
+
+[dependencies]
+rxlua = "==0.0.3"

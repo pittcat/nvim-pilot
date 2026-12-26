@@ -1,0 +1,16 @@
+{
+  "diagnostics": {
+    "globals": [
+      "vim"
+    ]
+  },
+  "runtime": {
+    "version": "LuaJIT"
+  },
+  "workspace": {
+    "library": [
+      ".lux/5.1/300ea7d29443fac1a134d8491171bb200e30a277d083ab4964cbf2ad075d5eac-rxlua@0.0.3-1/src",
+      ".lux/5.1/test_dependencies/5.1/f35cbf370d7bd4aa31ad4d2e33c68cadf5d0644b2b788edbfd810e90c538d454-mini-nvim@v0.18.0-1/src"
+    ]
+  }
+}

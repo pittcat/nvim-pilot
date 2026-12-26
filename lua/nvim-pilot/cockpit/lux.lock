@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "dependencies": {
+    "rocks": {
+      "300ea7d29443fac1a134d8491171bb200e30a277d083ab4964cbf2ad075d5eac": {
+        "name": "rxlua",
+        "version": "0.0.3-1",
+        "constraint": "==0.0.3",
+        "source": "luarocks_rockspec+https://luarocks.org/",
+        "source_url": {
+          "type": "git",
+          "url": "https://github.com/bjornbytes/RxLua.git",
+          "ref": "v0.0.3"
+        },
+        "hashes": {
+          "rockspec": "sha256-iMvITZeeT5u/FEgYN/U56Pxne//1BL3/SUQvRz1djCE=",
+          "source": "sha256-JOE3ihTL3MIMqDCCr1IyQ0jIZ+0HpQMH/LI0qSY3o4I="
+        }
+      }
+    },
+    "entrypoints": {
+      "rxlua": "300ea7d29443fac1a134d8491171bb200e30a277d083ab4964cbf2ad075d5eac"
+    }
+  },
+  "test_dependencies": {
+    "rocks": {
+      "f35cbf370d7bd4aa31ad4d2e33c68cadf5d0644b2b788edbfd810e90c538d454": {
+        "name": "mini-nvim",
+        "version": "v0.18.0-1",
+        "constraint": "==v0.18.0",
+        "source": "rockspec+\nrockspec_format = \"3.1\"\npackage = \"mini-nvim\"\nversion = \"v0.18.0-1\"\nsource = {\nurl = \"https://github.com/echasnovski/mini.nvim.git\",\ntag = \"v0.18.0\",\n}\nbuild = {\ntype = \"source\"\n}",
+        "source_url": {
+          "type": "git",
+          "url": "https://github.com/echasnovski/mini.nvim.git",
+          "ref": "v0.18.0"
+        },
+        "hashes": {
+          "rockspec": "sha256-SBSSCCP+3cl/ZbnxR0HgEyCryrPDlktXPuNBPTEtF2E=",
+          "source": "sha256-+yiIWqpCj79/PxMuEr1CswZUsHGF7p42CV/6kEArL78="
+        }
+      }
+    },
+    "entrypoints": {
+      "mini-nvim": "f35cbf370d7bd4aa31ad4d2e33c68cadf5d0644b2b788edbfd810e90c538d454"
+    }
+  }
+}
