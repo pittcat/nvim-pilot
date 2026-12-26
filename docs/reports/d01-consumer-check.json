@@ -1,151 +1,151 @@
 {
+    "plugin_source": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/plugin-source",
+    "protocol": "nvim-cockpit.d01/v1",
+    "neovim": "0.13.0",
     "rxlua_install": {
-        "rx_file": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
         "rx_exists": true,
-        "stdout_tail": "Installing https://luarocks.org/rxlua-0.0.3-1.rockspec\n\n\nrxlua 0.0.3-1 is now installed in /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks (license: MIT/X11)\n\n",
-        "command": "luarocks --lua-version=5.1 install --tree /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks rxlua 0.0.3-1",
+        "stdout_tail": "Installing https://luarocks.org/rxlua-0.0.3-1.rockspec\n\n\nrxlua 0.0.3-1 is now installed in /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks (license: MIT/X11)\n\n",
+        "command": "luarocks --lua-version=5.1 install --tree /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks rxlua 0.0.3-1",
+        "exit_code": 0,
         "stderr_tail": "44afd02740f423b66aa92b72c4efd8219'.\n\nYou are in 'detached HEAD' state. You can look around, make experimental\nchanges and commit them, and you can discard any commits you make in this\nstate without impacting any branches by switching back to a branch.\n\nIf you want to create a new branch to retain commits you create, you may\ndo so (now or later) by using -c with the switch command. Example:\n\n  git switch -c <new-branch-name>\n\nOr undo this operation with:\n\n  git switch -\n\nTurn off this advice by setting config variable advice.detachedHead to false\n\nNo existing manifest. Attempting to rebuild...\n",
-        "exit_code": 0
+        "rx_file": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua"
+    },
+    "cleanup": {
+        "base": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0",
+        "removed": true
     },
     "managers": [
         {
+            "manager": "lazy",
             "manager_version": "bd97f99",
             "scenarios": {
-                "missing": {
+                "uninstall": {
+                    "stdout": "D01_RESULT:{\"module_error\":\"module 'nvim_cockpit' not found:\\n\\tno field package.preload['nvim_cockpit']\\n\\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file './nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file './nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/loadall.so'\",\"NvimCockpitStatus\":false,\"Cockpit\":false,\"module_loaded\":false}\n",
+                    "stderr": "",
                     "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"show_message\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: missing\",\"module_loaded\":true,\"rx_available\":false,\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"rx_hint\":\"install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)\",\"lux_on_path\":false,\"health_rx_warning\":true,\"subscribe_ok\":false,\"subscribe_error\":\"RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)\",\"health_has_error\":false,\"show_ok\":true,\"health_version_ok\":true}\n",
-                    "stderr": "checkhealth: 100% checking nvim_cockpitcheckhealth: checks done",
                     "result": {
-                        "show_ok": true,
+                        "NvimCockpitStatus": false,
+                        "module_loaded": false,
+                        "module_error": "module 'nvim_cockpit' not found:\n\tno field package.preload['nvim_cockpit']\n\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\n\tno file './nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file './nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'",
+                        "Cockpit": false
+                    }
+                },
+                "missing": {
+                    "stdout": "D01_RESULT:{\"module_loaded\":true,\"rx_available\":false,\"rx_hint\":\"install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)\",\"lux_on_path\":false,\"health_rx_warning\":true,\"subscribe_ok\":false,\"subscribe_error\":\"RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)\",\"health_has_error\":false,\"show_ok\":true,\"health_version_ok\":true,\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"show_message\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: missing\"}\n",
+                    "stderr": "checkhealth: 100% checking nvim_cockpitcheckhealth: checks done",
+                    "exit_code": 0,
+                    "result": {
                         "show_message": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: missing",
-                        "module_loaded": true,
-                        "rx_available": false,
-                        "commands": {
-                            "NvimCockpitStatus": true,
-                            "Cockpit": true
-                        },
-                        "rx_hint": "install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)",
                         "lux_on_path": false,
                         "health_rx_warning": true,
                         "subscribe_ok": false,
                         "subscribe_error": "RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)",
-                        "health_version_ok": true,
-                        "health_has_error": false
-                    }
-                },
-                "installed": {
-                    "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"emit_ok\":true,\"plugin_init\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/plugin-source/lua/nvim_cockpit/init.lua\",\"command_notification\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: available 0.0.3-1\",\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"prefix\":\"nvim_cockpit\",\"dispose_repeatable\":true,\"rx_loaded\":true,\"rx_searchpath_value\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"module_loaded\":true,\"rx_available\":true,\"received\":[42],\"lux_on_path\":false,\"rx_searchpath\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"env_path\":\"/usr/bin:/bin\",\"subscribe_ok\":true}\n",
-                    "stderr": "",
-                    "result": {
-                        "dispose_repeatable": true,
-                        "rx_loaded": true,
-                        "rx_searchpath_value": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
-                        "rx_available": true,
                         "commands": {
                             "NvimCockpitStatus": true,
                             "Cockpit": true
                         },
-                        "env_path": "/usr/bin:/bin",
-                        "subscribe_ok": true,
-                        "prefix": "nvim_cockpit",
-                        "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
+                        "health_has_error": false,
+                        "show_ok": true,
+                        "health_version_ok": true,
+                        "module_loaded": true,
+                        "rx_available": false,
+                        "rx_hint": "install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)"
+                    }
+                },
+                "installed": {
+                    "stdout": "D01_RESULT:{\"commands\":{\"Cockpit\":true,\"NvimCockpitStatus\":true},\"dispose_repeatable\":true,\"rx_searchpath\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"command_notification\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: available 0.0.3-1\",\"plugin_init\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/plugin-source/lua/nvim_cockpit/init.lua\",\"prefix\":\"nvim_cockpit\",\"received\":[42],\"lux_on_path\":false,\"rx_searchpath_value\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"env_path\":\"/usr/bin:/bin\",\"subscribe_ok\":true,\"rx_loaded\":true,\"emit_ok\":true,\"rx_available\":true,\"module_loaded\":true}\n",
+                    "stderr": "",
+                    "exit_code": 0,
+                    "result": {
                         "lux_on_path": false,
-                        "emit_ok": true,
-                        "plugin_init": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/plugin-source/lua/nvim_cockpit/init.lua",
                         "received": [
                             42
                         ],
+                        "rx_searchpath_value": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
+                        "prefix": "nvim_cockpit",
+                        "rx_loaded": true,
+                        "emit_ok": true,
+                        "module_loaded": true,
                         "command_notification": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: available 0.0.3-1",
-                        "module_loaded": true
-                    }
-                },
-                "uninstall": {
-                    "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"Cockpit\":false,\"module_loaded\":false,\"module_error\":\"module 'nvim_cockpit' not found:\\n\\tno field package.preload['nvim_cockpit']\\n\\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file './nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file './nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/loadall.so'\",\"NvimCockpitStatus\":false}\n",
-                    "stderr": "",
-                    "result": {
-                        "NvimCockpitStatus": false,
-                        "Cockpit": false,
-                        "module_error": "module 'nvim_cockpit' not found:\n\tno field package.preload['nvim_cockpit']\n\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\n\tno file './nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file './nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'",
-                        "module_loaded": false
+                        "subscribe_ok": true,
+                        "env_path": "/usr/bin:/bin",
+                        "dispose_repeatable": true,
+                        "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
+                        "commands": {
+                            "NvimCockpitStatus": true,
+                            "Cockpit": true
+                        },
+                        "rx_available": true,
+                        "plugin_init": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/plugin-source/lua/nvim_cockpit/init.lua"
                     }
                 }
-            },
-            "manager": "lazy"
+            }
         },
         {
+            "manager": "vim-plug",
             "manager_version": "vim-plug plug.vim sha256:c2d8998469a0",
             "scenarios": {
-                "missing": {
+                "uninstall": {
+                    "stdout": "D01_RESULT:{\"NvimCockpitStatus\":false,\"Cockpit\":false,\"module_loaded\":false,\"module_error\":\"module 'nvim_cockpit' not found:\\n\\tno field package.preload['nvim_cockpit']\\n\\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file './nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file './nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/loadall.so'\"}\n",
+                    "stderr": "",
                     "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"show_message\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: missing\",\"subscribe_ok\":false,\"subscribe_error\":\"RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)\",\"lux_on_path\":false,\"health_version_ok\":true,\"health_rx_warning\":true,\"health_has_error\":false,\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"module_loaded\":true,\"rx_available\":false,\"show_ok\":true,\"rx_hint\":\"install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)\"}\n",
-                    "stderr": "checkhealth: 100% checking nvim_cockpitcheckhealth: checks done",
                     "result": {
-                        "show_ok": true,
+                        "module_error": "module 'nvim_cockpit' not found:\n\tno field package.preload['nvim_cockpit']\n\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\n\tno file './nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file './nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'",
+                        "module_loaded": false,
+                        "NvimCockpitStatus": false,
+                        "Cockpit": false
+                    }
+                },
+                "missing": {
+                    "stdout": "D01_RESULT:{\"show_message\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: missing\",\"module_loaded\":true,\"rx_available\":false,\"lux_on_path\":false,\"rx_hint\":\"install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)\",\"health_has_error\":false,\"health_rx_warning\":true,\"subscribe_ok\":false,\"subscribe_error\":\"RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)\",\"health_version_ok\":true,\"show_ok\":true,\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true}}\n",
+                    "stderr": "checkhealth: 100% checking nvim_cockpitcheckhealth: checks done",
+                    "exit_code": 0,
+                    "result": {
                         "show_message": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: missing",
-                        "module_loaded": true,
-                        "rx_available": false,
-                        "commands": {
-                            "NvimCockpitStatus": true,
-                            "Cockpit": true
-                        },
-                        "rx_hint": "install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)",
                         "lux_on_path": false,
                         "health_rx_warning": true,
                         "subscribe_ok": false,
                         "subscribe_error": "RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency (for example `lx sync --lua-version 5.1` in the plugin checkout)",
-                        "health_version_ok": true,
-                        "health_has_error": false
-                    }
-                },
-                "installed": {
-                    "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"received\":[42],\"lux_on_path\":false,\"env_path\":\"/usr/bin:/bin\",\"subscribe_ok\":true,\"rx_searchpath_value\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"emit_ok\":true,\"module_loaded\":true,\"rx_available\":true,\"prefix\":\"nvim_cockpit\",\"rx_loaded\":true,\"dispose_repeatable\":true,\"rx_searchpath\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"plugin_init\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/plugin-source/lua/nvim_cockpit/init.lua\",\"command_notification\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: available 0.0.3-1\"}\n",
-                    "stderr": "",
-                    "result": {
-                        "dispose_repeatable": true,
-                        "rx_loaded": true,
-                        "module_loaded": true,
-                        "rx_available": true,
-                        "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
-                        "env_path": "/usr/bin:/bin",
-                        "received": [
-                            42
-                        ],
-                        "prefix": "nvim_cockpit",
-                        "plugin_init": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/plugin-source/lua/nvim_cockpit/init.lua",
-                        "lux_on_path": false,
-                        "emit_ok": true,
-                        "subscribe_ok": true,
                         "commands": {
                             "NvimCockpitStatus": true,
                             "Cockpit": true
                         },
-                        "command_notification": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: available 0.0.3-1",
-                        "rx_searchpath_value": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua"
+                        "health_has_error": false,
+                        "show_ok": true,
+                        "health_version_ok": true,
+                        "module_loaded": true,
+                        "rx_available": false,
+                        "rx_hint": "install rxlua 0.0.3-1 (declared in lux.toml; run `lx sync --lua-version 5.1` in the plugin checkout)"
                     }
                 },
-                "uninstall": {
-                    "exit_code": 0,
-                    "stdout": "D01_RESULT:{\"Cockpit\":false,\"module_loaded\":false,\"module_error\":\"module 'nvim_cockpit' not found:\\n\\tno field package.preload['nvim_cockpit']\\n\\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file './nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\\n\\tno file './nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\\n\\tno file '/usr/local/lib/lua/5.1/loadall.so'\",\"NvimCockpitStatus\":false}\n",
+                "installed": {
+                    "stdout": "D01_RESULT:{\"rx_available\":true,\"env_path\":\"/usr/bin:/bin\",\"subscribe_ok\":true,\"emit_ok\":true,\"lux_on_path\":false,\"rx_searchpath_value\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"plugin_init\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/plugin-source/lua/nvim_cockpit/init.lua\",\"rx_loaded\":true,\"dispose_repeatable\":true,\"rx_searchpath\":\"/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua\",\"received\":[42],\"prefix\":\"nvim_cockpit\",\"command_notification\":\"nvim-cockpit v0.1.0\\ninitialized: true\\nenabled: true\\nlua: LuaJIT 2.1.1795877850\\nprefix: nvim_cockpit\\nneovim: 0.13.0 (>= 0.13.0: true)\\ntargets: none\\nrxlua: available 0.0.3-1\",\"commands\":{\"NvimCockpitStatus\":true,\"Cockpit\":true},\"module_loaded\":true}\n",
                     "stderr": "",
+                    "exit_code": 0,
                     "result": {
-                        "NvimCockpitStatus": false,
-                        "Cockpit": false,
-                        "module_error": "module 'nvim_cockpit' not found:\n\tno field package.preload['nvim_cockpit']\n\tno file '/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/home/.local/share/nvim/luarocks/share/lua/5.1/nvim_cockpit.lua'\n\tno file './nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/luajit-2.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/usr/local/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit.lua'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/share/lua/5.1/nvim_cockpit/init.lua'\n\tno file './nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/Users/runner/work/neovim/neovim/.deps/usr/lib/lua/5.1/nvim_cockpit.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'",
-                        "module_loaded": false
+                        "lux_on_path": false,
+                        "received": [
+                            42
+                        ],
+                        "rx_searchpath_value": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
+                        "env_path": "/usr/bin:/bin",
+                        "rx_loaded": true,
+                        "emit_ok": true,
+                        "module_loaded": true,
+                        "commands": {
+                            "NvimCockpitStatus": true,
+                            "Cockpit": true
+                        },
+                        "subscribe_ok": true,
+                        "prefix": "nvim_cockpit",
+                        "dispose_repeatable": true,
+                        "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/home/.local/share/nvim/luarocks/share/lua/5.1/rx.lua",
+                        "command_notification": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: available 0.0.3-1",
+                        "rx_available": true,
+                        "plugin_init": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/K0H2iO/0/plugin-source/lua/nvim_cockpit/init.lua"
                     }
                 }
-            },
-            "manager": "vim-plug"
+            }
         }
-    ],
-    "protocol": "nvim-cockpit.d01/v1",
-    "plugin_source": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0/plugin-source",
-    "neovim": "0.13.0",
-    "cleanup": {
-        "base": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/8Io06n/0",
-        "removed": true
-    }
+    ]
 }

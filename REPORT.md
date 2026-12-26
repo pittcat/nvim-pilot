@@ -65,19 +65,26 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
   - **静态检查/文档**：`nvim-forge fmt --check`（47 文件）、
     `nvim-forge docs --check`、`nvim-forge check --json`（16 passed，
     1 legacy skipped，selene 未安装仅 warning）通过。
+  - **Forge 管理器验证**：在代码提交 `2321f2a` 上
+    `nvim-forge verify --manager all --source local` 与 `--source git`
+    均为 lazy/vim-plug passed，cleanup passed；将 forge 包装报告中的原始
+    `nvim-forge.verify/v1` 数据保存为 `verify-git-raw.json` 后，
+    `scripts/verify.lua --gate --expected-commit 2321f2a…` 返回 passed
+    （`verify-gate.json`）。`verify-git.json` 中两管理器
+    `commit=2321f2aa58a22d49dec0873991d6cb8f00149928`。
 
 ### 性能原始结果（macOS 0.13.0，预热 10 次后采样 100 次）
 
 | 指标 | 中位数 | P95 | 最大 | 目标 | 结果 |
 |---|---:|---:|---:|---:|---|
-| 小样例 reload（不含防抖） | 2.662 ms | 3.350 ms | 3.597 ms | P95 ≤ 100 ms | 通过 |
-| 空白目标 reload 基线 | 0.258 ms | 0.552 ms | 0.750 ms | — | 参考 |
-| 最后保存到可见刷新（含 200ms 防抖） | 210.266 ms | 215.844 ms | 217.829 ms | P95 ≤ 350 ms | 通过 |
+| 小样例 reload（不含防抖） | 2.570 ms | 3.025 ms | 3.622 ms | P95 ≤ 100 ms | 通过 |
+| 空白目标 reload 基线 | 0.255 ms | 0.378 ms | 0.794 ms | — | 参考 |
+| 最后保存到可见刷新（含 200ms 防抖） | 208.884 ms | 215.754 ms | 219.033 ms | P95 ≤ 350 ms | 通过 |
 | 未监听/面板关闭空闲 1000ms 新建插件 timer | — | 0 | — | 无周期轮询 | 通过（0 个，scheduler pending=0） |
 
 十轮打满 5000 条黑匣子缓冲后的 GC 堆（KB）：
-`5508.34, 5644.40, 5656.75, 5656.77, 5656.77, 5657.30, 5657.30, 5657.30, 5657.30, 5657.36`。
-第 3 轮起稳定在约 5657 KB（首末差 149.02 KB 为首轮填充），未持续增长。
+`5787.47, 5920.64, 5938.93, 5938.95, 5938.95, 5938.98, 5938.98, 5938.98, 5938.98, 5939.04`。
+第 3 轮起稳定在约 5939 KB（首末差 151.57 KB 为首轮填充），未持续增长。
 基准过程中发现并修复了环形缓冲淘汰槽保留旧引用与超大事件截断可能丢失
 信封字段的问题，并加入回归断言。
 
@@ -176,9 +183,11 @@ nvim --headless --clean -u tests/minimal_init.lua \
 
 原始报告文件：`docs/reports/forge-check.json`、`forge-test-smoke.json`、
 `forge-test-all.json`、`verify-local.json`、`verify-git.json`、
-`forge-build-d03.json`、`d01-consumer-check.json`、`d03-build-install.json`、
-`performance.json`、`docs-check.txt`、`pilot-p01-p02.md`、
-`platform-matrix.md`。
+`verify-git-raw.json`、`verify-gate.json`、`forge-build-d03.json`、
+`d01-consumer-check.json`、`d03-build-install.json`、`performance.json`、
+`docs-check.txt`、`pilot-p01-p02.md`、`platform-matrix.md`。
+代码验证提交：`2321f2aa58a22d49dec0873991d6cb8f00149928`；本报告及
+`docs/reports/` 的最终整理提交仅含文档/报告更新，不改变运行时代码。
 
 ## 5. 阻塞/失败记录
 
