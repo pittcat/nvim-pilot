@@ -6,6 +6,7 @@
 //! directory created here are ever killed or removed; nothing is cleaned up by
 //! a PID or path supplied by the caller.
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -283,6 +284,28 @@ impl TerminalSelection {
     }
 }
 
+/// Native managed experiment configuration: reads the developer config
+/// (`nvim-pilot.toml`) from a target project and loads it through the bundled
+/// Cockpit runtime inside the sandbox.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
+pub struct ManagedSpec {
+    /// Target project root (defaults to the config file's directory).
+    #[serde(default)]
+    pub target: Option<PathBuf>,
+    /// Explicit developer config file (defaults to <target>/nvim-pilot.toml).
+    #[serde(default)]
+    pub config: Option<PathBuf>,
+    /// Target name when the config declares more than one target.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Trigger override: `agent` (default) or `editor` (BufWritePost watch).
+    #[serde(default)]
+    pub trigger: Option<String>,
+    /// Module whitelist override.
+    #[serde(default)]
+    pub modules: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct SandboxSpec {
     pub mode: Option<SandboxMode>,
@@ -328,6 +351,9 @@ pub struct SandboxSpec {
     /// Grid/terminal columns (default 80, maximum 500).
     #[serde(default, alias = "width")]
     pub cols: Option<u16>,
+    /// Native managed experiment (embedded Cockpit + nvim-pilot.toml target).
+    #[serde(default)]
+    pub managed: Option<ManagedSpec>,
 }
 
 impl SandboxSpec {
@@ -667,6 +693,103 @@ pub struct ResolvedFile {
     pub path: PathBuf,
 }
 
+/// Redacted identity of the bundled runtime resources used by a managed
+/// experiment (never contains absolute paths).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ManagedResourceIdentity {
+    /// `installed` (versioned resource bundle) or `source` (checkout).
+    pub kind: String,
+    pub version: String,
+    pub digest: String,
+}
+
+/// Parsed managed target configuration (nvim-pilot.toml subset).
+#[derive(Debug, Clone, Default)]
+struct ManagedTargetToml {
+    root: Option<String>,
+    entry: Option<String>,
+    modules: Option<Vec<String>>,
+    tests: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ManagedTomlConfig {
+    schema_version: Option<u64>,
+    trigger: Option<String>,
+    targets: BTreeMap<String, ManagedTargetToml>,
+}
+
+/// Resolved managed experiment inputs shared by plan, trust digest and launch.
+#[derive(Debug, Clone)]
+pub struct ResolvedManaged {
+    pub name: String,
+    pub host_root: PathBuf,
+    pub config_path: PathBuf,
+    pub config_digest: String,
+    pub entry: String,
+    pub modules: Vec<String>,
+    pub trigger: String,
+    pub tests: Vec<String>,
+    pub source: PluginSource,
+    pub plugin_index: usize,
+    pub resource: ManagedResourceIdentity,
+    pub resource_root: PathBuf,
+    pub rx_src: Option<PathBuf>,
+    pub capabilities: Value,
+    pub preflight_errors: Vec<String>,
+}
+
+/// Public plan section for a managed experiment (redacted, no absolute paths).
+#[derive(Debug, Clone, Serialize)]
+pub struct ManagedPlan {
+    pub resource: ManagedResourceIdentity,
+    pub target_ref: String,
+    pub source_mode: &'static str,
+    pub name: String,
+    pub entry: String,
+    pub modules: Vec<String>,
+    pub trigger: String,
+    pub tests: Vec<String>,
+    pub config_digest: String,
+    pub capabilities: Value,
+    pub preflight_ok: bool,
+    pub preflight_errors: Vec<String>,
+}
+
+/// Created managed experiment runtime summary; `target_actual_root` stays
+/// internal and the serialized summary reports only a redacted identifier.
+#[derive(Debug, Clone)]
+pub struct ManagedRuntime {
+    pub target_actual_root: PathBuf,
+    pub target_ref: String,
+    pub source_mode: &'static str,
+    pub name: String,
+    pub entry: String,
+    pub modules: Vec<String>,
+    pub trigger: String,
+    pub tests: Vec<String>,
+    pub config_digest: String,
+    pub resource: ManagedResourceIdentity,
+    pub capabilities: Value,
+}
+
+impl ManagedRuntime {
+    pub fn summary(&self) -> Value {
+        serde_json::json!({
+            "target_ref": self.target_ref,
+            "target_source": self.source_mode,
+            "target_name": self.name,
+            "entry": self.entry,
+            "modules": self.modules,
+            "trigger": self.trigger,
+            "tests": self.tests,
+            "config_digest": self.config_digest,
+            "resource": self.resource,
+            "capabilities": self.capabilities,
+        })
+    }
+}
+
 /// The effective, resolved inputs shared by the displayed plan, the trust
 /// digest and the launch itself. Paths are resolved once so a symlink cannot
 /// switch the launched source after the digest was computed.
@@ -692,6 +815,8 @@ pub struct ResolvedInput {
     pub linked: Vec<String>,
     pub data_sources: Vec<DataSource>,
     pub inventory: PluginInventory,
+    /// Native managed experiment inputs, when configured.
+    pub managed: Option<ResolvedManaged>,
 }
 
 /// What a launch will execute and what it cannot prevent.
@@ -728,6 +853,9 @@ pub struct SandboxPlan {
     pub rows: u16,
     pub cols: u16,
     pub capabilities: serde_json::Value,
+    /// Native managed experiment plan section, when configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub managed: Option<ManagedPlan>,
     /// External CLI probe report, when the agent_tty backend was explicitly
     /// selected. Bound into `trust_digest`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1022,8 +1150,634 @@ fn inspect_plugin_inventory(resolved: &ResolvedInput) -> PluginInventory {
 }
 
 /// Resolve every input path and validate the plan without starting anything.
+fn managed_target_ref(id: Option<&str>, root: &Path) -> String {
+    let digest = crate::resources::sha256_hex(root.to_string_lossy().as_bytes());
+    let short = &digest[..12];
+    match id {
+        Some(id) => format!("managed:{id}:{short}"),
+        None => format!("managed:{short}"),
+    }
+}
+
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, ch) in line.char_indices() {
+        match ch {
+            '\\' if in_string => escaped = !escaped,
+            '"' if !escaped => {
+                in_string = !in_string;
+                escaped = false;
+            }
+            '#' if !in_string => return &line[..index],
+            _ => escaped = false,
+        }
+    }
+    line
+}
+
+fn parse_toml_string(raw: &str, line: usize) -> Result<String, String> {
+    let text = raw.trim();
+    if text.len() < 2 || !text.starts_with('"') || !text.ends_with('"') {
+        return Err(format!(
+            "nvim-pilot.toml line {line}: expected a quoted string"
+        ));
+    }
+    let inner = &text[1..text.len() - 1];
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line}: unsupported escape \\{other}"
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line}: incomplete string escape"
+                    ));
+                }
+            }
+        } else if ch == '"' {
+            return Err(format!(
+                "nvim-pilot.toml line {line}: unescaped quote in string"
+            ));
+        } else {
+            out.push(ch);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_toml_string_array(raw: &str, line: usize) -> Result<Vec<String>, String> {
+    let text = raw.trim();
+    if !text.starts_with('[') || !text.ends_with(']') {
+        return Err(format!(
+            "nvim-pilot.toml line {line}: expected an array of strings"
+        ));
+    }
+    let inner = &text[1..text.len() - 1];
+    let mut items = Vec::new();
+    let mut current = String::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in inner.chars() {
+        match ch {
+            '\\' if in_string => {
+                current.push(ch);
+                escaped = !escaped;
+            }
+            '"' if !escaped => {
+                in_string = !in_string;
+                current.push(ch);
+                escaped = false;
+            }
+            ',' if !in_string => {
+                let item = current.trim().to_string();
+                if !item.is_empty() {
+                    items.push(parse_toml_string(&item, line)?);
+                }
+                current.clear();
+                escaped = false;
+            }
+            _ => {
+                escaped = false;
+                current.push(ch);
+            }
+        }
+    }
+    if in_string {
+        return Err(format!(
+            "nvim-pilot.toml line {line}: unterminated string in array"
+        ));
+    }
+    let item = current.trim().to_string();
+    if !item.is_empty() {
+        items.push(parse_toml_string(&item, line)?);
+    }
+    Ok(items)
+}
+
+fn valid_managed_target_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+}
+
+fn validate_managed_module(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.split('.').any(|part| {
+            part.is_empty()
+                || !part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+    {
+        return Err(format!("invalid managed module name {name:?}"));
+    }
+    Ok(())
+}
+
+fn parse_managed_toml(text: &str) -> Result<ManagedTomlConfig, String> {
+    let mut config = ManagedTomlConfig::default();
+    let mut section: Option<(bool, String)> = None; // (is_dev, target_name)
+    for (index, raw_line) in text.lines().enumerate() {
+        let line_no = index + 1;
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("[[") {
+            return Err(format!(
+                "nvim-pilot.toml line {line_no}: array tables are not supported"
+            ));
+        }
+        if line.starts_with('[') {
+            if !line.ends_with(']') {
+                return Err(format!(
+                    "nvim-pilot.toml line {line_no}: malformed section header"
+                ));
+            }
+            let name = line[1..line.len() - 1].trim();
+            if name == "dev" {
+                section = Some((true, String::new()));
+            } else if let Some(target) = name.strip_prefix("targets.") {
+                let target = target.trim();
+                if !valid_managed_target_name(target) {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line_no}: invalid target name {target:?}"
+                    ));
+                }
+                config.targets.entry(target.to_string()).or_default();
+                section = Some((false, target.to_string()));
+            } else {
+                return Err(format!(
+                    "nvim-pilot.toml line {line_no}: unknown section [{name}]"
+                ));
+            }
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!(
+                "nvim-pilot.toml line {line_no}: expected key = value"
+            ));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match &section {
+            None => {
+                if key == "schema_version" {
+                    let parsed = value.parse::<u64>().map_err(|_| {
+                        format!("nvim-pilot.toml line {line_no}: schema_version must be an integer")
+                    })?;
+                    config.schema_version = Some(parsed);
+                } else {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line_no}: unknown top-level field {key:?}"
+                    ));
+                }
+            }
+            Some((true, _)) => {
+                if key == "trigger" {
+                    config.trigger = Some(parse_toml_string(value, line_no)?);
+                } else {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line_no}: unknown dev field {key:?}"
+                    ));
+                }
+            }
+            Some((false, target_name)) => {
+                let target = config
+                    .targets
+                    .get_mut(target_name)
+                    .expect("target section exists");
+                match key {
+                    "root" => target.root = Some(parse_toml_string(value, line_no)?),
+                    "entry" => target.entry = Some(parse_toml_string(value, line_no)?),
+                    "modules" => target.modules = Some(parse_toml_string_array(value, line_no)?),
+                    "tests" => target.tests = Some(parse_toml_string_array(value, line_no)?),
+                    other => {
+                        return Err(format!(
+                            "nvim-pilot.toml line {line_no}: unknown target field {other:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(config)
+}
+
+fn managed_runtime_root_valid(root: &Path) -> bool {
+    root.join("lua/nvim-pilot/cockpit/init.lua").is_file()
+        && root.join("plugin/nvim_pilot_cockpit.lua").is_file()
+}
+
+fn resolve_managed_resource_root() -> Result<PathBuf, String> {
+    if let Some(bundle) = crate::resources::current_bundle_root()
+        && managed_runtime_root_valid(&bundle)
+    {
+        return Ok(bundle);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors().skip(1).take(8) {
+            if managed_runtime_root_valid(ancestor) && ancestor.join("lux.toml").is_file() {
+                return Ok(ancestor.to_path_buf());
+            }
+        }
+    }
+    Err(
+        "managed experiments require installed nvim-pilot runtime resources (run `nvim-pilot resources install --from <bundle-or-checkout>` or use a source checkout with lua/nvim-pilot/cockpit)".to_string(),
+    )
+}
+
+fn find_rx_lua_source(root: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(root.join(".lux").join("5.1")).ok()?;
+    let mut candidates: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().contains("rxlua@"))
+                .unwrap_or(false)
+        })
+        .collect();
+    candidates.sort();
+    for candidate in candidates {
+        let src = candidate.join("src");
+        if src.join("rx.lua").is_file() {
+            return Some(src);
+        }
+    }
+    None
+}
+
+fn probe_managed_neovim() -> Result<String, String> {
+    let output = Command::new(NVIM_BIN)
+        .arg("--version")
+        .output()
+        .map_err(|error| {
+            format!("managed experiments require Neovim >= 0.13.0: cannot run {NVIM_BIN}: {error}")
+        })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let first = stdout.lines().next().unwrap_or("").trim().to_string();
+    let version = first
+        .split_whitespace()
+        .find(|part| {
+            part.trim_start_matches('v')
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_digit())
+        })
+        .unwrap_or("")
+        .trim_start_matches('v');
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|value| value.parse::<u64>().ok());
+    let minor = parts.next().and_then(|value| value.parse::<u64>().ok());
+    match (major, minor) {
+        (Some(major), Some(minor)) if major > 0 || (major == 0 && minor >= 13) => Ok(first),
+        _ => Err(format!(
+            "managed experiments require Neovim >= 0.13.0 (found {first:?})"
+        )),
+    }
+}
+
+fn resolve_managed(spec: &SandboxSpec, managed: &ManagedSpec) -> Result<ResolvedManaged, String> {
+    let base_dir = match (&managed.target, &managed.config) {
+        (Some(target), _) => absolute(target)?,
+        (None, Some(config)) => absolute(config)?
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| "managed config path has no parent".to_string())?,
+        (None, None) => {
+            return Err(
+                "managed experiments require target or config to locate nvim-pilot.toml"
+                    .to_string(),
+            );
+        }
+    };
+    if !base_dir.is_dir() {
+        return Err(format!(
+            "managed target base is not a directory: {}",
+            base_dir.display()
+        ));
+    }
+    let config_path = match &managed.config {
+        Some(config) => absolute(config)?,
+        None => base_dir.join("nvim-pilot.toml"),
+    };
+    if !config_path.is_file() {
+        return Err(format!(
+            "managed config not found at {} (generate or add nvim-pilot.toml with [targets.<name>])",
+            config_path.display()
+        ));
+    }
+    let text = std::fs::read_to_string(&config_path).map_err(|error| {
+        format!(
+            "cannot read managed config {}: {error}",
+            config_path.display()
+        )
+    })?;
+    let parsed =
+        parse_managed_toml(&text).map_err(|error| format!("{}: {error}", config_path.display()))?;
+    if let Some(version) = parsed.schema_version
+        && version != 1
+    {
+        return Err(format!(
+            "nvim-pilot.toml schema_version {version} is unsupported (expected 1)"
+        ));
+    }
+    let target_name = match managed.name.as_deref() {
+        Some(name) => {
+            if !parsed.targets.contains_key(name) {
+                return Err(format!(
+                    "managed target {name:?} is not declared in {}",
+                    config_path.display()
+                ));
+            }
+            name.to_string()
+        }
+        None => {
+            if parsed.targets.len() == 1 {
+                parsed.targets.keys().next().expect("one target").clone()
+            } else if parsed.targets.is_empty() {
+                return Err(
+                    "nvim-pilot.toml must declare at least one [targets.<name>] section"
+                        .to_string(),
+                );
+            } else {
+                return Err(
+                    "nvim-pilot.toml declares multiple targets; pass managed.name to choose one"
+                        .to_string(),
+                );
+            }
+        }
+    };
+    let target_toml = &parsed.targets[&target_name];
+    let root_value = target_toml.root.as_deref().unwrap_or(".").to_string();
+    let root_rel = Path::new(&root_value);
+    if root_rel.is_absolute() {
+        return Err(format!(
+            "nvim-pilot.toml target root must be relative to the target directory (got {root_value:?})"
+        ));
+    }
+    let config_dir = config_path
+        .parent()
+        .ok_or_else(|| "managed config path has no parent directory".to_string())?;
+    let host_root = std::fs::canonicalize(config_dir.join(root_rel)).map_err(|error| {
+        format!(
+            "managed target root {root_value:?} does not exist under {}: {error}",
+            config_dir.display()
+        )
+    })?;
+    if !host_root.is_dir() {
+        return Err(format!(
+            "managed target root is not a directory: {}",
+            host_root.display()
+        ));
+    }
+    if !host_root.starts_with(&base_dir) {
+        return Err(
+            "managed target root escapes the configured target directory; refusing an unsafe path"
+                .to_string(),
+        );
+    }
+    let entry = target_toml
+        .entry
+        .clone()
+        .ok_or_else(|| "nvim-pilot.toml target entry module is required".to_string())?;
+    validate_managed_module(&entry)?;
+    let modules = managed
+        .modules
+        .clone()
+        .or_else(|| target_toml.modules.clone())
+        .ok_or_else(|| "nvim-pilot.toml target modules list is required".to_string())?;
+    if modules.is_empty() {
+        return Err("nvim-pilot.toml target modules must not be empty".to_string());
+    }
+    for module in &modules {
+        validate_managed_module(module)?;
+    }
+    if !modules.iter().any(|module| module == &entry) {
+        return Err(format!(
+            "managed target entry module {entry:?} must be listed in modules"
+        ));
+    }
+    let trigger = managed
+        .trigger
+        .clone()
+        .or_else(|| parsed.trigger.clone())
+        .unwrap_or_else(|| "agent".to_string());
+    if !matches!(trigger.as_str(), "agent" | "editor") {
+        return Err(format!(
+            "managed trigger must be 'agent' or 'editor' (got {trigger:?})"
+        ));
+    }
+    let tests = target_toml.tests.clone().unwrap_or_default();
+    for test in &tests {
+        if !matches!(
+            test.as_str(),
+            "smoke" | "unit" | "integration" | "ui" | "all"
+        ) {
+            return Err(format!("unknown managed test selection {test:?}"));
+        }
+    }
+    let resource_root = resolve_managed_resource_root()?;
+    let identity = crate::resources::bundle_identity(&resource_root)
+        .map_err(|error| format!("cannot identify managed runtime resources: {error}"))?;
+    if identity.0 == "installed" && identity.1 != env!("CARGO_PKG_VERSION") {
+        return Err(format!(
+            "installed resource version {} does not match this nvim-pilot {}; install matching resources",
+            identity.1,
+            env!("CARGO_PKG_VERSION")
+        ));
+    }
+    let resource = ManagedResourceIdentity {
+        kind: identity.0,
+        version: identity.1,
+        digest: identity.2,
+    };
+    let rx_src = find_rx_lua_source(&resource_root);
+    let mut preflight_errors = Vec::new();
+    if rx_src.is_none() {
+        preflight_errors.push(
+            "managed experiment requires rxlua (rx.lua 0.0.3); run `lx sync --lua-version 5.1` in the nvim-pilot runtime checkout or reinstall resources with a synced Lua tree".to_string(),
+        );
+    }
+    let neovim = match probe_managed_neovim() {
+        Ok(version) => Some(version),
+        Err(message) => {
+            preflight_errors.push(message);
+            None
+        }
+    };
+    let source = spec.plugin_source();
+    let config_digest = crate::resources::sha256_hex(
+        serde_json::to_string(&serde_json::json!({
+            "schema_version": parsed.schema_version.unwrap_or(1),
+            "trigger": trigger,
+            "target": target_name,
+            "root": root_value,
+            "entry": entry,
+            "modules": modules,
+            "tests": tests,
+        }))
+        .unwrap_or_default()
+        .as_bytes(),
+    );
+    let capabilities = serde_json::json!({
+        "hot_reload": true,
+        "watch": trigger == "editor",
+        "business_probe": true,
+        "snapshot": true,
+        "trigger": trigger,
+        "source_mode": source.as_str(),
+        "resource_kind": resource.kind,
+        "resource_version": resource.version,
+        "resource_digest": resource.digest,
+        "rx_available": rx_src.is_some(),
+        "neovim": neovim,
+        "neovim_minimum": "0.13.0",
+        "preflight_ok": preflight_errors.is_empty(),
+    });
+    Ok(ResolvedManaged {
+        name: target_name,
+        host_root,
+        config_path,
+        config_digest,
+        entry,
+        modules,
+        trigger,
+        tests,
+        source,
+        plugin_index: 0,
+        resource,
+        resource_root,
+        rx_src,
+        capabilities,
+        preflight_errors,
+    })
+}
+
+fn json_lua_long_string(value: &serde_json::Value) -> Result<String, String> {
+    let encoded = serde_json::to_string(value).map_err(|error| error.to_string())?;
+    let mut level = "=".to_string();
+    while encoded.contains(&format!("]{level}]")) {
+        level.push('=');
+    }
+    Ok(format!("[{level}[{encoded}]{level}]"))
+}
+
+fn managed_init_script(
+    managed: &ResolvedManaged,
+    target_actual_root: &Path,
+) -> Result<String, String> {
+    let encoded = json_lua_long_string(&serde_json::json!({
+        "target_root": target_actual_root.to_string_lossy(),
+        "name": managed.name,
+        "entry": managed.entry,
+        "modules": managed.modules,
+        "trigger": managed.trigger,
+    }))?;
+    Ok(format!(
+        r#"-- Generated nvim-pilot managed experiment init.
+local params = vim.json.decode({encoded})
+vim.g.nvim_pilot_managed_error = nil
+local ok, cockpit = pcall(require, "nvim-pilot.cockpit")
+if not ok then
+  vim.g.nvim_pilot_managed_error = "require nvim-pilot.cockpit failed: " .. tostring(cockpit)
+  error(vim.g.nvim_pilot_managed_error)
+end
+local setup_ok, err = pcall(cockpit.setup, {{
+  targets = {{
+    [params.name] = {{
+      root = params.target_root,
+      entry = params.entry,
+      modules = params.modules,
+      mode = "managed",
+      watch = params.trigger == "editor",
+    }},
+  }},
+  reload = {{ debounce_ms = 30 }},
+}})
+if not setup_ok then
+  vim.g.nvim_pilot_managed_error = tostring(err)
+  error(vim.g.nvim_pilot_managed_error)
+end
+vim.g.nvim_pilot_managed_ready = {{ name = params.name, entry = params.entry, trigger = params.trigger }}
+vim.api.nvim_create_autocmd("VimLeavePre", {{
+  callback = function()
+    pcall(function()
+      require("nvim-pilot.cockpit").shutdown()
+    end)
+  end,
+}})
+"#
+    ))
+}
+
+const MANAGED_VERIFY_LUA: &str = r#"
+local raw = ...
+local params = vim.json.decode(raw)
+local out = {
+  ready = vim.g.nvim_pilot_managed_ready ~= nil,
+  managed_error = vim.g.nvim_pilot_managed_error,
+}
+local ok, cockpit = pcall(require, "nvim-pilot.cockpit")
+if not ok then
+  out.error = "require cockpit failed: " .. tostring(cockpit)
+  return vim.json.encode(out)
+end
+local status = cockpit.status()
+out.initialized = status.initialized == true
+out.shutdown = status.shutdown == true
+out.enabled = status.enabled == true
+local target = status.targets and status.targets[params.target] or nil
+if target then
+  out.target_state = target.state
+  out.target_root = target.root
+  out.target_last_run_id = target.last_run_id
+  out.target_generation = target.generation
+  out.has_failure = target.last_failure ~= nil
+  if target.last_failure then
+    out.failure_status = target.last_failure.status
+  end
+  if target.last_run_id then
+    local run = cockpit.runs.get(target.last_run_id)
+    out.run_status = run and run.status or nil
+  end
+end
+return vim.json.encode(out)
+"#;
+
 pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
-    let mode = spec.mode.ok_or("mode is required")?;
+    let mode = match (spec.mode, spec.managed.is_some()) {
+        (Some(mode), true) if mode != SandboxMode::Custom => {
+            return Err(format!(
+                "managed experiments require mode=custom (got {})",
+                mode.as_str()
+            ));
+        }
+        (Some(mode), _) => mode,
+        (None, true) => SandboxMode::Custom,
+        (None, false) => return Err("mode is required".to_string()),
+    };
     spec.validate_dimensions()?;
     let mut copied = Vec::new();
     let mut linked = Vec::new();
@@ -1033,6 +1787,7 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
     let mut config_scan_dir = None;
     let mut plugin_dirs = Vec::new();
     let mut plugins = Vec::new();
+    let mut managed_input: Option<ResolvedManaged> = None;
     let entry;
 
     match mode {
@@ -1068,25 +1823,40 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
         }
         SandboxMode::Custom => {
             let plugin_source = spec.plugin_source();
-            match &spec.config_path {
-                Some(path) => {
-                    let resolved = absolute(path)?;
-                    if !resolved.is_file() {
-                        return Err(format!("entry is not a file: {}", resolved.display()));
+            let managed_resolved = match &spec.managed {
+                Some(managed_spec) => {
+                    if spec.config_path.is_some() {
+                        return Err(
+                            "managed experiments generate their own init; config_path must be omitted"
+                                .to_string(),
+                        );
                     }
-                    entry = Some(resolved.display().to_string());
-                    copied.push(resolved.display().to_string());
-                    config_scan_dir = resolved.parent().map(Path::to_path_buf);
-                    config_path = Some(resolved);
+                    Some(resolve_managed(spec, managed_spec)?)
                 }
-                None => {
-                    entry = Some("generated minimal custom entry".to_string());
+                None => None,
+            };
+            if let Some(path) = &spec.config_path {
+                let resolved = absolute(path)?;
+                if !resolved.is_file() {
+                    return Err(format!("entry is not a file: {}", resolved.display()));
                 }
+                copied.push(resolved.display().to_string());
+                config_scan_dir = resolved.parent().map(Path::to_path_buf);
+                config_path = Some(resolved);
             }
-            if spec.plugin_dirs.is_empty() {
+            let mut effective_dirs = spec.plugin_dirs.clone();
+            if let Some(managed) = &managed_resolved
+                && !effective_dirs
+                    .iter()
+                    .any(|dir| absolute(dir).ok().as_ref() == Some(&managed.host_root))
+            {
+                effective_dirs.push(managed.host_root.clone());
+            }
+            if effective_dirs.is_empty() {
                 return Err("custom mode requires at least one plugin_dirs entry".to_string());
             }
-            for dir in &spec.plugin_dirs {
+            let mut managed_index = None;
+            for (index, dir) in effective_dirs.iter().enumerate() {
                 let resolved = absolute(dir)?;
                 if !resolved.is_dir() {
                     return Err(format!(
@@ -1104,7 +1874,29 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
                         });
                     }
                 }
+                if let Some(managed) = &managed_resolved
+                    && resolved == managed.host_root
+                {
+                    managed_index = Some(index);
+                }
                 plugin_dirs.push(resolved);
+            }
+            if let Some(mut managed) = managed_resolved {
+                managed.plugin_index = managed_index.ok_or_else(|| {
+                    "managed target root was not found in effective plugin directories".to_string()
+                })?;
+                managed_input = Some(managed);
+                entry = Some("generated managed entry".to_string());
+            } else if spec.config_path.is_some() {
+                entry = Some(
+                    config_path
+                        .as_ref()
+                        .expect("config path resolved")
+                        .display()
+                        .to_string(),
+                );
+            } else {
+                entry = Some("generated minimal custom entry".to_string());
             }
         }
         SandboxMode::Bisect => {
@@ -1240,6 +2032,7 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
         linked,
         data_sources,
         inventory: PluginInventory::default(),
+        managed: managed_input,
     };
     resolved.inventory = inspect_plugin_inventory(&resolved);
     Ok(resolved)
@@ -1300,6 +2093,23 @@ fn trust_digest(
         "rows": spec.rows(),
         "cols": spec.cols(),
         "agent_tty": agent_tty.map(PreflightReport::digest_payload),
+        "managed": resolved.managed.as_ref().map(|managed| serde_json::json!({
+            "name": managed.name,
+            "host_root": managed.host_root.display().to_string(),
+            "config_path": managed.config_path.display().to_string(),
+            "config_digest": managed.config_digest,
+            "entry": managed.entry,
+            "modules": managed.modules,
+            "trigger": managed.trigger,
+            "tests": managed.tests,
+            "source": managed.source.as_str(),
+            "plugin_index": managed.plugin_index,
+            "resource_kind": managed.resource.kind,
+            "resource_version": managed.resource.version,
+            "resource_digest": managed.resource.digest,
+            "resource_root": managed.resource_root.display().to_string(),
+            "rx_src": managed.rx_src.as_ref().map(|path| path.display().to_string()),
+        })),
     });
     blake3::hash(payload.to_string().as_bytes())
         .to_hex()
@@ -1314,6 +2124,7 @@ impl ResolvedInput {
         self.mode.executes_user_code()
             || self.seed_data_from.is_some()
             || !self.data_dirs.is_empty()
+            || self.managed.is_some()
     }
 
     /// Describe what this resolved input will run. Nothing is started.
@@ -1392,6 +2203,23 @@ impl ResolvedInput {
                 inventory.missing.join(", ")
             ));
         }
+        if let Some(managed) = &self.managed {
+            risks.push(format!(
+                "Managed experiment loads built-in Cockpit and target modules ({}) from the {} target; source mode is {}.",
+                managed.entry,
+                managed.name,
+                managed.source.as_str()
+            ));
+            if managed.source == PluginSource::Link {
+                risks.push(
+                    "Managed target is linked in place: sandbox reloads read the host project tree and are not isolated from host edits."
+                        .to_string(),
+                );
+            }
+            for reason in &managed.preflight_errors {
+                risks.push(format!("Managed experiment preflight issue: {reason}"));
+            }
+        }
         if agent_tty {
             risks.push(
                 "agent_tty records the managed terminal transcript, which may contain typed input, terminal output and rendered screens in its private home; logs may remain after destroy."
@@ -1464,6 +2292,20 @@ impl ResolvedInput {
             rows: spec.rows(),
             cols: spec.cols(),
             capabilities: spec.capabilities_with_preflight(preflight),
+            managed: self.managed.as_ref().map(|managed| ManagedPlan {
+                resource: managed.resource.clone(),
+                target_ref: managed_target_ref(None, &managed.host_root),
+                source_mode: managed.source.as_str(),
+                name: managed.name.clone(),
+                entry: managed.entry.clone(),
+                modules: managed.modules.clone(),
+                trigger: managed.trigger.clone(),
+                tests: managed.tests.clone(),
+                config_digest: managed.config_digest.clone(),
+                capabilities: managed.capabilities.clone(),
+                preflight_ok: managed.preflight_errors.is_empty(),
+                preflight_errors: managed.preflight_errors.clone(),
+            }),
             agent_tty: preflight.map(|report| serde_json::to_value(report).unwrap_or(Value::Null)),
         }
     }
@@ -1701,6 +2543,8 @@ pub struct Sandbox {
     /// Plugin name -> directory inside this sandbox (or the linked source
     /// directory), used to attribute start-up, callback timings and reloads.
     pub plugin_roots: Vec<(String, PathBuf)>,
+    /// Native managed experiment runtime summary, when configured.
+    pub managed: Option<ManagedRuntime>,
     /// Init commands shared by the main instance and test-runner
     /// subprocesses (R12).
     pub test_args: Vec<String>,
@@ -1970,6 +2814,12 @@ async fn launch(
     ui: &Arc<UiRuntime>,
 ) -> Result<Sandbox, (&'static str, String)> {
     let mode = plan.mode;
+    if let Some(managed) = &resolved.managed
+        && !managed.preflight_errors.is_empty()
+    {
+        return Err(("managed_preflight", managed.preflight_errors.join("; ")));
+    }
+    let mut managed_actual_root: Option<PathBuf> = None;
     let root_path = pending
         .root
         .as_ref()
@@ -2060,23 +2910,14 @@ async fn launch(
                 let dest_dir = root_path.join("custom");
                 std::fs::create_dir_all(&dest_dir)
                     .map_err(|e| format!("cannot create {}: {e}", dest_dir.display()))?;
-                let entry = dest_dir.join("init.lua");
-                match &resolved.config_path {
-                    Some(source) => {
-                        let source = source.clone();
-                        copy_to_private(&source, &entry, &source, &root_path)?;
-                    }
-                    None => {
-                        std::fs::write(&entry, GENERATED_CUSTOM_INIT)
-                            .map_err(|e| format!("cannot write {}: {e}", entry.display()))?;
-                    }
-                }
+                let entry_path = dest_dir.join("init.lua");
                 let plugin_source = resolved.plugin_source;
                 let plugins_root = root_path.join("plugins");
                 if plugin_source == PluginSource::Copy {
                     std::fs::create_dir_all(&plugins_root)
                         .map_err(|e| format!("cannot create {}: {e}", plugins_root.display()))?;
                 }
+                let mut final_plugin_dirs: Vec<PathBuf> = Vec::new();
                 for (index, dir) in resolved.plugin_dirs.iter().enumerate() {
                     let source = dir.clone();
                     let dir_name = format!("plugin-{index}");
@@ -2092,17 +2933,58 @@ async fn launch(
                             copy_to_private(&source, &dest, &source, &root_path)?;
                             plugin_roots.push((label, dest.clone()));
                             runtime_paths.push(dest.display().to_string());
+                            final_plugin_dirs.push(dest);
                         }
                         PluginSource::Link => {
                             plugin_roots.push((label, source.clone()));
                             runtime_paths.push(source.display().to_string());
+                            final_plugin_dirs.push(source);
+                        }
+                    }
+                }
+                if let Some(managed) = &resolved.managed {
+                    let target_root = final_plugin_dirs
+                        .get(managed.plugin_index)
+                        .cloned()
+                        .ok_or_else(|| "managed target plugin directory is missing".to_string())?;
+                    let target_display = target_root.display().to_string();
+                    if !runtime_paths.iter().any(|path| path == &target_display) {
+                        runtime_paths.push(target_display);
+                    }
+                    let resource_display = managed.resource_root.display().to_string();
+                    if !runtime_paths.iter().any(|path| path == &resource_display) {
+                        runtime_paths.push(resource_display);
+                    }
+                    plugin_roots.push((
+                        "nvim-pilot-runtime".to_string(),
+                        managed.resource_root.clone(),
+                    ));
+                    if let Some(rx) = &managed.rx_src {
+                        envs.push(("NVIM_PILOT_DEBUG_RX_SRC".into(), rx.display().to_string()));
+                    } else {
+                        return Err("managed experiment requires rxlua (rx.lua 0.0.3)".to_string());
+                    }
+                    let script = managed_init_script(managed, &target_root)?;
+                    std::fs::write(&entry_path, script)
+                        .map_err(|e| format!("cannot write {}: {e}", entry_path.display()))?;
+                    managed_actual_root = Some(target_root);
+                } else {
+                    match &resolved.config_path {
+                        Some(source) => {
+                            let source = source.clone();
+                            copy_to_private(&source, &entry_path, &source, &root_path)?;
+                        }
+                        None => {
+                            std::fs::write(&entry_path, GENERATED_CUSTOM_INIT).map_err(|e| {
+                                format!("cannot write {}: {e}", entry_path.display())
+                            })?;
                         }
                     }
                 }
                 args.push("-u".into());
-                args.push(entry.display().to_string());
+                args.push(entry_path.display().to_string());
                 test_args.push("-u".into());
-                test_args.push(entry.display().to_string());
+                test_args.push(entry_path.display().to_string());
             }
             SandboxMode::Bisect => {
                 let plugins_root = root_path.join("plugins");
@@ -2183,6 +3065,12 @@ async fn launch(
         // text is ever interpolated into an Ex command.
         pre_cmds.push(
             "lua vim.opt.runtimepath:prepend(vim.json.decode(vim.env.NVIM_PILOT_DEBUG_RUNTIME_PATHS))"
+                .to_string(),
+        );
+    }
+    if resolved.managed.is_some() {
+        pre_cmds.push(
+            "lua if vim.env.NVIM_PILOT_DEBUG_RX_SRC and vim.env.NVIM_PILOT_DEBUG_RX_SRC ~= '' then package.path = vim.env.NVIM_PILOT_DEBUG_RX_SRC .. '/?.lua;' .. vim.env.NVIM_PILOT_DEBUG_RX_SRC .. '/?/init.lua;' .. package.path end"
                 .to_string(),
         );
     }
@@ -2740,6 +3628,97 @@ async fn launch(
         ));
     }
 
+    let managed_runtime = if let Some(managed) = &resolved.managed {
+        let actual_root = managed_actual_root.clone().ok_or_else(|| {
+            (
+                "managed",
+                "managed target root was not prepared".to_string(),
+            )
+        })?;
+        let params = serde_json::to_string(&serde_json::json!({"target": managed.name}))
+            .unwrap_or_else(|_| "{}".to_string());
+        let raw = client
+            .execute_lua_bounded(
+                MANAGED_VERIFY_LUA,
+                vec![rmpv::Value::from(params)],
+                Duration::from_secs(10),
+            )
+            .await
+            .map_err(|error| ("managed", format!("managed verification failed: {error}")))?;
+        let value = convert_nvim_value_to_json(raw).map_err(|error| {
+            (
+                "managed",
+                format!("managed verification result invalid: {error}"),
+            )
+        })?;
+        let details: Value = match &value {
+            Value::String(text) => serde_json::from_str(text).unwrap_or(Value::Null),
+            other => other.clone(),
+        };
+        let expected_root = std::fs::canonicalize(&actual_root).unwrap_or(actual_root.clone());
+        let failure = if let Some(error) = details.get("error").and_then(Value::as_str) {
+            Some(error.to_string())
+        } else if let Some(error) = details.get("managed_error").and_then(Value::as_str) {
+            Some(format!("managed init error: {error}"))
+        } else if details.get("ready").and_then(Value::as_bool) != Some(true) {
+            Some("managed init did not mark Cockpit ready".to_string())
+        } else if details.get("initialized").and_then(Value::as_bool) != Some(true) {
+            Some("embedded Cockpit is not initialized in the managed experiment".to_string())
+        } else if details.get("shutdown").and_then(Value::as_bool) == Some(true) {
+            Some("embedded Cockpit is shut down".to_string())
+        } else if details.get("target_state").and_then(Value::as_str) != Some("active") {
+            Some(format!(
+                "managed target state is {:?}, expected active (run={:?}, failure={:?})",
+                details.get("target_state"),
+                details.get("run_status"),
+                details.get("failure_status")
+            ))
+        } else if details.get("has_failure").and_then(Value::as_bool) == Some(true) {
+            Some(format!(
+                "managed target reported failure {:?}",
+                details.get("failure_status")
+            ))
+        } else if details.get("run_status").and_then(Value::as_str) != Some("ok") {
+            Some(format!(
+                "initial managed setup run status is {:?}, expected ok",
+                details.get("run_status")
+            ))
+        } else {
+            let reported = details
+                .get("target_root")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+                .and_then(|path| std::fs::canonicalize(path).ok());
+            if reported.as_deref() != Some(expected_root.as_path()) {
+                Some(format!(
+                    "Cockpit target root does not match the managed root (reported {:?})",
+                    details.get("target_root")
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(message) = failure {
+            let _ = client.disconnect().await;
+            return Err(("managed", message));
+        }
+        Some(ManagedRuntime {
+            target_ref: managed_target_ref(Some(id), &expected_root),
+            target_actual_root: expected_root,
+            source_mode: managed.source.as_str(),
+            name: managed.name.clone(),
+            entry: managed.entry.clone(),
+            modules: managed.modules.clone(),
+            trigger: managed.trigger.clone(),
+            tests: managed.tests.clone(),
+            config_digest: managed.config_digest.clone(),
+            resource: managed.resource.clone(),
+            capabilities: managed.capabilities.clone(),
+        })
+    } else {
+        None
+    };
+
     Ok(Sandbox {
         id: id.to_string(),
         spec: spec.clone(),
@@ -2750,6 +3729,7 @@ async fn launch(
         root: pending.root.take(),
         startuptime_path,
         plugin_roots,
+        managed: managed_runtime,
         test_args,
         envs,
         ui: Arc::clone(ui),
@@ -2895,6 +3875,11 @@ impl Sandbox {
             .await
             .map_err(|e| e.to_string())?;
         convert_nvim_value_to_json(raw).map_err(|e| e.to_string())
+    }
+
+    /// Redacted managed-experiment summary reported after creation.
+    pub fn managed_summary(&self) -> Option<serde_json::Value> {
+        self.managed.as_ref().map(ManagedRuntime::summary)
     }
 
     /// Target description used in evidence envelopes.

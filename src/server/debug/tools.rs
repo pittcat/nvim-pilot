@@ -692,6 +692,9 @@ pub struct SandboxRequest {
     pub rows: Option<u16>,
     /// Grid/terminal columns (default 80, maximum 500)
     pub cols: Option<u16>,
+    /// Native managed experiment (embedded Cockpit + nvim-pilot.toml target)
+    #[serde(default)]
+    pub managed: Option<super::sandbox::ManagedSpec>,
     /// Removed legacy terminal selection field; rejected before side effects
     #[serde(default)]
     pub terminal: Option<super::sandbox::TerminalSelection>,
@@ -1796,7 +1799,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "debug_sandbox",
-        description = "Runs configuration: manage isolated Neovim instances owned by this server (plan/create/list/destroy/reload) and run, compare or test fixed steps in them. Data fidelity: seed_data_from copies a host XDG data directory into private XDG, data_dirs adds host data directories to the runtimepath in place (not read-only, isolation_not_guaranteed=true); network is disabled by default (allow_network=false, best-effort proxy/GIT_* boundary, not a security isolation boundary); network_allowed is reported in plan and result. Startup timeout defaults to 60000 ms (maximum 180000 ms); idle TTL defaults to 900000 ms and every successful call renews it, list reports remaining_ms and expired. custom mode config_path is optional (generated minimal entry) and plugin_source is copy (default) or link (isolation_not_guaranteed=true). Copied or linked configuration, and clean/minimal runs with seed_data_from or data_dirs, require confirm_trusted=true plus trust_digest equal to the recomputed plan digest; steps may execute arbitrary Lua and Ex commands with side effects (lua, command, reload, keys, tests, screen). After a restart, read-only action list_orphans lists leftover experiment directories with reasons and, for reclaimable ones, short-lived session-bound cleanup_digest; cleanup_orphan requires confirm_cleanup=true, candidate_id and cleanup_digest from that listing, re-verifies ownership/record/process/mount/lock, never kills processes and refuses active or ambiguous candidates. The working instance is not modified",
+        description = "Runs configuration: manage isolated Neovim instances owned by this server (plan/create/list/destroy/reload) and run, compare or test fixed steps in them. Data fidelity: seed_data_from copies a host XDG data directory into private XDG, data_dirs adds host data directories to the runtimepath in place (not read-only, isolation_not_guaranteed=true); network is disabled by default (allow_network=false, best-effort proxy/GIT_* boundary, not a security isolation boundary); network_allowed is reported in plan and result. Startup timeout defaults to 60000 ms (maximum 180000 ms); idle TTL defaults to 900000 ms and every successful call renews it, list reports remaining_ms and expired. custom mode config_path is optional (generated minimal entry) and plugin_source is copy (default) or link (isolation_not_guaranteed=true). Copied or linked configuration, and clean/minimal runs with seed_data_from or data_dirs, require confirm_trusted=true plus trust_digest equal to the recomputed plan digest; steps may execute arbitrary Lua and Ex commands with side effects (lua, command, reload, keys, tests, screen). Pass managed {target, config, name, trigger, modules} with mode=custom (or omitted) to start a native managed experiment through the bundled Cockpit runtime; plans report a redacted resource identity, target_ref, source mode and capabilities, and creation requires Neovim >= 0.13.0 with rxlua in the runtime .lux tree (failure reclaims the experiment while ordinary experiments keep working). After a restart, read-only action list_orphans lists leftover experiment directories with reasons and, for reclaimable ones, short-lived session-bound cleanup_digest; cleanup_orphan requires confirm_cleanup=true, candidate_id and cleanup_digest from that listing, re-verifies ownership/record/process/mount/lock, never kills processes and refuses active or ambiguous candidates. The working instance is not modified",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Debug: sandbox", read_only_hint = false)
     )]
@@ -1831,6 +1834,7 @@ impl NvimPilotServer {
             ui_backend,
             rows,
             cols,
+            managed,
             terminal,
             image_id,
             artifact_id,
@@ -1997,6 +2001,7 @@ impl NvimPilotServer {
                     ui_backend,
                     rows,
                     cols,
+                    managed,
                 };
                 let resolved = resolve(&spec).map_err(invalid_params)?;
                 let preflight = if spec.ui_backend() == super::sandbox::UiBackend::AgentTty {
@@ -2131,6 +2136,7 @@ impl NvimPilotServer {
                     )
                 })?;
                 let target = sandbox.target_value();
+                let managed_summary = sandbox.managed_summary();
                 let pid = sandbox.pid;
                 let ui_backend_name = spec.ui_backend().as_str();
                 let private_root = sandbox.root_path().map(|root| root.display().to_string());
@@ -2143,23 +2149,24 @@ impl NvimPilotServer {
                     Some(plan.trust_digest.clone()),
                 );
                 self.debug_session.insert_sandbox(handle);
-                tool_result(envelope(
-                    target,
-                    json!({
-                        "experiment_id": id,
-                        "status": "ready",
-                        "pid": pid,
-                        "private_root": private_root,
-                        "network_allowed": plan.network_allowed,
-                        "isolation_not_guaranteed": plan.isolation_not_guaranteed,
-                        "ttl_ms": plan.ttl_ms,
-                        "ui_backend": ui_backend_name,
-                        "capabilities": plan.capabilities,
-                        "plan": plan,
-                    }),
-                    Vec::new(),
-                    None,
-                ))
+                let mut created = json!({
+                    "experiment_id": id,
+                    "status": "ready",
+                    "pid": pid,
+                    "private_root": private_root,
+                    "network_allowed": plan.network_allowed,
+                    "isolation_not_guaranteed": plan.isolation_not_guaranteed,
+                    "ttl_ms": plan.ttl_ms,
+                    "ui_backend": ui_backend_name,
+                    "capabilities": plan.capabilities,
+                    "plan": plan,
+                });
+                if let Some(managed) = managed_summary
+                    && let Some(object) = created.as_object_mut()
+                {
+                    object.insert("managed".to_string(), managed);
+                }
+                tool_result(envelope(target, created, Vec::new(), None))
             }
             SandboxAction::List => tool_result(envelope(
                 session_target,

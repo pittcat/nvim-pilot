@@ -33,27 +33,67 @@ local function new_scope()
 end
 
 M.scope = nil
+M._external_scope = false
 M.state = { ready = false, title = "{{ project_name }}", selected = 1, items = { "One", "Two", "Three" } }
 
---- Create or replace the managed scope and mark the target ready.
-function M.setup(opts)
-  opts = opts or {}
-  if M.scope then
-    M.teardown()
+local function scope_resource_count(scope)
+  if not scope then
+    return 0
   end
-  local scope = new_scope()
-  scope:add("state", "items", function()
+  if type(scope.resources) == "table" then
+    return #scope.resources
+  end
+  if type(scope.entries) == "table" then
+    return #scope.entries
+  end
+  return 0
+end
+
+local function register_state(scope, add)
+  add(scope, "state", "items", function()
     M.state.items = {}
   end)
-  scope:add("state", "selection", function()
+  add(scope, "state", "selection", function()
     M.state.selected = 1
   end)
-  scope:add("state", "ready", function()
+  add(scope, "state", "ready", function()
     M.state.ready = false
   end)
-  M.scope = scope
-  M.state.title = opts.title or "{{ project_name }}"
-  M.state.selected = opts.selected or M.state.selected or 1
+end
+
+--- Create or replace the managed scope and mark the target ready.
+--- Accepts either plain options (standalone use) or a Cockpit scope
+--- (`setup(scope, previous_state)`), so the same module works as a managed
+--- Cockpit target entry.
+function M.setup(opts, previous_state)
+  opts = opts or {}
+  local external_scope = type(opts) == "table"
+    and type(opts.register) == "function"
+    and type(opts.is_active) == "function"
+    and opts
+    or nil
+  local options = external_scope and {} or opts
+  if M.scope and not M._external_scope then
+    M.teardown()
+  end
+  local previous = type(previous_state) == "table" and previous_state or {}
+  local selected = options.selected or previous.selected or M.state.selected or 1
+  if external_scope then
+    M.scope = external_scope
+    M._external_scope = true
+    register_state(external_scope, function(scope, kind, id, release)
+      scope:register(kind, id, release)
+    end)
+  else
+    local scope = new_scope()
+    register_state(scope, function(target_scope, kind, id, release)
+      target_scope:add(kind, id, release)
+    end)
+    M.scope = scope
+    M._external_scope = false
+  end
+  M.state.title = options.title or "{{ project_name }}"
+  M.state.selected = selected
   M.state.ready = true
   return M.snapshot()
 end
@@ -65,18 +105,23 @@ function M.snapshot()
     title = M.state.title,
     selected = M.state.selected,
     items = vim.deepcopy(M.state.items),
-    resources = M.scope and #M.scope.resources or 0,
+    resources = scope_resource_count(M.scope),
   }
 end
 
 --- Release managed resources in reverse order and reset the lifecycle state.
 function M.teardown()
-  if not M.scope then
+  local scope = M.scope
+  if not scope then
     M.state.ready = false
     return true, {}
   end
-  local ok, failures = M.scope:release_all()
+  local ok, failures = true, {}
+  if not M._external_scope and type(scope.release_all) == "function" then
+    ok, failures = scope:release_all()
+  end
   M.scope = nil
+  M._external_scope = false
   M.state.ready = false
   return ok, failures
 end

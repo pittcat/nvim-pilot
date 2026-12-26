@@ -175,6 +175,8 @@ printf 'license\n' >"$resources_stage/LICENSE"
 printf 'notice\n' >"$resources_stage/NOTICE"
 printf -- '---\nname: nvim-pilot\n---\n' >"$resources_stage/skills/nvim-pilot/SKILL.md"
 printf -- '---\nname: nvim-forge\n---\n' >"$resources_stage/skills/nvim-forge/SKILL.md"
+mkdir -p "$resources_stage/plugin"
+printf -- '-- plugin entry\n' >"$resources_stage/plugin/nvim_pilot_cockpit.lua"
 tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$resources_stage" .
 (
   cd "$assets"

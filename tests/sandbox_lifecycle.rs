@@ -1219,3 +1219,138 @@ async fn active_services_pid_reuse_corrupt_records_and_changed_directories_are_r
     assert!(status_b.success());
     Ok(())
 }
+
+fn write_managed_lifecycle_project(
+    root: &Path,
+    module: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(root.join("lua").join(module))?;
+    std::fs::write(
+        root.join("lua").join(module).join("init.lua"),
+        r#"
+local M = {}
+function M.setup(scope, previous_state)
+  M.scope = scope
+  M.count = (type(previous_state) == "table" and tonumber(previous_state.count)) or 0
+  scope:register("state", "managed", function() end)
+end
+function M.snapshot()
+  return { ready = true, count = M.count or 0 }
+end
+return M
+"#,
+    )?;
+    std::fs::write(
+        root.join("nvim-pilot.toml"),
+        format!(
+            "schema_version = 1\n\n[dev]\ntrigger = \"agent\"\n\n[targets.{module}]\nroot = \".\"\nentry = \"{module}\"\nmodules = [\"{module}\"]\ntests = [\"smoke\"]\n"
+        ),
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn managed_experiment_lifecycle_leaves_no_process_or_directory_residue()
+-> Result<(), Box<dyn std::error::Error>> {
+    let isolated = tempfile::tempdir()?;
+    let temp_root = isolated.path().to_path_buf();
+    let data_root = isolated.path().join("data");
+    std::fs::create_dir_all(&data_root)?;
+    let project = isolated.path().join("managed-project");
+    write_managed_lifecycle_project(&project, "managed_lifecycle")?;
+    let temp_dir = temp_root.to_string_lossy().into_owned();
+    let data_dir = data_root.to_string_lossy().into_owned();
+    let forge_env = format!(
+        "{}:{}",
+        env!("CARGO_MANIFEST_DIR"),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let envs = [
+        ("TMPDIR", temp_dir.as_str()),
+        ("XDG_DATA_HOME", data_dir.as_str()),
+        ("PATH", forge_env.as_str()),
+    ];
+    let mut session =
+        McpSession::start_with_options(&["--connect", "manual"], &envs, Some(isolated.path()))
+            .await?;
+
+    let plan_args = json!({
+        "action": "plan",
+        "mode": "custom",
+        "managed": { "target": project }
+    });
+    let plan = raw_call(&mut session, "debug_sandbox", plan_args).await?;
+    let planned = &plan["data"]["plan"];
+    assert_eq!(
+        planned["managed"]["source_mode"],
+        json!("copy"),
+        "{planned}"
+    );
+    assert_eq!(planned["managed"]["preflight_ok"], json!(true), "{planned}");
+    assert_eq!(planned["requires_confirmation"], json!(true));
+    assert!(
+        !planned["managed"]["target_ref"]
+            .as_str()
+            .unwrap_or("")
+            .contains(project.to_string_lossy().as_ref())
+    );
+
+    let created = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({
+            "action": "create",
+            "mode": "custom",
+            "managed": { "target": project },
+            "confirm_trusted": true,
+            "trust_digest": planned["trust_digest"]
+        }),
+    )
+    .await?;
+    assert_eq!(created["data"]["status"], json!("ready"), "{created}");
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pid = created["data"]["pid"].as_u64().unwrap() as u32;
+    let root = created["data"]["private_root"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(created["data"]["managed"]["target_source"], json!("copy"));
+    assert!(
+        process_exists(pid),
+        "managed child must be alive while ready"
+    );
+    let dirs = sandbox_dirs(&temp_root)?;
+    assert_eq!(dirs.len(), 1, "expected one isolated sandbox dir: {dirs:?}");
+    assert!(project.join("lua/managed_lifecycle/init.lua").is_file());
+
+    let destroyed = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "destroy", "experiment_id": id }),
+    )
+    .await?;
+    assert_eq!(destroyed["data"]["status"], json!("closed"), "{destroyed}");
+    assert_eq!(
+        destroyed["data"]["cleanup"]["process_reaped"],
+        json!(true),
+        "{destroyed}"
+    );
+    assert_eq!(
+        destroyed["data"]["cleanup"]["directory_removed"],
+        json!(true),
+        "{destroyed}"
+    );
+    assert!(
+        !process_exists(pid),
+        "managed child left running after destroy"
+    );
+    assert!(!Path::new(&root).exists(), "managed directory left behind");
+    assert!(sandbox_dirs(&temp_root)?.is_empty());
+    let listed = raw_call(&mut session, "debug_sandbox", json!({ "action": "list" })).await?;
+    assert_eq!(listed["data"]["experiments"], json!([]));
+    session.close_stdin_and_wait().await?;
+    Ok(())
+}

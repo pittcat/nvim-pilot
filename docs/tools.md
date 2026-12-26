@@ -700,9 +700,9 @@ markers. Truncated responses never claim to be complete.
     `bisect`), `config_path`, `plugin_dirs`, `files`, `plugins`, `label`,
     `confirm_trusted`, `trust_digest`, `steps`, `timeout_ms`,
     `seed_data_from`, `data_dirs`, `allow_network`, `startup_timeout_ms`,
-    `ttl_ms`, `plugin_source`, `module_prefixes`, `setup`, `ui_backend`
-    (`temporary` default, `persistent`, `agent_tty`), `rows` (default 24,
-    maximum 200), `cols` (default 80, maximum 500), `terminal` (removed
+    `ttl_ms`, `plugin_source`, `module_prefixes`, `setup`, `managed`,
+    `ui_backend` (`temporary` default, `persistent`, `agent_tty`), `rows`
+    (default 24, maximum 200), `cols` (default 80, maximum 500), `terminal` (removed
     legacy field, rejected), `image_id`, `artifact_id`, `capture_on_failure`,
     `control_key`, `keys`, `key_mode`, `idle_ms`, `cursor`, `limit`
   - Returns: the plan with entry points, risks, `trust_digest`,
@@ -731,6 +731,20 @@ markers. Truncated responses never claim to be complete.
       verified to stay inside the private directory. Runtime paths reach
       Neovim as a structured environment list, never interpolated into an
       Ex command.
+    - **Managed experiments**: `managed` ({target, config, name, trigger,
+      modules}) requires `mode: "custom"` (or omitted) and loads the target
+      project declared in `nvim-pilot.toml` through the bundled Cockpit
+      runtime, with trigger values agent or editor. Plans include the redacted
+      `managed` section (resource identity kind/version/digest, `target_ref`,
+      `source_mode` copy/link, entry, modules, trigger, tests,
+      `config_digest`, `capabilities` and preflight errors). Managed creation
+      requires Neovim 0.13.0 or newer and rxlua (`rx.lua` 0.0.3) in the
+      runtime `.lux` tree; missing requirements fail creation without starting
+      the child while ordinary experiments remain available. A successful
+      create reports the redacted target identifier, source mode and
+      capabilities; linked targets are not isolated from host edits. Create
+      failures, TTL expiry and destroy shut the Cockpit down and reclaim the
+      process and private directory.
     - **Data fidelity**: `user_config` and `custom` can load host plugins
       without the network. `seed_data_from` copies a host XDG data
       directory (containing `lazy/` and `lazy-lock.json`) into the private

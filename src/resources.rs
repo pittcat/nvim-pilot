@@ -44,6 +44,7 @@ pub const REQUIRED_FILES: &[&str] = &[
     "NOTICE",
     "skills/nvim-pilot/SKILL.md",
     "skills/nvim-forge/SKILL.md",
+    "plugin/nvim_pilot_cockpit.lua",
 ];
 
 /// One file recorded in the bundle manifest.
@@ -366,6 +367,7 @@ pub fn collect_bundle_files(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Re
     add_dir("forge/src")?;
     add_dir("lua")?;
     add_dir("skills")?;
+    add_dir("plugin")?;
     for explicit in [
         "forge/pyproject.toml",
         "forge/uv.lock",
@@ -1069,6 +1071,45 @@ pub enum ResourceCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+/// Identity of a runtime tree: `(kind, version, bundle_sha256)`.
+///
+/// Installed bundles record their manifest; source checkouts compute the same
+/// digest over the files the packer would include.
+pub fn bundle_identity(root: &Path) -> Result<(String, String, String), ResourceError> {
+    let manifest_path = root.join(MANIFEST_FILE);
+    if manifest_path.is_file() {
+        let bytes = fs::read(&manifest_path)
+            .map_err(|error| io_error("io", "read resource manifest", error))?;
+        let manifest: ResourceManifest = serde_json::from_slice(&bytes).map_err(|error| {
+            ResourceError::new(
+                "invalid_manifest",
+                format!("cannot parse resource manifest: {error}"),
+            )
+        })?;
+        if manifest.schema_version != MANIFEST_SCHEMA {
+            return Err(ResourceError::new(
+                "invalid_manifest",
+                format!(
+                    "resource manifest schema {:?} is not {MANIFEST_SCHEMA:?}",
+                    manifest.schema_version
+                ),
+            ));
+        }
+        return Ok((
+            "installed".to_string(),
+            manifest.version,
+            manifest.bundle_sha256,
+        ));
+    }
+    let files = collect_bundle_files(root)?;
+    let manifest = build_manifest(&files)?;
+    Ok((
+        "source".to_string(),
+        manifest.version,
+        manifest.bundle_sha256,
+    ))
 }
 
 #[cfg(test)]

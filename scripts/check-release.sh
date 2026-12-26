@@ -242,7 +242,7 @@ cmd_assets() {
   tar -tzf "$resources_archive" | sed 's#^\./##' >"$dir/.resources-list.$$" || fail "cannot list $resources_name"
   for required in manifest.json forge/pyproject.toml forge/uv.lock forge/src/nvim_forge/__init__.py \
       lua/nvim-pilot/init.lua lua/nvim-pilot/cockpit/init.lua lux.toml lux.lock LICENSE NOTICE \
-      skills/nvim-pilot/SKILL.md skills/nvim-forge/SKILL.md; do
+      skills/nvim-pilot/SKILL.md skills/nvim-forge/SKILL.md plugin/nvim_pilot_cockpit.lua; do
     grep -qx "$required" "$dir/.resources-list.$$" \
       || { rm -f "$dir/.resources-list.$$"; fail "resource archive $resources_name lacks $required"; }
   done

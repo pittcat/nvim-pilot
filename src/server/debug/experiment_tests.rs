@@ -10095,3 +10095,557 @@ async fn theme_get_screen_isolates_sessions_and_reports_capability_and_lease() -
     other_service.cancel().await?;
     Ok(())
 }
+
+// =============================================================================
+// Plan 2 U3: native managed experiments
+// =============================================================================
+
+fn managed_module_source() -> &'static str {
+    r#"
+local M = {}
+
+local function resources(scope)
+  if scope and type(scope.entries) == "table" then
+    return #scope.entries
+  end
+  return 0
+end
+
+function M.setup(scope, previous_state)
+  M.scope = scope
+  M.count = (type(previous_state) == "table" and tonumber(previous_state.count)) or 0
+  scope:register("state", "managed_demo", function() end)
+end
+
+function M.snapshot()
+  return {
+    ready = true,
+    count = M.count or 0,
+    resources = resources(M.scope),
+    revision = "r1",
+  }
+end
+
+return M
+"#
+}
+
+fn write_managed_project(
+    root: &std::path::Path,
+    module: &str,
+    body: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(root.join("lua").join(module))?;
+    std::fs::write(root.join("lua").join(module).join("init.lua"), body)?;
+    std::fs::write(
+        root.join("nvim-pilot.toml"),
+        format!(
+            "schema_version = 1\n\n[dev]\ntrigger = \"agent\"\n\n[targets.{module}]\nroot = \".\"\nentry = \"{module}\"\nmodules = [\"{module}\"]\ntests = [\"smoke\"]\n"
+        ),
+    )?;
+    Ok(())
+}
+
+fn install_unpacked_runtime_resources_without_rx(
+    xdg_data_home: &std::path::Path,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let version = env!("CARGO_PKG_VERSION");
+    let base = xdg_data_home.join("nvim-pilot").join("resources");
+    let bundle = base.join(version);
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    crate::resources::pack_to_dir(&repo, &bundle)?;
+    let manifest_bytes = std::fs::read(bundle.join("manifest.json"))?;
+    let manifest: Value = serde_json::from_slice(&manifest_bytes)?;
+    let pointer = json!({
+        "version": version,
+        "sha256": crate::resources::sha256_hex(&manifest_bytes),
+        "bundle_sha256": manifest["bundle_sha256"],
+    });
+    std::fs::write(
+        base.join("current.json"),
+        serde_json::to_vec_pretty(&pointer)?,
+    )?;
+    Ok(bundle)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_managed_sandbox_copy_and_link_report_redacted_target_and_cleanup() -> TestResult {
+    let _serial = serial();
+    let xdg = token_dir("managed-xdg");
+    let service = mcp_service_with_env(&[("XDG_DATA_HOME", xdg.path().to_str().unwrap())]).await;
+    let project = token_dir("managed-project");
+    write_managed_project(project.path(), "managed_demo", managed_module_source())?;
+    let host_root = project.path().canonicalize()?;
+    let host_file = host_root.join("lua/managed_demo/init.lua");
+    let original = std::fs::read_to_string(&host_file)?;
+    let original_lines: Vec<&str> = original.lines().collect();
+
+    // Plan (copy mode) reports identity, config summary and capabilities
+    // without exposing the absolute target path.
+    let plan = call(
+        &service,
+        "debug_sandbox",
+        json!({
+            "action": "plan",
+            "mode": "custom",
+            "managed": { "target": project.path() }
+        }),
+    )
+    .await?;
+    let plan_data = &plan["data"]["plan"];
+    let managed = &plan_data["managed"];
+    assert_eq!(managed["source_mode"], json!("copy"), "{managed}");
+    assert_eq!(managed["name"], json!("managed_demo"));
+    assert_eq!(managed["entry"], json!("managed_demo"));
+    assert_eq!(managed["modules"], json!(["managed_demo"]));
+    assert_eq!(managed["trigger"], json!("agent"));
+    assert_eq!(managed["tests"], json!(["smoke"]));
+    assert_eq!(managed["preflight_ok"], json!(true), "{managed}");
+    assert!(array(&managed["preflight_errors"]).is_empty());
+    assert!(
+        managed["target_ref"]
+            .as_str()
+            .unwrap()
+            .starts_with("managed:"),
+        "{managed}"
+    );
+    assert!(
+        !managed["target_ref"]
+            .as_str()
+            .unwrap()
+            .contains(host_root.to_string_lossy().as_ref()),
+        "target_ref leaks the absolute path: {managed}"
+    );
+    assert_eq!(
+        managed["config_digest"].as_str().unwrap().len(),
+        64,
+        "{managed}"
+    );
+    assert_eq!(managed["capabilities"]["hot_reload"], json!(true));
+    assert_eq!(managed["capabilities"]["watch"], json!(false));
+    assert_eq!(managed["capabilities"]["rx_available"], json!(true));
+    assert_eq!(managed["resource"]["kind"], json!("source"));
+    assert_eq!(
+        managed["resource"]["version"],
+        json!(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(managed["resource"]["digest"].as_str().unwrap().len(), 64);
+    assert!(
+        !managed
+            .to_string()
+            .contains(host_root.to_string_lossy().as_ref())
+    );
+    assert_eq!(plan_data["requires_confirmation"], json!(true));
+    assert_eq!(plan_data["executes_user_code"], json!(true));
+
+    // Trigger override is reflected in a distinct plan digest.
+    let editor_plan = call(
+        &service,
+        "debug_sandbox",
+        json!({
+            "action": "plan",
+            "mode": "custom",
+            "managed": { "target": project.path(), "trigger": "editor" }
+        }),
+    )
+    .await?;
+    assert_eq!(
+        editor_plan["data"]["plan"]["managed"]["trigger"],
+        json!("editor")
+    );
+    assert_eq!(
+        editor_plan["data"]["plan"]["managed"]["capabilities"]["watch"],
+        json!(true)
+    );
+    assert_ne!(
+        editor_plan["data"]["plan"]["trust_digest"],
+        plan_data["trust_digest"]
+    );
+
+    // Create copy-mode experiment.
+    let created = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "managed": { "target": project.path() },
+            "confirm_trusted": true
+        }),
+    )
+    .await?;
+    assert_eq!(created["data"]["status"], json!("ready"), "{created}");
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pid = created["data"]["pid"].as_u64().unwrap() as u32;
+    let private_root = created["data"]["private_root"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created_managed = &created["data"]["managed"];
+    assert_eq!(created_managed["target_source"], json!("copy"));
+    assert_eq!(created_managed["target_name"], json!("managed_demo"));
+    assert_eq!(created_managed["capabilities"]["hot_reload"], json!(true));
+    assert!(
+        created_managed["target_ref"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("managed:{id}:"))
+    );
+    assert!(
+        !created_managed["target_ref"]
+            .as_str()
+            .unwrap()
+            .contains(host_root.to_string_lossy().as_ref())
+    );
+    assert!(!created_managed.to_string().contains(&private_root));
+
+    // Experiment PIDs never appear in normal instance discovery.
+    let instances = call(&service, "list_instances", json!({ "all": true })).await?;
+    let listed = instances
+        .get("instances")
+        .or_else(|| instances.pointer("/data/instances"))
+        .expect("list_instances payload");
+    for instance in array(listed) {
+        assert_ne!(instance["pid"].as_u64(), Some(u64::from(pid)));
+        assert!(
+            !instance["target"].as_str().unwrap_or("").contains(&id),
+            "sandbox leaked into instance discovery: {instance}"
+        );
+    }
+
+    // The copy target is a private copy with the original file content.
+    let status = run(
+        &service,
+        &id,
+        json!([{
+            "type": "lua",
+            "code": "local c=require('nvim-pilot.cockpit'); local s=c.status(); local t=s.targets['managed_demo']; local run=t.last_run_id and c.runs.get(t.last_run_id) or nil; return { root=t.root, state=t.state, last_run_id=t.last_run_id, run_status=run and run.status or nil, resources=t.active_resources }"
+        }]),
+    )
+    .await?;
+    let info = &status["data"]["run"]["steps"][0]["result"]["returned"];
+    assert_eq!(info["state"], json!("active"), "{info}");
+    assert_eq!(info["run_status"], json!("ok"), "{info}");
+    assert_eq!(info["resources"], json!(1), "{info}");
+    let copy_root = info["root"].as_str().unwrap().to_string();
+    assert_ne!(copy_root, host_root.to_string_lossy());
+    let private_root_canonical = std::fs::canonicalize(&private_root)
+        .unwrap_or_else(|_| std::path::PathBuf::from(&private_root));
+    assert!(
+        std::path::Path::new(&copy_root).starts_with(&private_root_canonical),
+        "copy root {copy_root} not under private root {}",
+        private_root_canonical.display()
+    );
+
+    // Host edits after creation do not change the private copy.
+    std::fs::write(&host_file, format!("{original}\n-- host mutation\n"))?;
+    let read_back = run(
+        &service,
+        &id,
+        json!([{
+            "type": "lua",
+            "code": "local c=require('nvim-pilot.cockpit'); local root=c.status().targets['managed_demo'].root; return vim.fn.readfile(root .. '/lua/managed_demo/init.lua')"
+        }]),
+    )
+    .await?;
+    let copied_lines: Vec<String> =
+        serde_json::from_value(read_back["data"]["run"]["steps"][0]["result"]["returned"].clone())?;
+    let copied_text = copied_lines.join("\n");
+    assert!(copied_text.contains("ready = true"), "{copied_text}");
+    assert!(!copied_text.contains("host mutation"), "{copied_text}");
+    assert_eq!(
+        copied_lines,
+        original_lines
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+    );
+
+    // Destroy cleans up the managed experiment completely.
+    let destroyed = destroy(&service, &id).await?;
+    assert_eq!(destroyed["data"]["status"], json!("closed"), "{destroyed}");
+    assert_eq!(destroyed["data"]["cleanup"]["process_reaped"], json!(true));
+    assert_eq!(
+        destroyed["data"]["cleanup"]["directory_removed"],
+        json!(true)
+    );
+    assert!(!process_exists(pid)?, "managed child left running");
+    assert!(
+        !std::path::Path::new(&private_root).exists(),
+        "managed private directory left behind"
+    );
+    assert!(list_experiments(&service).await?.is_empty());
+
+    // Create link-mode experiment: the Cockpit target points at the host tree.
+    let linked = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "plugin_source": "link",
+            "managed": { "target": project.path() },
+            "confirm_trusted": true
+        }),
+    )
+    .await?;
+    assert_eq!(
+        linked["data"]["managed"]["target_source"],
+        json!("link"),
+        "{linked}"
+    );
+    let linked_id = linked["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let linked_pid = linked["data"]["pid"].as_u64().unwrap() as u32;
+    let linked_status = run(
+        &service,
+        &linked_id,
+        json!([
+            { "type": "lua", "code": "return require('nvim-pilot.cockpit').status().targets['managed_demo'].root" },
+            { "type": "lua", "code": "local root=require('nvim-pilot.cockpit').status().targets['managed_demo'].root; return vim.fn.readfile(root .. '/lua/managed_demo/init.lua')" }
+        ]),
+    )
+    .await?;
+    assert_eq!(
+        linked_status["data"]["run"]["steps"][0]["result"]["returned"],
+        json!(host_root.to_string_lossy()),
+        "{linked_status}"
+    );
+    let linked_lines: Vec<String> = serde_json::from_value(
+        linked_status["data"]["run"]["steps"][1]["result"]["returned"].clone(),
+    )?;
+    assert!(
+        linked_lines.join("\n").contains("host mutation"),
+        "link target did not reflect the host file"
+    );
+    let linked_destroyed = destroy(&service, &linked_id).await?;
+    assert_eq!(
+        linked_destroyed["data"]["cleanup"]["process_reaped"],
+        json!(true)
+    );
+    assert_eq!(
+        linked_destroyed["data"]["cleanup"]["directory_removed"],
+        json!(true)
+    );
+    assert!(!process_exists(linked_pid)?);
+    assert!(list_experiments(&service).await?.is_empty());
+    service.cancel().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_managed_sandbox_missing_rx_fails_while_normal_experiment_works() -> TestResult {
+    let _serial = serial();
+    let xdg = token_dir("managed-rx-xdg");
+    install_unpacked_runtime_resources_without_rx(xdg.path())?;
+    let service = mcp_service_with_env(&[("XDG_DATA_HOME", xdg.path().to_str().unwrap())]).await;
+    let project = token_dir("managed-rx-project");
+    write_managed_project(project.path(), "managed_demo", managed_module_source())?;
+
+    let plan = call(
+        &service,
+        "debug_sandbox",
+        json!({
+            "action": "plan",
+            "mode": "custom",
+            "managed": { "target": project.path() }
+        }),
+    )
+    .await?;
+    let managed = &plan["data"]["plan"]["managed"];
+    assert_eq!(managed["resource"]["kind"], json!("installed"), "{managed}");
+    assert_eq!(managed["preflight_ok"], json!(false), "{managed}");
+    assert_eq!(managed["capabilities"]["rx_available"], json!(false));
+    let errors = managed["preflight_errors"].to_string();
+    assert!(
+        errors.contains("rxlua") || errors.contains("rx.lua"),
+        "{errors}"
+    );
+
+    let refused = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "managed": { "target": project.path() },
+            "confirm_trusted": true
+        }),
+    )
+    .await
+    .expect_err("managed creation must fail without rxlua");
+    assert!(
+        refused.message.contains("rxlua") || refused.message.contains("rx.lua"),
+        "{refused}"
+    );
+    assert!(list_experiments(&service).await?.is_empty());
+
+    // Ordinary sandboxes still work in the same environment.
+    let normal = create(&service, json!({ "mode": "minimal" })).await?;
+    assert_eq!(normal["data"]["status"], json!("ready"));
+    let normal_pid = normal["data"]["pid"].as_u64().unwrap() as u32;
+    let normal_id = normal["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    destroy(&service, &normal_id).await?;
+    assert!(!process_exists(normal_pid)?);
+    service.cancel().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_managed_sandbox_rejects_low_neovim_while_normal_experiment_works() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _serial = serial();
+    let real_nvim = String::from_utf8(
+        std::process::Command::new("sh")
+            .args(["-c", "command -v nvim"])
+            .output()?
+            .stdout,
+    )?
+    .trim()
+    .to_string();
+    assert!(!real_nvim.is_empty(), "nvim must be on PATH for this test");
+    let stub = token_dir("managed-old-nvim");
+    let fake = stub.path().join("nvim");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\nif [ \"${{1:-}}\" = \"--version\" ]; then echo 'NVIM v0.12.0'; exit 0; fi\nexec \"{real_nvim}\" \"$@\"\n"
+        ),
+    )?;
+    let mut permissions = std::fs::metadata(&fake)?.permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&fake, permissions)?;
+    let old_path = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{}:{old_path}", stub.path().display());
+    let xdg = token_dir("managed-old-nvim-xdg");
+    let service = mcp_service_with_env(&[
+        ("PATH", path.as_str()),
+        ("XDG_DATA_HOME", xdg.path().to_str().unwrap()),
+    ])
+    .await;
+    let project = token_dir("managed-old-nvim-project");
+    write_managed_project(project.path(), "managed_demo", managed_module_source())?;
+
+    let plan = call(
+        &service,
+        "debug_sandbox",
+        json!({
+            "action": "plan",
+            "mode": "custom",
+            "managed": { "target": project.path() }
+        }),
+    )
+    .await?;
+    let managed = &plan["data"]["plan"]["managed"];
+    assert_eq!(managed["preflight_ok"], json!(false), "{managed}");
+    assert!(managed["preflight_errors"].to_string().contains("0.13.0"));
+    assert_eq!(managed["capabilities"]["neovim"], json!(null));
+
+    let refused = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "managed": { "target": project.path() },
+            "confirm_trusted": true
+        }),
+    )
+    .await
+    .expect_err("managed creation must require Neovim >= 0.13");
+    assert!(refused.message.contains("0.13.0"), "{refused}");
+    assert!(list_experiments(&service).await?.is_empty());
+
+    let normal = create(&service, json!({ "mode": "minimal" })).await?;
+    assert_eq!(normal["data"]["status"], json!("ready"));
+    let normal_pid = normal["data"]["pid"].as_u64().unwrap() as u32;
+    let normal_id = normal["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    destroy(&service, &normal_id).await?;
+    assert!(!process_exists(normal_pid)?);
+    service.cancel().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_managed_sandbox_startup_failure_and_ttl_expiry_leave_no_residue() -> TestResult {
+    let _serial = serial();
+    let xdg = token_dir("managed-fail-xdg");
+    let service = mcp_service_with_env(&[("XDG_DATA_HOME", xdg.path().to_str().unwrap())]).await;
+
+    // Invalid target module fails initial managed load and is reclaimed.
+    let broken = token_dir("managed-broken-project");
+    write_managed_project(
+        broken.path(),
+        "managed_demo",
+        "error('managed module boom')\n",
+    )?;
+    let failed = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "managed": { "target": broken.path() },
+            "confirm_trusted": true
+        }),
+    )
+    .await
+    .expect_err("broken managed module must fail creation");
+    assert!(
+        failed.message.contains("managed"),
+        "unexpected managed failure: {failed}"
+    );
+    let data = failed.data.as_ref().expect("failure details");
+    assert_eq!(data["error_type"], json!("sandbox_start_failed"), "{data}");
+    assert_eq!(data["cleanup"]["process_reaped"], json!(true), "{data}");
+    assert_eq!(data["cleanup"]["directory_removed"], json!(true), "{data}");
+    if let Some(pid) = data["pid"].as_u64() {
+        assert!(!process_exists(pid as u32)?, "failed child still running");
+    }
+    assert!(list_experiments(&service).await?.is_empty());
+
+    // TTL expiry reclaims a ready managed experiment with no residue.
+    let project = token_dir("managed-expire-project");
+    write_managed_project(project.path(), "managed_demo", managed_module_source())?;
+    let created = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "managed": { "target": project.path() },
+            "ttl_ms": 400,
+            "confirm_trusted": true
+        }),
+    )
+    .await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pid = created["data"]["pid"].as_u64().unwrap() as u32;
+    let root = created["data"]["private_root"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    let listed = list_experiments(&service).await?;
+    let expired = find(&listed, |entry| entry["experiment_id"] == json!(id));
+    assert_eq!(expired["status"], json!("expired"), "{expired}");
+    assert_eq!(expired["reclaimed"], json!(true), "{expired}");
+    assert!(!process_exists(pid)?, "expired managed child still running");
+    assert!(
+        !std::path::Path::new(&root).exists(),
+        "expired managed directory remained"
+    );
+    service.cancel().await?;
+    Ok(())
+}

@@ -63,8 +63,20 @@ pub fn text_of(result: &CallToolResult) -> String {
 
 /// Start the compiled server over stdio in manual connect mode.
 pub async fn mcp_service() -> Mcp {
+    mcp_service_with_env(&[]).await
+}
+
+/// Start the compiled server over stdio with explicit environment overrides.
+pub async fn mcp_service_with_env(envs: &[(&str, &str)]) -> Mcp {
+    let owned: Vec<(String, String)> = envs
+        .iter()
+        .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+        .collect();
     let command = Command::new(get_compiled_binary()).configure(|cmd| {
         cmd.args(["--connect", "manual"]);
+        for (key, value) in &owned {
+            cmd.env(key, value);
+        }
     });
     ().serve(TokioChildProcess::new(command).expect("spawn nvim-pilot"))
         .await
