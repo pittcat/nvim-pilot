@@ -28,6 +28,8 @@ type = "builtin"
 "nvim_cockpit.runs" = "lua/nvim_cockpit/runs.lua"
 "nvim_cockpit.scheduler" = "lua/nvim_cockpit/scheduler.lua"
 "nvim_cockpit.targets" = "lua/nvim_cockpit/targets.lua"
+"nvim_cockpit.ui.jump" = "lua/nvim_cockpit/ui/jump.lua"
+"nvim_cockpit.ui.panel" = "lua/nvim_cockpit/ui/panel.lua"
 "nvim_cockpit.scope" = "lua/nvim_cockpit/scope.lua"
 "nvim_cockpit.util" = "lua/nvim_cockpit/util.lua"
 

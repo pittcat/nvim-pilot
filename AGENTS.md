@@ -6,35 +6,54 @@ assume a client auto-discovers rules or that a global skill is installed.
 
 ## Project goal
 
-nvim-cockpit is a Neovim plugin generated from template `basic`.
+nvim-cockpit is a Neovim plugin generated from template `basic` that provides
+event recording, scoped resource management and generation-based hot reload
+for explicitly whitelisted Lua targets (demo fixture: `demo_panel`).
 It targets Neovim >= 0.13.0 (LuaJIT / Lua 5.1 ABI) and exposes:
 
 - Lua module `nvim_cockpit` (`lua/nvim_cockpit/init.lua`) with
-  `setup(opts)`, `status()` and `show()`.
-- User command `:NvimCockpitStatus` registered by the lightweight entry
-  `plugin/nvim_cockpit.lua` (the callback lazily requires the module).
+  `setup(opts)`, `status()`, `show()`, `reload(name)`, `watch(name, state)`,
+  `freeze()`, `resume()`, `export()`, `open(page)`, `toggle()`, `close()` and
+  `shutdown()`.
+- `require("nvim_cockpit").events` (`query`, `subscribe`),
+  `require("nvim_cockpit").runs` (`get`) and
+  `require("nvim_cockpit").resources` (`snapshot`, `diff`).
+- User commands `:NvimCockpitStatus` and `:Cockpit`
+  (`reload|watch|toggle|timeline|resources|freeze|resume|export`) registered by
+  the lightweight entry `plugin/nvim_cockpit.lua` (callbacks lazily require
+  the module).
 - Health check in `lua/nvim_cockpit/health.lua` (`:checkhealth nvim_cockpit`).
 - Dependency manifest `lux.toml` + `lux.lock` (Lua `>=5.1`, profile `5.1`);
-  `mini.nvim` is pinned as a test-only dependency for `mini.test`.
+  runtime dependency `rxlua = "==0.0.3"`; `mini.nvim` is pinned as a test-only
+  dependency for `mini.test`.
 
 ## Module locations
 
 | Path | Responsibility |
 |---|---|
-| `lua/nvim_cockpit/init.lua` | Public API, setup state, status/show |
-| `lua/nvim_cockpit/config.lua` | Defaults, option validation, merge |
-| `lua/nvim_cockpit/health.lua` | `:checkhealth nvim_cockpit` |
-| `plugin/nvim_cockpit.lua` | Lightweight command registration, lazy require |
+| `lua/nvim_cockpit/init.lua` | Public API, setup state, status/show, reload/watch/freeze/resume/export/shutdown |
+| `lua/nvim_cockpit/config.lua` | Defaults, validation, merge for targets/reload/blackbox |
+| `lua/nvim_cockpit/health.lua` | `:checkhealth nvim_cockpit` (Neovim 0.13, RxLua, targets/failures) |
+| `lua/nvim_cockpit/events.lua` | Event normalization/redaction, seq, reentrant queue, RxLua adapter |
+| `lua/nvim_cockpit/scheduler.lua` | Per-key debounce, injectable clock, generation checks |
+| `lua/nvim_cockpit/runs.lua` | Run records, terminal states, eviction |
+| `lua/nvim_cockpit/blackbox.lua`, `ring.lua`, `export.lua` | Bounded storage, freeze/gap, redacted JSONL export |
+| `lua/nvim_cockpit/targets.lua`, `reload.lua` | Whitelist/ownership, precheck, generations, recovery, BufWritePost watch |
+| `lua/nvim_cockpit/scope.lua`, `resources.lua` | Scoped resources, reverse cleanup, snapshots/diffs |
+| `lua/nvim_cockpit/ui/panel.lua`, `ui/jump.lua` | Floating Timeline/Resources panel and validated jump |
+| `plugin/nvim_cockpit.lua` | Lightweight command registration (`:NvimCockpitStatus`, `:Cockpit`), lazy require |
+| `tests/fixtures/demo_panel/` | Fictional managed test plugin (title, 3 items, Enter counter, delayed ui submodule) |
+| `tests/helpers/` | Integration child API, fixture copy and fake clock helpers |
 | `tests/minimal_init.lua` | Isolated runtimepath + Lux dependency loader |
 | `tests/smoke.lua` | Fast optional smoke assertions |
-| `tests/unit/test_config.lua` | Pure logic unit tests |
-| `tests/integration/test_plugin.lua` | Command/setup/health integration tests |
-| `tests/ui/test_status_ui.lua` | Child Neovim key/screen UI test |
+| `tests/unit/test_*.lua` | Config, health, ring, events, scheduler, runs, scope, reference boundaries |
+| `tests/integration/test_*.lua` | Plugin/commands, H01-H10, C01-C02, E01/E02/E04, L01-L03, B02-B05 |
+| `tests/ui/test_status_ui.lua`, `test_panel_ui.lua` | Child Neovim key/screen UI tests |
 | `tests/screenshots/status_ui.txt` | Committed UI reference screenshot |
 | `scripts/test.lua` | Native mini.test runner with JSON report |
 | `scripts/dev.lua` | Isolated interactive/headless dev launcher |
 | `doc/nvim_cockpit.txt` | Neovim help |
-| `lux.toml`, `lux.lock` | Lux dependency manifest and lockfile |
+| `lux.toml`, `lux.lock` | Lux dependency manifest and lockfile (`rxlua`, test-only `mini.nvim`) |
 
 ## Task → rules
 
@@ -66,6 +85,9 @@ nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
 
 # Fast smoke check
 nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+
+# Focused integration suites during development
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
 
 # Explicit UI screenshot baseline update (never automatic on failure)
 NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui

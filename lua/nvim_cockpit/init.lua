@@ -136,7 +136,7 @@ function M.status()
         generation = target.generation,
         last_run_id = runs.last_for(name),
         last_failure = last_failure,
-        active_resources = resources.stats().total,
+        active_resources = resources.snapshot(name).total,
       }
       if last_failure then
         recent_failures[#recent_failures + 1] = vim.tbl_extend("force", {

@@ -31,9 +31,10 @@ end
 local namespace = "nvim_cockpit"
 local command_name = "NvimCockpitStatus"
 
--- 1. Plugin entry is lightweight: command is registered without requiring the module.
+-- 1. Plugin entry is lightweight: commands are registered without requiring the module.
 local commands = vim.api.nvim_get_commands({})
 check(commands[command_name] ~= nil, "plugin entry should register :" .. command_name)
+check(commands["Cockpit"] ~= nil, "plugin entry should register :Cockpit")
 check(package.loaded[namespace] == nil, "plugin entry must not require the module eagerly")
 
 -- 2. Executing the command lazily requires the module and reports status.
@@ -63,6 +64,15 @@ check(type(plugin) == "table", "module should return a table")
 check(type(plugin.setup) == "function", "setup should be a function")
 check(type(plugin.status) == "function", "status should be a function")
 check(type(plugin.show) == "function", "show should be a function")
+check(type(plugin.reload) == "function", "reload should be a function")
+check(type(plugin.watch) == "function", "watch should be a function")
+check(type(plugin.freeze) == "function", "freeze should be a function")
+check(type(plugin.resume) == "function", "resume should be a function")
+check(type(plugin.export) == "function", "export should be a function")
+check(type(plugin.shutdown) == "function", "shutdown should be a function")
+check(type(plugin.open) == "function", "open should be a function")
+check(type(plugin.toggle) == "function", "toggle should be a function")
+check(type(plugin.close) == "function", "close should be a function")
 
 -- 3. Configuration validation and idempotent setup.
 check_error(function()
@@ -135,13 +145,47 @@ end
 check(ok_count >= 2, "health check should report ok entries")
 check_equal(error_count, 0, "health check should report no errors")
 
--- 6. Cleanup leaves no command or module cache behind.
+-- 6. Panel opens, switches pages and closes without leaving buffers or windows.
+vim.cmd("Cockpit timeline")
+local panel = require(namespace .. ".ui.panel")
+check(panel.is_open(), "Cockpit timeline should open the panel")
+local panel_buf = vim.api.nvim_get_current_buf()
+check(vim.bo[panel_buf].filetype == "nvim_cockpit_panel", "panel buffer filetype")
+local panel_lines = vim.api.nvim_buf_get_lines(panel_buf, 0, -1, false)
+check(
+  panel_lines[1] and panel_lines[1]:find("Cockpit 时间线", 1, true) ~= nil,
+  "panel timeline header"
+)
+local windows_before_close = #vim.api.nvim_list_wins()
+vim.cmd("Cockpit resources")
+check(panel.current_page() == "resources", "Cockpit resources switches page")
+local resource_lines = vim.api.nvim_buf_get_lines(vim.api.nvim_get_current_buf(), 0, -1, false)
+check(
+  resource_lines[1] and resource_lines[1]:find("Cockpit 资源", 1, true) ~= nil,
+  "panel resources header"
+)
+vim.cmd("Cockpit toggle")
+check(not panel.is_open(), "Cockpit toggle closes the panel")
+check(#vim.api.nvim_list_wins() < windows_before_close, "panel window should close")
+local orphan_panel = false
+for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+  if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].filetype == "nvim_cockpit_panel" then
+    orphan_panel = true
+  end
+end
+check(not orphan_panel, "panel buffer should be deleted on close")
+
+-- 7. Cleanup leaves no command or module cache behind.
 pcall(vim.api.nvim_del_user_command, command_name)
+pcall(vim.api.nvim_del_user_command, "Cockpit")
 vim.g["loaded_" .. namespace] = nil
-package.loaded[namespace] = nil
-package.loaded[namespace .. ".config"] = nil
-package.loaded[namespace .. ".health"] = nil
+for name in pairs(package.loaded) do
+  if name == namespace or name:sub(1, #namespace + 1) == namespace .. "." then
+    package.loaded[name] = nil
+  end
+end
 check(vim.api.nvim_get_commands({})[command_name] == nil, "cleanup removes command")
+check(vim.api.nvim_get_commands({})["Cockpit"] == nil, "cleanup removes Cockpit command")
 check(package.loaded[namespace] == nil, "cleanup clears module cache")
 
 if #failures > 0 then

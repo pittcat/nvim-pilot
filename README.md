@@ -58,7 +58,10 @@ Python, uv or nvim-forge.
 
 Consumers never need Python, uv, nvim-forge or `mini.test`. Code, config and
 starter verification are self-contained in the repository; Forge is only a
-one-time generator.
+one-time generator. Consumers do need the runtime Lua dependency `rxlua`
+0.0.3-1 (module `rx`) available on Neovim's `package.path`; the generated
+rockspec declares `rxlua ==0.0.3`, while Git/pack installs must install it
+explicitly (for example with LuaRocks or Lux).
 
 ## Installation with lazy.nvim and vim-plug
 
@@ -275,6 +278,9 @@ CI example (generated project, no Forge):
 - Lux (`lx`) for developer dependency management (and for LuaRocks packages at
   release time). A dependency-free `basic` plugin loads from a plain Git
   checkout without running `lx`.
+- `rxlua` 0.0.3-1 (`rx`) is the runtime Lua dependency declared in
+  `lux.toml` (`rxlua = "==0.0.3"`) and resolved by the generated rockspec for
+  consumers; Git/pack consumers must install `rxlua` 0.0.3-1 themselves.
 - `mini.nvim` is a **test-only** dependency pinned in `lux.toml`
   (`v0.18.0`, via Git) and installed into the project tree by `lx sync`. It is
   not required by plugin consumers and is not bundled into the runtime package.
@@ -328,40 +334,133 @@ An empty case set is never treated as a pass. On Windows PowerShell use
 
 ```lua
 require("nvim_cockpit").setup({
-  enabled = true,
-  prefix = "nvim_cockpit",
+  targets = {
+    demo_panel = {
+      root = vim.fn.expand("~/dev/demo_panel"),
+      entry = "demo_panel",
+      modules = { "demo_panel", "demo_panel.ui" },
+      mode = "managed",
+      watch = true,
+    },
+  },
+  reload = { debounce_ms = 200 },
+  blackbox = { enabled = true, capacity = 5000, max_bytes = 2097152 },
 })
 
--- Show status (also available as :NvimCockpitStatus)
-require("nvim_cockpit").show()
-local info = require("nvim_cockpit").status()
+-- Public API
+local cockpit = require("nvim_cockpit")
+local info = cockpit.status()
+local run_id, run = cockpit.reload("demo_panel")
+cockpit.watch("demo_panel", "off")
+local page = cockpit.events.query({ after_seq = 0, limit = 200 })
+local resources = cockpit.resources.snapshot("demo_panel")
+local differences = cockpit.resources.diff(before, after)
+local run_info = cockpit.runs.get(run_id)
+cockpit.freeze()
+cockpit.resume()
+local export_path = cockpit.export()
+cockpit.shutdown()
 ```
 
-`setup(opts)` validates options (`enabled` boolean, `prefix` string), rejects
-unknown keys or wrong types with a clear error, merges over defaults and is
-safe to call repeatedly. Invalid options leave the previous configuration
-unchanged. `status()` returns a snapshot table; `:NvimCockpitStatus` lazily
-requires the module and reports status via `vim.notify`.
+`setup(opts)` validates the full configuration (`enabled`, `prefix`, `targets`,
+`reload.debounce_ms`, `blackbox`), rejects unknown keys/wrong types/duplicate
+module ownership/preload or runtimepath shadowing and prepares listeners
+before swapping state. Identical repeated setup is a no-op; failures leave the
+old configuration and listeners intact. `shutdown()` is idempotent and status
+queries after shutdown never restart listeners.
+
+Commands:
+
+- `:NvimCockpitStatus` — version, capabilities, dependency state, target
+  generations/recent run ids and recent failures.
+- `:Cockpit reload <target>` — manual reload, prints the run id and status.
+- `:Cockpit watch <target> on|off` — automatic save trigger control.
+- `:Cockpit toggle | timeline | resources` — diagnosis panel (see below).
+- `:Cockpit freeze | resume` — freeze/resume the blackbox; resume records the
+  skipped-event gap.
+- `:Cockpit export` — write sanitized JSONL to a new 0600 file and print its
+  path.
+
+Run states: `running`, `ok`, `precheck_failed`, `recovered`,
+`restart_required`. Only `ok` means the new revision is active; `recovered`
+means the old revision was rebuilt in a new generation after a failed new
+setup/require/health check. Precheck failures keep the old generation and
+window. Cleanup failures or failed recovery stop switching, report
+`restart_required` and disable automatic reload for that target.
+
+The diagnosis panel is a floating window with Timeline and Resources pages:
+`<Tab>` switches pages, `<CR>` jumps to a validated source file/line, `q`
+closes and restores focus, `f` toggles the Timeline failure filter. Missing
+source files show a warning instead of creating an empty buffer. The panel
+refits on `VimResized`, ignores its own `ui.panel` events and stops rendering
+after close.
+
+### Hot reload contract
+
+Managed target modules live under `<root>/lua/` and define functions/data at
+top level. They export:
+
+- `setup(scope, state)` — create resources through `scope` (`buffer`, `window`,
+  `create_augroup`, `autocmd`, `keymap`, `timer`, `subscribe`, `schedule`,
+  generic `register`); state is preserved across reloads.
+- `snapshot()` — return plain copyable business state.
+- `teardown()` — custom cleanup; called after callbacks are frozen and before
+  scope resources are released in reverse creation order.
+- optional `health()` — returning false or `{ ok = false }` fails verification.
+
+Configured roots are the only trusted locations; canonical path checks reject
+same-prefix directories, escaping symlinks and non-manifest files. Saves are
+debounced per target (200 ms default), merged into one reload; saves during a
+running reload coalesce into one follow-up reload for that target.
+
+### Blackbox
+
+Events are normalized and redacted before storing: `schema_version`, `seq`,
+`monotonic_ns` (decimal string), `target`, `generation`, `run_id`, `kind`,
+`level`, `source`, `resource_id`, optional `parent_seq` and whitelisted
+`details`. Raw messages, tokens, bodies, keystrokes, environment values and
+absolute paths are never retained. The ring buffer enforces count (5000),
+encoded bytes (2 MiB) and per-event size (4 KiB, UTF-8-safe truncation).
+Critical subscriber/runtime errors auto-freeze the blackbox at the failure
+scene; further events are counted as a gap and resume writes a
+`blackbox.resumed` event. Query results are deep copies; export files are
+private 0600 JSONL and never overwrite existing files.
+
+### Independent resource verification
+
+Tests cross-check scope bookkeeping against Neovim APIs (`:autocmd`, window,
+buffer and keymap enumeration), use a timer factory for deterministic queued
+callbacks and verify that non-target plugin resources survive cleanup
+failures.
 
 ## Project layout
 
 | Path | Purpose |
 |---|---|
-| `lua/nvim_cockpit/init.lua` | Public API: `setup`, `status`, `show` |
-| `lua/nvim_cockpit/config.lua` | Defaults, validation, merge |
+| `lua/nvim_cockpit/init.lua` | Public API: setup/status/show/reload/watch/freeze/resume/export/panel/shutdown |
+| `lua/nvim_cockpit/config.lua` | Defaults, validation, merge for targets/reload/blackbox |
 | `lua/nvim_cockpit/health.lua` | `:checkhealth nvim_cockpit` integration |
-| `plugin/nvim_cockpit.lua` | Lightweight entry: registers `:NvimCockpitStatus` with lazy require |
-| `tests/minimal_init.lua` | Isolated runtimepath + Lux dependency loader for tests |
-| `tests/smoke.lua` | Fast headless smoke assertions |
-| `tests/unit/test_config.lua` | Pure logic unit tests |
-| `tests/integration/test_plugin.lua` | Command/setup/health integration tests in a child Neovim |
-| `tests/ui/test_status_ui.lua` | Child Neovim key/screen UI test |
+| `lua/nvim_cockpit/events.lua` | Normalization, redaction, seq, reentrant queue, RxLua adapter |
+| `lua/nvim_cockpit/scheduler.lua` | Per-key debounce, injectable clock, main-loop generation checks |
+| `lua/nvim_cockpit/runs.lua` | Run registry, terminal states and completed-run eviction |
+| `lua/nvim_cockpit/blackbox.lua`, `ring.lua`, `export.lua` | Bounded storage, auto-freeze/gap, JSONL export |
+| `lua/nvim_cockpit/targets.lua`, `reload.lua` | Whitelist/ownership, precheck, generations, recovery, BufWritePost watch |
+| `lua/nvim_cockpit/scope.lua`, `resources.lua` | Scoped resources, reverse cleanup, snapshots/diffs |
+| `lua/nvim_cockpit/ui/panel.lua`, `ui/jump.lua` | Floating Timeline/Resources panel and validated source jump |
+| `plugin/nvim_cockpit.lua` | Lightweight entry: registers `:NvimCockpitStatus` and `:Cockpit` lazily |
+| `tests/fixtures/demo_panel/` | Fictional demo plugin (title, three items, Enter counter, delayed ui submodule, async helpers) |
+| `tests/helpers/` | Integration child API, fixture copying and fake scheduler clock helpers |
+| `tests/unit/test_*.lua` | Config, health, ring, events, scheduler, runs, scope, reference boundaries |
+| `tests/integration/test_*.lua` | Plugin commands, H01-H10, C01-C02, E01/E02/E04, L01-L03, B02-B05 |
+| `tests/ui/test_status_ui.lua`, `test_panel_ui.lua` | Child Neovim key/screen UI tests and panel jump/resize/focus tests |
 | `tests/screenshots/status_ui.txt` | Committed UI reference screenshot baseline |
 | `scripts/test.lua` | Native test runner (mini.test collector/reporter + JSON report) |
-| `scripts/verify.lua`, `scripts/verify/managers.lua`, `scripts/verify/feature.lua` | Native manager/feature verification entry, shared manager logic and basic assertions |
+| `scripts/verify.lua`, `scripts/verify/managers.lua`, `scripts/verify/feature.lua` | Native manager/feature verification entry, shared manager logic and feature assertions |
 | `scripts/dev.lua` | Isolated dev instance launcher |
 | `doc/nvim_cockpit.txt` | Neovim help |
-| `lux.toml` / `lux.lock` | Lux manifest and lockfile (commit `lux.lock`) |
+| `lux.toml` / `lux.lock` | Lux manifest and lockfile (runtime `rxlua ==0.0.3`; test-only `mini-nvim`) |
+| `docs/plans/`, `docs/notes/` | Development plan, lume/lurker study, dependency decision |
+| `THIRD_PARTY.md` | Third-party notices and reference study credits |
 | `.agents/rules/` | Shared project rules for humans and AI agents |
 | `.agents/skills/`, `.claude/skills/` | Upstream nvim-pilot skills (when MCP integration is enabled) |
 | `.mcp.json`, `.codex/config.toml` | Local stdio `nvim-pilot` client configs (when enabled) |
@@ -394,9 +493,10 @@ lx sync --lua-version 5.1
 - `tests/minimal_init.lua` loads the same dependency versions from
   `.lux/5.1/` (including `test_dependencies`) and skips the installed snapshot
   of this project so live source edits always win.
-- Pure Git plugins with no runtime Lua dependencies can be used via native
-  `pack`/`runtimepath` without `lx`. Projects with LuaRocks dependencies need
-  their dependencies installed (see `.agents/rules/dependencies.md`).
+- nvim-cockpit declares one runtime Lua dependency (`rxlua = "==0.0.3"`).
+  Developer and test environments load it from `.lux/5.1` via `lx sync`;
+  consumers use the rockspec or install `rxlua` 0.0.3-1 explicitly. See
+  `THIRD_PARTY.md` and `.agents/rules/dependencies.md`.
 
 ## Release without nvim-forge
 
@@ -418,13 +518,17 @@ lx install-rockspec --lua-version 5.1 --tree /tmp/consumer-tree \
 
 ## Consumer installation
 
-- **Git / native pack (no runtime dependency):** add this repository to
-  `runtimepath` or a `pack/*/start/` directory; no `lx` shell is required at
-  startup.
+- **Git / native pack:** add this repository to `runtimepath` or a
+  `pack/*/start/` directory and install the `rxlua` 0.0.3-1 module (`rx`) on
+  Neovim's Lua search path (for example with LuaRocks into the Neovim data
+  directory, or a LuaRocks-capable manager). Missing RxLua produces an install
+  hint in status/health/subscribe while core recording and status still work.
 - **LuaRocks:** install the generated rockspec through LuaRocks or Lux
-  (`lx install-rockspec`); project dependencies declared in `lux.toml` are
-  included by the generated rockspec. Native C modules must match the Lua 5.1
-  ABI used by Neovim's LuaJIT.
+  (`lx install-rockspec`); the rockspec declares `rxlua ==0.0.3` and resolves
+  it automatically. Native C modules must match the Lua 5.1 ABI used by
+  Neovim's LuaJIT. A Lua-only rockspec installs modules under Lua's package
+  tree; add the repository's `plugin/`/`doc/`/`lua/` runtimepath entries (or
+  use a manager/pack directory) if you need the user commands and help tags.
 
 ## Help tags, build outputs and delivery
 
