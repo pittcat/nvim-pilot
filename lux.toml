@@ -22,9 +22,11 @@ type = "builtin"
 "nvim_cockpit.events" = "lua/nvim_cockpit/events.lua"
 "nvim_cockpit.export" = "lua/nvim_cockpit/export.lua"
 "nvim_cockpit.health" = "lua/nvim_cockpit/health.lua"
+"nvim_cockpit.resources" = "lua/nvim_cockpit/resources.lua"
 "nvim_cockpit.ring" = "lua/nvim_cockpit/ring.lua"
 "nvim_cockpit.runs" = "lua/nvim_cockpit/runs.lua"
 "nvim_cockpit.scheduler" = "lua/nvim_cockpit/scheduler.lua"
+"nvim_cockpit.scope" = "lua/nvim_cockpit/scope.lua"
 "nvim_cockpit.util" = "lua/nvim_cockpit/util.lua"
 
 [test_dependencies]
