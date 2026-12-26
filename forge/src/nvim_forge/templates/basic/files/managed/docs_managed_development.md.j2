@@ -1,0 +1,30 @@
+# Managed development example
+
+This project was generated with the explicit managed variant
+(`nvim-forge new/init ... --managed`). The variant only adds development
+configuration and examples; normal users still run the plugin without
+nvim-pilot, Python or any extra dependency.
+
+## Files
+
+- `nvim-pilot.toml` — developer configuration: the managed target, module
+  whitelist (`{{ namespace }}`, `{{ namespace }}.managed`), trigger mode and
+  test selection. Generated source metadata stays in `.nvim-forge.json`.
+- `lua/{{ namespace }}/managed.lua` — self-contained lifecycle example with:
+  - `setup(opts)` creating the managed scope;
+  - `snapshot()` as the business probe (ready/title/selected/items/resources);
+  - `teardown()` releasing resources in reverse order;
+  - `scope` recording each resource with its release callback.
+- `tests/unit/test_managed.lua` — native mini.test coverage of those hooks.
+
+## Trigger modes
+
+- `trigger = "agent"` (default): finish a batch of external edits, then submit
+  one managed reload so partial multi-file states are never observed.
+- `trigger = "editor"`: reload on `BufWritePost`; saves inside the editor are
+  debounced and merged.
+
+The embedded Cockpit path is opt-in on Neovim >= 0.13 and needs `rxlua`
+(`lx sync --lua-version 5.1`). Without nvim-pilot/Cockpit, these examples still
+run under ordinary `nvim-forge test` and the plugin's own `setup()` remains
+independent and unchanged.

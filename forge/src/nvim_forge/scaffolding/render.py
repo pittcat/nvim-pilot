@@ -94,14 +94,21 @@ def render_project(
     *,
     generator_version: str = GENERATOR_VERSION,
     version: str = DEFAULT_VERSION,
+    variant: str | None = None,
     extra_context: dict[str, Any] | None = None,
 ) -> RenderedProject:
     """Render all files in memory and verify manifest/path/text invariants."""
+    extra = dict(extra_context or {})
+    if variant is not None:
+        extra.setdefault("variant", variant)
     context = build_context(
-        manifest, names, generator_version=generator_version, version=version, extra=extra_context
+        manifest, names, generator_version=generator_version, version=version, extra=extra
     )
+    entries = list(manifest.files)
+    if variant is not None:
+        entries.extend(manifest.variant(variant).files)
     template_sources: dict[str, str] = {}
-    for entry in manifest.files:
+    for entry in entries:
         if entry.source not in template_sources:
             source = read_template_source(manifest.id, entry.source)
             template_sources[entry.source] = _normalize_text(source)
@@ -132,7 +139,7 @@ def render_project(
     outputs: list[RenderedFile] = []
     seen: dict[str, str] = {}
     home_marker = str(Path.home())
-    for entry in manifest.files:
+    for entry in entries:
         try:
             output_path = env.from_string(entry.output).render(**context)
             rendered = env.get_template(entry.source).render(**context)

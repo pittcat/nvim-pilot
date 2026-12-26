@@ -1,0 +1,57 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local managed = require(namespace .. ".managed")
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      managed.teardown()
+    end,
+    post_case = function()
+      managed.teardown()
+    end,
+  },
+})
+
+T["setup creates a scope and snapshot reports the business state"] = function()
+  local snapshot = managed.setup({ title = "Managed {{ project_name }}", selected = 2 })
+  expect.equality(snapshot.ready, true)
+  expect.equality(snapshot.title, "Managed {{ project_name }}")
+  expect.equality(snapshot.selected, 2)
+  expect.equality(snapshot.items, { "One", "Two", "Three" })
+  expect.equality(snapshot.resources, 3)
+  expect.equality(#managed.scope.resources, 3)
+end
+
+T["teardown releases resources in reverse order and resets state"] = function()
+  managed.setup({ selected = 3 })
+  local order = {}
+  managed.scope:add("custom", "last", function()
+    order[#order + 1] = "last"
+  end)
+  managed.scope.resources[1].release = function()
+    order[#order + 1] = "items"
+  end
+  local ok, failures = managed.teardown()
+  expect.equality(ok, true)
+  expect.equality(failures, {})
+  expect.equality(order, { "last", "items" })
+  expect.equality(managed.scope, nil)
+  local snapshot = managed.snapshot()
+  expect.equality(snapshot.ready, false)
+  expect.equality(snapshot.resources, 0)
+end
+
+T["repeated setup replaces the previous scope without residue"] = function()
+  managed.setup({ selected = 1 })
+  local first_scope = managed.scope
+  local snapshot = managed.setup({ selected = 2 })
+  expect.equality(managed.scope == first_scope, false)
+  expect.equality(snapshot.selected, 2)
+  expect.equality(snapshot.resources, 3)
+  managed.teardown()
+  expect.equality(managed.snapshot().resources, 0)
+end
+
+return T

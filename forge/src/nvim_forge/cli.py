@@ -109,6 +109,13 @@ def new_command(
         bool,
         typer.Option("--no-mcp", help="Skip nvim-pilot client configs and project skills."),
     ] = False,
+    managed: Annotated[
+        bool,
+        typer.Option(
+            "--managed",
+            help="Add the managed development variant (nvim-pilot.toml examples; basic only).",
+        ),
+    ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Preview actions without writing to disk.")
     ] = False,
@@ -126,6 +133,7 @@ def new_command(
             path=path,
             no_mcp=no_mcp,
             dry_run=dry_run,
+            managed=managed,
         )
 
     _run("new", as_json, action)
@@ -149,8 +157,16 @@ def init_command(
         bool,
         typer.Option("--no-mcp", help="Skip nvim-pilot client configs and project skills."),
     ] = False,
+    managed: Annotated[
+        bool,
+        typer.Option(
+            "--managed",
+            help="Preview/add the managed variant (basic only; never overwrites).",
+        ),
+    ] = False,
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Preview actions and conflicts without writing.")
+        bool,
+        typer.Option("--dry-run", help="Preview actions and conflicts without writing."),
     ] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Emit versioned JSON to stdout.")] = False,
 ) -> None:
@@ -165,6 +181,7 @@ def init_command(
             template=template,
             no_mcp=no_mcp,
             dry_run=dry_run,
+            managed=managed,
         )
 
     _run("init", as_json, action)

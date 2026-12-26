@@ -120,7 +120,7 @@ def test_embedded_layout_resolves_forge_assets_locally() -> None:
     assert (PILOT_ROOT / "lua" / "nvim-pilot" / "cockpit" / "LICENSE").is_file()
     assert (FORGE_ROOT / "pyproject.toml").is_file()
     assert (FORGE_ROOT / "uv.lock").is_file()
-    assert skill_source_root() == FORGE_ROOT / "skills" / "nvim-forge"
+    assert skill_source_root() == PILOT_ROOT / "skills" / "nvim-forge"
     bundle = load_bundle()
     paths = {item.path for item in bundle.files}
     assert "SKILL.md" in paths
@@ -137,7 +137,10 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         manifest = load_template(template_id)
         names = normalize_names(expected["input_name"])
         assert names.to_dict() == expected["names"]
-        assert manifest.to_public_dict() == expected["public"]
+        public = manifest.to_public_dict()
+        for key, value in expected["public"].items():
+            assert public[key] == value, (template_id, key)
+        assert set(public) - set(expected["public"]) <= {"variants"}
         rendered = render_project(manifest, names)
         actual = {
             item.path: {

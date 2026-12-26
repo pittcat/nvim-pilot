@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import Any
@@ -24,6 +24,21 @@ class TemplateFile:
 
 
 @dataclass(frozen=True)
+class TemplateVariant:
+    """An explicit optional variant adding rendered files to a template."""
+
+    name: str
+    description: str
+    files: tuple[TemplateFile, ...]
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "description": self.description,
+            "files": [{"output": item.output, "role": item.role} for item in self.files],
+        }
+
+
+@dataclass(frozen=True)
 class TemplateManifest:
     schema_version: str
     id: str
@@ -39,9 +54,21 @@ class TemplateManifest:
     rules: tuple[str, ...]
     features: dict[str, Any]
     template_vars: dict[str, Any]
+    variants: dict[str, TemplateVariant] = field(default_factory=dict)
+
+    def variant(self, name: str) -> TemplateVariant:
+        try:
+            return self.variants[name]
+        except KeyError as exc:
+            available = ", ".join(sorted(self.variants)) or "(none)"
+            raise UsageError(
+                f"template {self.id!r} does not support variant {name!r}",
+                code="variant_unsupported",
+                hint=f"Available variants for {self.id}: {available}",
+            ) from exc
 
     def to_public_dict(self) -> dict[str, Any]:
-        return {
+        public: dict[str, Any] = {
             "schema_version": self.schema_version,
             "id": self.id,
             "description": self.description,
@@ -56,6 +83,11 @@ class TemplateManifest:
             "rules": list(self.rules),
             "features": dict(self.features),
         }
+        if self.variants:
+            public["variants"] = {
+                name: variant.to_public_dict() for name, variant in sorted(self.variants.items())
+            }
+        return public
 
 
 def _templates_root() -> Traversable:
@@ -88,22 +120,53 @@ def _read_manifest(template_dir: Traversable) -> TemplateManifest:
         )
     if str(raw["schema_version"]) != MANIFEST_SCHEMA_VERSION:
         raise UsageError(f"unsupported template manifest schema_version: {raw['schema_version']!r}")
-    file_items: list[TemplateFile] = []
-    for entry in raw["files"]:
-        source = str(entry.get("source", ""))
-        output = str(entry.get("output", ""))
-        role = str(entry.get("role", "engineering"))
-        if not source or not output:
-            raise UsageError(f"template {template_dir.name} has an incomplete file entry")
-        validate_relative_path(source)
-        validate_relative_path(output.replace("{{ namespace }}", "placeholder"))
-        if "{{" in output and "{{ namespace }}" not in output:
-            raise UsageError(f"unsupported placeholder in output path: {output!r}")
-        if role not in VALID_ROLES:
-            raise UsageError(f"unsupported file role {role!r} in template {template_dir.name}")
-        file_items.append(TemplateFile(source=source, output=output, role=role))
+
+    def parse_files(entries: Any, label: str) -> list[TemplateFile]:
+        items: list[TemplateFile] = []
+        if not isinstance(entries, list):
+            raise UsageError(f"template {template_dir.name} {label} must be a list")
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise UsageError(f"template {template_dir.name} has an invalid {label} entry")
+            source = str(entry.get("source", ""))
+            output = str(entry.get("output", ""))
+            role = str(entry.get("role", "engineering"))
+            if not source or not output:
+                raise UsageError(f"template {template_dir.name} has an incomplete file entry")
+            validate_relative_path(source)
+            validate_relative_path(output.replace("{{ namespace }}", "placeholder"))
+            if "{{" in output and "{{ namespace }}" not in output:
+                raise UsageError(f"unsupported placeholder in output path: {output!r}")
+            if role not in VALID_ROLES:
+                raise UsageError(f"unsupported file role {role!r} in template {template_dir.name}")
+            items.append(TemplateFile(source=source, output=output, role=role))
+        return items
+
+    file_items = parse_files(raw["files"], "files")
     if not file_items:
         raise UsageError(f"template {template_dir.name} has no files")
+    variants: dict[str, TemplateVariant] = {}
+    raw_variants = raw.get("variants", {})
+    if not isinstance(raw_variants, dict):
+        raise UsageError(f"template {template_dir.name} variants must be an object")
+    for name, body in raw_variants.items():
+        if (
+            not isinstance(name, str)
+            or not name
+            or not all(ch.isalnum() or ch == "_" for ch in name)
+        ):
+            raise UsageError(f"invalid variant name {name!r} in template {template_dir.name}")
+        if not isinstance(body, dict):
+            raise UsageError(f"variant {name!r} in template {template_dir.name} must be an object")
+        description = str(body.get("description", ""))
+        if not description:
+            raise UsageError(f"variant {name!r} in template {template_dir.name} lacks description")
+        variant_files = parse_files(body.get("files", []), f"variants.{name}.files")
+        if not variant_files:
+            raise UsageError(f"variant {name!r} in template {template_dir.name} has no files")
+        variants[name] = TemplateVariant(
+            name=name, description=description, files=tuple(variant_files)
+        )
     return TemplateManifest(
         schema_version=str(raw["schema_version"]),
         id=str(raw["id"]),
@@ -119,6 +182,7 @@ def _read_manifest(template_dir: Traversable) -> TemplateManifest:
         rules=tuple(str(item) for item in raw.get("rules", [])),
         features=dict(raw.get("features", {})),
         template_vars=dict(raw.get("template_vars", {})),
+        variants=variants,
     )
 
 

@@ -210,5 +210,32 @@
     "streaming": false,
     "jsonrpc": false,
     "runtime_dependencies": []
+  },
+  "variants": {
+    "managed": {
+      "description": "Optional managed development examples: nvim-pilot.toml target config, setup/snapshot/teardown/scope module and its unit tests",
+      "files": [
+        {
+          "source": "files/managed/nvim-pilot.toml.j2",
+          "output": "nvim-pilot.toml",
+          "role": "config"
+        },
+        {
+          "source": "files/managed/lua_managed.lua.j2",
+          "output": "lua/{{ namespace }}/managed.lua",
+          "role": "implementation"
+        },
+        {
+          "source": "files/managed/tests_unit_managed.lua.j2",
+          "output": "tests/unit/test_managed.lua",
+          "role": "engineering"
+        },
+        {
+          "source": "files/managed/docs_managed_development.md.j2",
+          "output": "docs/managed-development.md",
+          "role": "engineering"
+        }
+      ]
+    }
   }
 }

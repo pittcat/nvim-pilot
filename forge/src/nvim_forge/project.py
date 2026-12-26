@@ -47,18 +47,25 @@ class ProjectSelection:
     names: ProjectNames
     metadata: dict[str, Any] | None
     conflicts: tuple[dict[str, str], ...] = ()
+    variant: str | None = None
 
 
 def metadata_content(
-    manifest_id: str, names: ProjectNames, *, generator_version: str = GENERATOR_VERSION
+    manifest_id: str,
+    names: ProjectNames,
+    *,
+    generator_version: str = GENERATOR_VERSION,
+    variant: str | None = None,
 ) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": METADATA_SCHEMA_VERSION,
         "generator": f"nvim-forge {generator_version}",
         "template": manifest_id,
         "project_name": names.project_name,
         "names": names.to_dict(),
     }
+    if variant is not None:
+        payload["variant"] = variant
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -149,6 +156,19 @@ def read_project_metadata(root: Path) -> tuple[dict[str, Any] | None, list[dict[
                 "path": PROJECT_METADATA,
                 "kind": "metadata_invalid",
                 "message": "project metadata is missing complete or safe project names",
+            }
+        ]
+    variant = payload.get("variant")
+    if variant is not None and (
+        not isinstance(variant, str)
+        or not variant
+        or not all(ch.isalnum() or ch == "_" for ch in variant)
+    ):
+        return None, [
+            {
+                "path": PROJECT_METADATA,
+                "kind": "metadata_invalid",
+                "message": "project metadata has an invalid variant identifier",
             }
         ]
     return payload, []
@@ -243,11 +263,15 @@ def resolve_project_selection(
             names = normalize_names(fallback)
         except PathSafetyError as exc:
             raise UsageError(str(exc), code="project_name_invalid") from exc
+    variant = None
+    if metadata is not None and isinstance(metadata.get("variant"), str):
+        variant = metadata["variant"]
     return ProjectSelection(
         template=template_id,
         names=names,
         metadata=metadata,
         conflicts=tuple(conflicts),
+        variant=variant,
     )
 
 

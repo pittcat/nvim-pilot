@@ -84,15 +84,43 @@ def _require_neovim(config: AppConfig, *, minimum_version: str | None = None) ->
     return adapter
 
 
-def _render(manifest: TemplateManifest, names: ProjectNames) -> RenderedProject:
+def _render(
+    manifest: TemplateManifest, names: ProjectNames, variant: str | None = None
+) -> RenderedProject:
     rendered = render_project(
         manifest,
         names,
         generator_version=GENERATOR_VERSION,
         version="0.1.0",
+        variant=variant,
     )
     validate_rendered_structure(rendered)
     return rendered
+
+
+def _require_variant(manifest: TemplateManifest, variant: str | None) -> str | None:
+    if variant is None:
+        return None
+    if variant in manifest.variants:
+        return variant
+    if variant == "managed" and manifest.id == "library":
+        raise UsageError(
+            "template 'library' is pure Lua and has no Neovim plugin target; "
+            "managed development requires a plugin template",
+            code="managed_unsupported",
+            hint="Use `--template basic --managed`; no files were written.",
+        )
+    if variant == "managed":
+        raise UsageError(
+            f"template {manifest.id!r} does not provide the managed variant",
+            code="managed_unsupported",
+            hint="Supported templates for --managed: basic. No files were written.",
+        )
+    raise UsageError(
+        f"template {manifest.id!r} does not support variant {variant!r}",
+        code="variant_unsupported",
+        hint="No files were written.",
+    )
 
 
 def run_templates() -> Result[dict[str, Any]]:
@@ -156,8 +184,12 @@ def _add_optional_skill_diagnostic(result: Result[Any], pilot: mcp.PilotPrecheck
 PROJECT_METADATA = project_module.PROJECT_METADATA
 
 
-def _metadata_content(manifest: TemplateManifest, names: ProjectNames) -> str:
-    return project_module.metadata_content(manifest.id, names, generator_version=GENERATOR_VERSION)
+def _metadata_content(
+    manifest: TemplateManifest, names: ProjectNames, variant: str | None = None
+) -> str:
+    return project_module.metadata_content(
+        manifest.id, names, generator_version=GENERATOR_VERSION, variant=variant
+    )
 
 
 def _read_project_metadata(root: Path) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
@@ -198,14 +230,16 @@ def run_new(
     path: Path | None = None,
     no_mcp: bool = False,
     dry_run: bool = False,
+    managed: bool = False,
 ) -> Result[dict[str, Any]]:
     names = normalize_names(name)
     manifest = load_template(template)
+    variant = _require_variant(manifest, "managed" if managed else None)
     base = path if path is not None else config.cwd
     target = resolve_target_directory(base, name)
     nvim_adapter = _require_neovim(config, minimum_version=manifest.min_nvim)
     pilot = None if no_mcp else mcp.precheck_nvim_pilot(config)
-    rendered = _render(manifest, names)
+    rendered = _render(manifest, names, variant)
     validate_rendered_lua_syntax(nvim_adapter, rendered, env=minimal_env(config.env))
 
     file_entries = [
@@ -225,6 +259,7 @@ def run_new(
             data={
                 "dry_run": True,
                 "template": manifest.id,
+                "variant": variant,
                 "target": str(target),
                 "names": names.to_dict(),
                 "files": file_entries,
@@ -256,7 +291,9 @@ def run_new(
     try:
         _write_rendered_files(staging, rendered)
         metadata_path = safe_join(staging, PROJECT_METADATA)
-        metadata_path.write_text(_metadata_content(manifest, names), encoding="utf-8", newline="\n")
+        metadata_path.write_text(
+            _metadata_content(manifest, names, variant), encoding="utf-8", newline="\n"
+        )
         mcp_data = _mcp_result_data(
             enabled=not no_mcp,
             installed=False,
@@ -322,6 +359,7 @@ def run_new(
         data={
             "dry_run": False,
             "template": manifest.id,
+            "variant": variant,
             "target": str(target),
             "names": names.to_dict(),
             "files": [{**entry, "status": "created"} for entry in file_entries],
@@ -621,6 +659,7 @@ def run_init(
     template: str | None = None,
     no_mcp: bool = False,
     dry_run: bool = False,
+    managed: bool = False,
 ) -> Result[dict[str, Any]]:
     root_raw = path if path is not None else config.cwd
     root_path = Path(root_raw).expanduser()
@@ -636,9 +675,10 @@ def run_init(
     names = selection.names
     metadata_conflicts = list(selection.conflicts)
     manifest = load_template(template_id)
+    variant = _require_variant(manifest, "managed" if managed else selection.variant)
     nvim_adapter = _require_neovim(config, minimum_version=manifest.min_nvim)
     pilot = None if no_mcp else mcp.precheck_nvim_pilot(config)
-    rendered = _render(manifest, names)
+    rendered = _render(manifest, names, variant)
     validate_rendered_lua_syntax(nvim_adapter, rendered, env=minimal_env(config.env))
 
     conflicts: list[dict[str, str]] = list(metadata_conflicts)
@@ -646,6 +686,19 @@ def run_init(
     creates: list[tuple[str, str, str]] = []  # path, content, role
     config_updates: list[tuple[str, str]] = []
     migration_differences: list[dict[str, str]] = []
+    if selection.metadata is not None and variant != selection.variant:
+        updated_metadata = project_module.metadata_content(
+            template_id, names, generator_version=GENERATOR_VERSION, variant=variant
+        )
+        file_entries.append(
+            {
+                "path": PROJECT_METADATA,
+                "role": "config",
+                "status": "would_update" if dry_run else "update",
+            }
+        )
+        if not dry_run:
+            config_updates.append((PROJECT_METADATA, updated_metadata))
 
     for item in rendered.files:
         try:
@@ -795,6 +848,7 @@ def run_init(
                 "dry_run": True,
                 "project_root": str(root),
                 "template": manifest.id,
+                "variant": variant,
                 "names": names.to_dict(),
                 "next_steps": ["lx sync --lua-version 5.1"],
                 "migration_differences": migration_differences,
@@ -911,6 +965,7 @@ def run_init(
         "dry_run": False,
         "project_root": str(root),
         "template": manifest.id,
+        "variant": variant,
         "names": names.to_dict(),
         "next_steps": ["lx sync --lua-version 5.1"],
         "migration_differences": migration_differences,

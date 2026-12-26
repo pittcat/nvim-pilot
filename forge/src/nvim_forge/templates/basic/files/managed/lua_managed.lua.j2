@@ -1,0 +1,84 @@
+-- Managed development example for {{ project_name }} (`nvim-forge --managed`).
+-- Demonstrates the lifecycle hooks a managed target exposes to the development
+-- flow: setup (create scoped resources), snapshot (business probe), teardown
+-- (reverse cleanup) and scope (explicit resource tracking). It is optional and
+-- self-contained; normal users of the plugin do not need nvim-pilot.
+local M = {}
+
+local function new_scope()
+  local scope = { resources = {} }
+
+  function scope:add(kind, id, release)
+    self.resources[#self.resources + 1] = { kind = kind, id = id, release = release }
+    return id
+  end
+
+  function scope:release_all()
+    local failures = {}
+    for index = #self.resources, 1, -1 do
+      local resource = table.remove(self.resources, index)
+      local ok, err = pcall(resource.release)
+      if not ok then
+        failures[#failures + 1] = {
+          kind = resource.kind,
+          id = resource.id,
+          error = tostring(err),
+        }
+      end
+    end
+    return #failures == 0, failures
+  end
+
+  return scope
+end
+
+M.scope = nil
+M.state = { ready = false, title = "{{ project_name }}", selected = 1, items = { "One", "Two", "Three" } }
+
+--- Create or replace the managed scope and mark the target ready.
+function M.setup(opts)
+  opts = opts or {}
+  if M.scope then
+    M.teardown()
+  end
+  local scope = new_scope()
+  scope:add("state", "items", function()
+    M.state.items = {}
+  end)
+  scope:add("state", "selection", function()
+    M.state.selected = 1
+  end)
+  scope:add("state", "ready", function()
+    M.state.ready = false
+  end)
+  M.scope = scope
+  M.state.title = opts.title or "{{ project_name }}"
+  M.state.selected = opts.selected or M.state.selected or 1
+  M.state.ready = true
+  return M.snapshot()
+end
+
+--- Business probe used by verification and tests.
+function M.snapshot()
+  return {
+    ready = M.state.ready,
+    title = M.state.title,
+    selected = M.state.selected,
+    items = vim.deepcopy(M.state.items),
+    resources = M.scope and #M.scope.resources or 0,
+  }
+end
+
+--- Release managed resources in reverse order and reset the lifecycle state.
+function M.teardown()
+  if not M.scope then
+    M.state.ready = false
+    return true, {}
+  end
+  local ok, failures = M.scope:release_all()
+  M.scope = nil
+  M.state.ready = false
+  return ok, failures
+end
+
+return M
