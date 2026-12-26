@@ -353,6 +353,7 @@ pub async fn cockpit_status(
     Ok(response["status"].clone())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn iterate(
     session: &mut McpSession,
     experiment_id: &str,

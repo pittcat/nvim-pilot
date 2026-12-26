@@ -224,9 +224,6 @@ async fn cp01_external_direct_and_atomic_writes_wait_for_one_explicit_reload()
     assert_screen_text(&mut session, &id, "Title: Alpha").await?;
 
     // External atomic replace (temp file + rename), still not submitted.
-    let init_path = project.path.join("lua/demo_panel/init.lua");
-    let new_init = std::fs::read_to_string(&init_path)?.replace("Title: ", "Title: ");
-    let _ = new_init;
     project.write_atomic(
         "lua/demo_panel/ui.lua",
         "local M = {}\nfunction M.format_counter(count) return 'Enter: ' .. tostring(count) end\nfunction M.revision_label() return 'ui-atomic' end\nreturn M\n",

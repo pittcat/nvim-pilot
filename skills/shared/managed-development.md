@@ -212,7 +212,7 @@ expected sample manifest with
   differences; if that authorized sample is unavailable, record it as
   `blocked` and never substitute the synthetic demo_panel fixture.
 - Baseline and scripted benchmark evidence live in
-  `docs/reports/cockpit-baseline.md` and
-  `docs/reports/pilot-development-benchmark.md`; report speedup only when
+  `docs/reports/cockpit-baseline` and
+  `docs/reports/pilot-development-benchmark`; report speedup only when
   correctness does not drop and both task medians decrease, with sample size
   and distribution included.

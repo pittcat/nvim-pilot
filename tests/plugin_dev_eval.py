@@ -1197,7 +1197,7 @@ def check_evidence_gate_guidance() -> None:
         "original first failure",
         "blocked",
         "CP24",
-        "pilot-development-benchmark.md",
+        "pilot-development-benchmark",
     ):
         if phrase == "confirming cleanup":
             require("cleanup flags" in shared, "missing cleanup report guidance")
