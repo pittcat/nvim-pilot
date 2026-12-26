@@ -28,6 +28,8 @@ const AUTHORIZED_REPAIR: &str = include_str!("../../skills/shared/authorized-rep
 const AUTHORIZED_REPAIR_PATH: &str = "references/authorized-repair.md";
 const ASYNC_EXECUTION: &str = include_str!("../../skills/shared/async-execution.md");
 const ASYNC_EXECUTION_PATH: &str = "references/async-execution.md";
+const MANAGED_DEVELOPMENT: &str = include_str!("../../skills/shared/managed-development.md");
+const MANAGED_DEVELOPMENT_PATH: &str = "references/managed-development.md";
 
 pub const SKILLS: &[Skill] = &[
     Skill {
@@ -61,6 +63,10 @@ pub const SKILLS: &[Skill] = &[
             SkillFile {
                 relative_path: ASYNC_EXECUTION_PATH,
                 contents: ASYNC_EXECUTION,
+            },
+            SkillFile {
+                relative_path: MANAGED_DEVELOPMENT_PATH,
+                contents: MANAGED_DEVELOPMENT,
             },
         ],
     },
@@ -134,6 +140,10 @@ pub const SKILLS: &[Skill] = &[
                 relative_path: ASYNC_EXECUTION_PATH,
                 contents: ASYNC_EXECUTION,
             },
+            SkillFile {
+                relative_path: MANAGED_DEVELOPMENT_PATH,
+                contents: MANAGED_DEVELOPMENT,
+            },
         ],
     },
     Skill {
@@ -199,6 +209,10 @@ pub const SKILLS: &[Skill] = &[
             SkillFile {
                 relative_path: CONNECTION_OPERATIONS_PATH,
                 contents: CONNECTION_OPERATIONS,
+            },
+            SkillFile {
+                relative_path: MANAGED_DEVELOPMENT_PATH,
+                contents: MANAGED_DEVELOPMENT,
             },
         ],
     },

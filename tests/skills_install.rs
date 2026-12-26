@@ -121,6 +121,12 @@ fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
             source_root().join("shared").join("interaction-state.md"),
         ));
     }
+    if ["nvim-pilot", "nvim-debug", "nvim-plugin-dev"].contains(&skill) {
+        files.push((
+            PathBuf::from("references/managed-development.md"),
+            source_root().join("shared").join("managed-development.md"),
+        ));
+    }
     if ["nvim-pilot", "nvim-debug", "nvim-config-fix"].contains(&skill) {
         files.push((
             PathBuf::from("references/authorized-repair.md"),

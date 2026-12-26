@@ -1066,6 +1066,99 @@ def check_g25() -> None:
         mapping_temp.cleanup()
 
 
+@check("Z01 managed development workflow guidance")
+def check_managed_development_guidance() -> None:
+    shared = ROOT / "skills" / "shared" / "managed-development.md"
+    require(shared.is_file(), "shared/managed-development.md is missing")
+    text = " ".join(shared.read_text(encoding="utf-8").split())
+    skill_docs = {
+        "nvim-plugin-dev": SKILL_MD,
+        "nvim-pilot": ROOT / "skills" / "nvim-pilot" / "SKILL.md",
+        "nvim-debug": ROOT / "skills" / "nvim-debug" / "SKILL.md",
+    }
+    for name, path in skill_docs.items():
+        skill_text = " ".join(path.read_text(encoding="utf-8").split())
+        require(
+            "references/managed-development.md" in skill_text,
+            f"{name} SKILL.md must reference references/managed-development.md",
+        )
+    for phrase in (
+        "nvim-pilot.toml",
+        "trigger = \"agent\"",
+        "trigger = \"editor\"",
+        "project",
+        "plan_digest",
+        "managed",
+        "debug_sandbox",
+        "cockpit",
+        "iterate",
+        "request_id",
+        "base_run_id",
+        "visible_marker",
+        "same-frame",
+        "snapshot()",
+        "recovered_old_revision",
+        "precheck_failed",
+        "restart_required",
+        "stale_baseline",
+        "target_busy",
+        "request_in_progress",
+        "request_conflict",
+        "request_expired",
+        "correlations.json",
+        "correlation_frame_gap",
+        "correlation_event_gap",
+        "correlation_unlinked",
+        "debug_trace_record",
+        "dev --managed",
+        "destroy",
+        "cleanup.process_reaped",
+        "cleanup.directory_removed",
+    ):
+        require(phrase in text, f"managed-development.md lacks guidance: {phrase}")
+    forge = " ".join((ROOT / "skills" / "nvim-forge" / "SKILL.md").read_text(encoding="utf-8").split())
+    for phrase in ("--managed", "nvim-pilot.toml", "agent", "editor", "dev --managed"):
+        require(phrase in forge, f"nvim-forge SKILL.md lacks managed variant guidance: {phrase}")
+    ui = " ".join((ROOT / "skills" / "shared" / "ui-automation.md").read_text(encoding="utf-8").split())
+    for phrase in ("same-frame", "nvim-pilot.toml", "correlation entry", "frame_id"):
+        require(phrase in ui, f"ui-automation.md lacks managed same-frame guidance: {phrase}")
+
+
+@check("Z02 failure routing, upgrade and cleanup contract")
+def check_managed_failure_and_upgrade_guidance() -> None:
+    shared = " ".join(
+        (ROOT / "skills" / "shared" / "managed-development.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    lowered = shared.lower()
+    for phrase in (
+        "do not retry",
+        "stale or busy refusal means no write happened",
+        "tool group allows only",
+        "does not modify any archive",
+        "do not retry after a timeout",
+        "old frame containing the same text does not satisfy",
+        "cold re-verification",
+        "only its own experiment is cleaned",
+        "lacks the `project`, `cockpit`, or `managed` capability",
+        "do not retry with a weaker tool or a different session",
+        "resources install",
+        "never infer a frame or event from wall-clock timing",
+    ):
+        require(phrase in lowered, f"failure/upgrade guidance missing: {phrase}")
+    # Old-capability and authorization refusals must route to reporting, not
+    # retries with weaker capabilities.
+    require(
+        "report that an upgrade or matching" in lowered,
+        "missing upgrade guidance for old services",
+    )
+    require(
+        "request_expired" in lowered and "never blind replay" in lowered,
+        "missing expired-record no-replay guidance",
+    )
+
+
 def main() -> int:
     results = []
     failed = 0

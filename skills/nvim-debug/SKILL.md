@@ -14,8 +14,10 @@ host, lists, marks or traces/snapshots → `references/connection-operations.md`
 vanished transient → `references/live-debug.md`; waiting prompt, UI clue,
 `execution_status` or monitored call → `references/interaction-state.md`; tracing, breakpoints or
 replay → `references/lua-runtime-debug.md`; visible screen, float, mode or
-terminal → `references/ui-automation.md`; repair or async completion →
-`references/authorized-repair.md` and `references/async-execution.md`.
+terminal → `references/ui-automation.md`; managed reloads →
+`references/managed-development.md`; repair/async →
+`references/authorized-repair.md`, `references/async-execution.md`. `cockpit` never retries refusals,
+stale/busy/expired/timeout states; missing rxlua/0.13 reported
 
 ## Workflow
 

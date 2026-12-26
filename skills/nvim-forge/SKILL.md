@@ -155,6 +155,23 @@ Pick:
 - `rpc` for local JSON-RPC 2.0 over stdio with strict Content-Length framing
   (not an MCP implementation, no network ports).
 
+### Managed development variant
+
+`nvim-pilot new` / `init` accept `--managed` for the `basic` template (other
+templates and the pure-Lua `library` explain that managed development is
+unsupported without writing files). The variant adds `nvim-pilot.toml` (target
+name, root, entry, module whitelist, trigger `agent` or `editor`, and test
+selection), `lua/<namespace>/managed.lua` with `setup`/`snapshot`/`teardown`/
+`scope` examples plus unit tests and `docs/managed-development.md`. The
+selected variant is recorded in `.nvim-forge.json`; later `init` without the
+flag keeps it, and existing differing files are preserved on preview/apply.
+Normal plugin `setup()` remains independent of nvim-pilot. For the actual
+managed iteration workflow, follow the installed upstream `nvim-plugin-dev`
+skill's `references/managed-development.md` (or the generated project's
+`docs/managed-development.md` when Pilot skills are unavailable); `nvim-pilot
+dev --managed` owns its CLI session, while plain `nvim-pilot dev` remains the
+Forge terminal route.
+
 ### 2. Create a plugin
 
 Default `new` requires a compatible `nvim-pilot` (>= 0.8.0 with `skills`

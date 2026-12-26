@@ -347,3 +347,18 @@ explicit sizes, real input keys and fail-able assertions, and run offline with
 `NVIM_PLUGIN_DEPS`. A missing capability (for example unavailable float
 geometry or color attributes on a terminal snapshot) must be reported as
 missing, never reconstructed from text.
+
+## Managed reload assertions and trace correlation
+
+For managed targets (`nvim-pilot.toml`, embedded Cockpit), do not accept an
+old frame that merely contains the expected text as proof of a reload. Submit
+one `cockpit` `iterate` with the business `marker` (checked in the target's
+`snapshot()` probe) and, when the target declares UI, `visible_marker`; the
+server asserts that marker on one newly produced frame with a same-frame
+`screen_assert`. `ui_assertion_failed`/`stale_frame` means the new frame did
+not prove the change, even if the prior screen looked healthy. Read the managed development reference
+(installed with nvim-plugin-dev and nvim-pilot) for trigger selection,
+marker/probe rules, failure routing and cleanup. When an authorized `debug_trace_record` is active,
+iterate records a versioned correlation entry linking the operation to the
+exact `frame_id`, run, generation, revision and event seq range; missing frames
+or events appear as explicit gaps and are never guessed from timing.

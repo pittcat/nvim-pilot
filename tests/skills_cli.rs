@@ -366,3 +366,73 @@ fn unknown_skill_and_path_like_name_fail() {
         assert!(!target.exists());
     }
 }
+
+#[test]
+fn installed_skills_include_resolvable_managed_workflow_references() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("installed skills");
+    assert_success(&run(
+        &["skills", "install", "--dir", target.to_str().unwrap()],
+        temp.path(),
+    ));
+    let shared = target
+        .join("nvim-plugin-dev")
+        .join("references")
+        .join("managed-development.md");
+    assert!(
+        shared.is_file(),
+        "managed-development reference not installed"
+    );
+    for skill in ["nvim-plugin-dev", "nvim-pilot", "nvim-debug"] {
+        let skill_md = fs::read_to_string(target.join(skill).join("SKILL.md")).unwrap();
+        assert!(
+            skill_md.contains("references/managed-development.md"),
+            "{skill} SKILL.md lacks the managed workflow reference"
+        );
+        assert!(
+            target
+                .join(skill)
+                .join("references")
+                .join("managed-development.md")
+                .is_file(),
+            "{skill} lacks the installed managed-development reference"
+        );
+    }
+    // Every relative Markdown reference in the installed managed workflow
+    // files resolves inside the installed skill tree.
+    for skill in ["nvim-plugin-dev", "nvim-pilot", "nvim-debug"] {
+        let dir = target.join(skill);
+        for relative in ["SKILL.md", "references/managed-development.md"] {
+            let text = fs::read_to_string(dir.join(relative)).unwrap();
+            for reference in text.split("`") {
+                if !reference.starts_with("references/") || !reference.ends_with(".md") {
+                    continue;
+                }
+                assert!(
+                    dir.join(reference).is_file(),
+                    "{skill}/{relative} references missing {reference}"
+                );
+            }
+        }
+    }
+    let shared_text = fs::read_to_string(&shared).unwrap();
+    for phrase in [
+        "nvim-pilot.toml",
+        "recovered_old_revision",
+        "precheck_failed",
+        "restart_required",
+        "request_expired",
+        "dev --managed",
+        "correlations.json",
+        "deduplicated",
+    ] {
+        assert!(
+            shared_text.contains(phrase),
+            "installed guidance lacks {phrase}"
+        );
+    }
+    assert!(
+        !shared_text.contains("/Users/"),
+        "installed guidance leaks a host path"
+    );
+}

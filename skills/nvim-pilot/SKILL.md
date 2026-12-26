@@ -111,6 +111,14 @@ For authorized repair handoff and asynchronous plugin completion read
   the user to install matching resources with `nvim-pilot resources install
   --from <archive-or-checkout>`; never point Forge at another nvim-pilot
   binary discovered on `PATH`.
+- For managed plugin development (`nvim-pilot.toml` targets) read
+  `references/managed-development.md` before creating or iterating
+  experiments. It unifies trigger selection, managed `debug_sandbox`
+  sessions, `cockpit` status/iterate evidence, failure routing and cleanup.
+  `nvim-pilot dev --managed` starts a CLI-owned session; default `dev` stays
+  the Forge terminal route. Do not attach one session's experiment id to
+  another session, and do not retry after an authorization refusal, stale
+  plan, missing capability or expired idempotency record.
 - The embedded Cockpit (`require("nvim-pilot.cockpit")`) is opt-in on Neovim
   >= 0.13, requires `rxlua` for managed targets, and is enabled explicitly by
   the plugin configuration (`require("nvim-pilot").setup({ cockpit = ... })`).

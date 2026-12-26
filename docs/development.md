@@ -218,3 +218,34 @@ nvim-pilot resources pack --from . --output /tmp/nvim-pilot-bundle --json
 nvim-pilot resources install --from /tmp/nvim-pilot-bundle --json
 nvim-pilot resources status --json
 ```
+
+
+## Managed plugin development loop
+
+Projects using the `--managed` basic variant generate `nvim-pilot.toml`,
+`lua/<namespace>/managed.lua`, unit tests and `docs/managed-development.md`.
+The shared skill reference `skills/shared/managed-development.md` documents the
+workflow and is installed as `references/managed-development.md` in
+`nvim-plugin-dev`, `nvim-pilot` and `nvim-debug`.
+
+MCP flow (session-owned): `project` plan/apply prepares the project;
+`debug_sandbox` plan/create with `mode: "custom"` and
+`managed: { target, config?, name?, trigger?, modules? }` starts the embedded
+Cockpit runtime (Neovim >= 0.13 and rxlua required); `cockpit` `status`,
+`run`, `events`, `resources` inspect state, and `iterate` submits exactly one
+reload with `request_id`, `marker`, optional `visible_marker`/`base_run_id`
+and a bounded timeout, returning verdict, resource diff and evidence. With an
+authorized `debug_trace_record` active, iterate writes a versioned correlation
+record visible in the offline trace Viewer.
+
+CLI-owned flow: `nvim-pilot dev --managed --project <dir> --source link
+--ui-backend persistent` holds its own experiment and accepts newline JSON
+commands (`iterate`, `status`, `run`, `events`, `resources`, `destroy`). EOF or
+`destroy` cleans only the CLI session; default `nvim-pilot dev` without
+`--managed` remains the Forge terminal route.
+
+```bash
+python3 tests/plugin_dev_eval.py --json
+cargo test --test cockpit_iteration -- --test-threads=1
+cargo test --test debug_trace_record -- --test-threads=1
+```

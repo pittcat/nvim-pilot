@@ -18,6 +18,16 @@ acting. For open-ended discovery and anomaly minimization read
 breakpoint evidence read `references/live-debug.md` and
 `references/lua-runtime-debug.md`.
 
+For a project managed through `nvim-pilot.toml` (embedded Cockpit hot reload),
+read `references/managed-development.md` before starting: it defines trigger
+selection (agent batches vs editor BufWritePost), the `project` plan/apply and
+`debug_sandbox` managed experiment flow, one-shot `cockpit` `iterate`
+verification (business probe marker + same-frame visible marker + resource
+diff), the CLI-owned `nvim-pilot dev --managed` session, failure routing
+(`precheck_failed`, `recovered_old_revision`, `restart_required`, unknown and
+authorization refusals — never auto-retry), trace correlation and cold
+re-verification.
+
 ## User instance and sandbox
 
 The sandbox is a separate Neovim process owned by the server, not the editor
