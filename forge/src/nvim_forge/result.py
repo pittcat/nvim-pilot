@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from nvim_forge.errors import EXIT_OK
+from nvim_forge.errors import EXIT_OK, ForgeError
 
 SCHEMA_VERSION = "nvim-forge/v1"
 
@@ -52,3 +52,29 @@ class Result[T]:
             "data": self.data,
             "diagnostics": [item.to_dict() for item in self.diagnostics],
         }
+
+
+def success_payload(command: str, result: Result[Any]) -> dict[str, Any]:
+    """Build the single versioned JSON document emitted for a workflow result."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "command": command,
+        "status": "ok" if result.ok else "error",
+        "error": None,
+        "data": result.data,
+        "diagnostics": [item.to_dict() for item in result.diagnostics],
+        "message": result.message,
+    }
+
+
+def error_payload(command: str, error: ForgeError) -> dict[str, Any]:
+    """Build the single versioned JSON document emitted for a CLI error."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "command": command,
+        "status": "error",
+        "data": None,
+        "diagnostics": [],
+        "error": error.to_dict(),
+        "message": None,
+    }

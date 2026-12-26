@@ -10,7 +10,7 @@ from typing import Any, TextIO
 from rich.console import Console
 
 from nvim_forge.errors import ForgeError
-from nvim_forge.result import SCHEMA_VERSION, Result
+from nvim_forge.result import Result, error_payload, success_payload
 
 
 def json_default(value: Any) -> Any:
@@ -54,15 +54,7 @@ class Output:
 
     def emit_success(self, command: str, result: Result[Any]) -> None:
         if self.json_mode:
-            payload = {
-                "schema_version": SCHEMA_VERSION,
-                "command": command,
-                "status": "ok" if result.ok else "error",
-                "error": None,
-                "data": result.data,
-                "diagnostics": [item.to_dict() for item in result.diagnostics],
-                "message": result.message,
-            }
+            payload = success_payload(command, result)
             self._print_stdout(json.dumps(payload, ensure_ascii=False, default=json_default))
             return
         for diag in result.diagnostics:
@@ -76,15 +68,7 @@ class Output:
 
     def emit_error(self, command: str, error: ForgeError) -> None:
         if self.json_mode:
-            payload = {
-                "schema_version": SCHEMA_VERSION,
-                "command": command,
-                "status": "error",
-                "data": None,
-                "diagnostics": [],
-                "error": error.to_dict(),
-                "message": None,
-            }
+            payload = error_payload(command, error)
             self._print_stdout(json.dumps(payload, ensure_ascii=False, default=json_default))
         detail = f"error: {error.code}: {error.message}"
         if error.hint:

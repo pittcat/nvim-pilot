@@ -1,4 +1,5 @@
 pub mod evidence;
+pub mod forge;
 pub mod http_transport;
 pub mod logging;
 mod neovim;

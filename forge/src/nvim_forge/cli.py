@@ -687,8 +687,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Exception as exc:  # pragma: no cover - defensive boundary
         if verbose:
             traceback.print_exc(file=sys.stderr)
-        print(f"internal error: {type(exc).__name__}", file=sys.stderr)
-        return EXIT_ERROR
+        error = ForgeError(
+            f"internal error: {type(exc).__name__}",
+            code="internal_error",
+            exit_code=EXIT_ERROR,
+        )
+        output.emit_error(command, error)
+        return error.exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, str::FromStr, sync::OnceLock};
+use std::{ffi::OsString, path::PathBuf, str::FromStr, sync::OnceLock};
 
 use clap::{Args, Parser, Subcommand};
 use hyper::{Request, body::Incoming, service::service_fn};
@@ -175,6 +175,47 @@ enum Commands {
         #[command(subcommand)]
         command: TraceCommand,
     },
+    /// Create a new Neovim plugin project with the bundled nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    New(ForgePassthroughArgs),
+    /// Initialize an existing plugin safely with the bundled nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Init(ForgePassthroughArgs),
+    /// List bundled nvim-forge templates
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Templates(ForgePassthroughArgs),
+    /// Synchronize Lua dependencies for a plugin project
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Sync(ForgePassthroughArgs),
+    /// Diagnose the local toolchain and plugin project
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Doctor(ForgePassthroughArgs),
+    /// Launch an isolated development instance for a plugin project
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Dev(ForgePassthroughArgs),
+    /// Run a plugin project's test suites through nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Test(ForgePassthroughArgs),
+    /// Verify plugin-manager installation through nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Verify(ForgePassthroughArgs),
+    /// Generate or validate plugin help documentation through nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Docs(ForgePassthroughArgs),
+    /// Build local plugin release artifacts through nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Build(ForgePassthroughArgs),
+    /// Prepare a plugin release plan through nvim-forge
+    #[command(disable_help_flag = true, disable_version_flag = true)]
+    Publish(ForgePassthroughArgs),
+}
+
+#[derive(Args)]
+#[command(trailing_var_arg = true, allow_hyphen_values = true)]
+struct ForgePassthroughArgs {
+    /// Arguments forwarded verbatim to nvim-forge <command>
+    #[arg(value_name = "ARGS", allow_hyphen_values = true)]
+    args: Vec<OsString>,
 }
 
 #[derive(Subcommand)]
@@ -368,6 +409,10 @@ async fn main() -> std::process::ExitCode {
                 }
                 return std::process::ExitCode::FAILURE;
             }
+            if let Some(forge_error) = error.downcast_ref::<nvim_pilot::forge::ForgeBridgeError>() {
+                eprintln!("Error: {forge_error}");
+                return std::process::ExitCode::from(forge_error.exit_code);
+            }
             eprintln!("Error: {error}");
             std::process::ExitCode::FAILURE
         }
@@ -400,6 +445,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             Commands::Hook(args) => run_hook(args).await?,
             Commands::Trace { command } => run_trace(command)?,
             Commands::Service { command } => nvim_pilot::service::run_cli(command).await?,
+            Commands::New(args) => run_forge("new", args).await?,
+            Commands::Init(args) => run_forge("init", args).await?,
+            Commands::Templates(args) => run_forge("templates", args).await?,
+            Commands::Sync(args) => run_forge("sync", args).await?,
+            Commands::Doctor(args) => run_forge("doctor", args).await?,
+            Commands::Dev(args) => run_forge("dev", args).await?,
+            Commands::Test(args) => run_forge("test", args).await?,
+            Commands::Verify(args) => run_forge("verify", args).await?,
+            Commands::Docs(args) => run_forge("docs", args).await?,
+            Commands::Build(args) => run_forge("build", args).await?,
+            Commands::Publish(args) => run_forge("publish", args).await?,
         }
         return Ok(());
     }
@@ -422,6 +478,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     result
+}
+
+async fn run_forge(
+    command: &str,
+    args: ForgePassthroughArgs,
+) -> Result<(), Box<dyn std::error::Error>> {
+    nvim_pilot::forge::run_cli(command, &args.args).await?;
+    Ok(())
 }
 
 fn run_trace(command: TraceCommand) -> Result<(), Box<dyn std::error::Error>> {
