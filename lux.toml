@@ -17,8 +17,15 @@ type = "builtin"
 
 [build.modules]
 "nvim_cockpit" = "lua/nvim_cockpit/init.lua"
+"nvim_cockpit.blackbox" = "lua/nvim_cockpit/blackbox.lua"
 "nvim_cockpit.config" = "lua/nvim_cockpit/config.lua"
+"nvim_cockpit.events" = "lua/nvim_cockpit/events.lua"
+"nvim_cockpit.export" = "lua/nvim_cockpit/export.lua"
 "nvim_cockpit.health" = "lua/nvim_cockpit/health.lua"
+"nvim_cockpit.ring" = "lua/nvim_cockpit/ring.lua"
+"nvim_cockpit.runs" = "lua/nvim_cockpit/runs.lua"
+"nvim_cockpit.scheduler" = "lua/nvim_cockpit/scheduler.lua"
+"nvim_cockpit.util" = "lua/nvim_cockpit/util.lua"
 
 [test_dependencies]
 mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }
