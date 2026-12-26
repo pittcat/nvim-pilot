@@ -294,7 +294,12 @@ local function render_resources(usable_width)
       )
       local path, line = parse_source_location(failure.source)
       add(text, "ErrorMsg", {
-        key = ("failure:%s:%s:%s:%d"):format(name, tostring(failure.id), tostring(failure.source), index),
+        key = ("failure:%s:%s:%s:%d"):format(
+          name,
+          tostring(failure.id),
+          tostring(failure.source),
+          index
+        ),
         kind = "resource",
         target = name,
         path = path,
@@ -407,10 +412,7 @@ local function jump_to(item)
   end
   local ok, result = jump.jump(location)
   if not ok then
-    vim.notify(
-      ("Cockpit: 跳转失败: %s"):format(tostring(result)),
-      vim.log.levels.WARN
-    )
+    vim.notify(("Cockpit: 跳转失败: %s"):format(tostring(result)), vim.log.levels.WARN)
   end
 end
 

@@ -47,8 +47,7 @@ T["B02 sensitive details are redacted, freeze holds scene, export is private and
   local state_dir = vim.fn.tempname()
   roots[#roots + 1] = state_dir
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local cockpit = require("nvim_cockpit")
       local events = require("nvim_cockpit.events")
       local blackbox = require("nvim_cockpit.blackbox")
@@ -109,8 +108,7 @@ T["B02 sensitive details are redacted, freeze holds scene, export is private and
         err1 = err1 and tostring(err1) or nil,
         err2 = err2 and tostring(err2) or nil,
       }
-    ]]):format(state_dir)
-  )
+    ]]):format(state_dir))
   expect.equality(result.err1, nil)
   expect.equality(result.err2, nil)
   expect.equality(result.frozen, true)
@@ -146,12 +144,10 @@ T["B03 closed recording still reloads and hidden panel keeps render count"] = fu
   local old_events = child.lua_get('require("nvim_cockpit").events.query({ limit = 200 })')
   local history_count = old_events.total
   local old_last_seq = old_events.events[#old_events.events].seq
-  child.lua(
-    ([[
+  child.lua(([[
       local cockpit = require("nvim_cockpit")
       cockpit.setup(%s)
-    ]]):format(vim.inspect(helpers.setup_opts(root, { blackbox = { enabled = false } })))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root, { blackbox = { enabled = false } }))))
   local after_close = child.lua_get('__api.target_status("demo_panel")')
   expect.equality(after_close.target.state, "active")
   expect.equality(after_close.target.last_run_id > old_run, true)
@@ -179,7 +175,9 @@ T["B03 closed recording still reloads and hidden panel keeps render count"] = fu
   expect.equality(panel.hidden.visible, false)
   expect.equality(panel.after_hidden.render_count, panel.hidden.render_count)
 
-  child.lua([[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = "Beta"')]])
+  child.lua(
+    [[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = "Beta"')]]
+  )
   local waited = wait_run(new_run)
   expect.equality(waited.status, "ok")
   expect.equality(waited.run.status, "ok")
@@ -275,15 +273,12 @@ T["B04 reload with closed recording records terminal run and keeps history"] = f
   local initial = child.lua_get('__api.target_status("demo_panel")')
   local old_run = initial.target.last_run_id
   local before_count = child.lua_get('require("nvim_cockpit").events.query({ limit = 200 }).total')
-  child.lua(
-    ([[
+  child.lua(([[
       require("nvim_cockpit").setup(%s)
-    ]]):format(vim.inspect(helpers.setup_opts(root, { blackbox = { enabled = false } })))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root, { blackbox = { enabled = false } }))))
   local after_setup = child.lua_get('__api.target_status("demo_panel")')
   local run_id = after_setup.target.last_run_id
-  local result = child.lua(
-    ([[
+  local result = child.lua([[
       local cockpit = require("nvim_cockpit")
       local manual_id, record = cockpit.reload("demo_panel")
       return {
@@ -294,7 +289,6 @@ T["B04 reload with closed recording records terminal run and keeps history"] = f
         blackbox_enabled = require("nvim_cockpit.blackbox").stats().enabled,
       }
     ]])
-  )
   expect.equality(run_id > old_run, true)
   expect.equality(result.manual_id, run_id + 1)
   expect.equality(result.manual_status, "ok")

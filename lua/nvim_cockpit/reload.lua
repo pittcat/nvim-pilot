@@ -127,11 +127,14 @@ local function cleanup_instance(target, instance)
     instance.scope:freeze()
   end
   local entry_module = instance.entry_module
-  if instance.setup_attempted ~= false and entry_module and type(entry_module.teardown) == "function" then
+  if
+    instance.setup_attempted ~= false
+    and entry_module
+    and type(entry_module.teardown) == "function"
+  then
     local ok, err = pcall(entry_module.teardown)
     if not ok then
-      local rel = target.module_files[instance.entry]
-        and target.module_files[instance.entry].rel
+      local rel = target.module_files[instance.entry] and target.module_files[instance.entry].rel
         or nil
       local failure = failure_from_error(target, "teardown", instance.entry, rel, err)
       failure.generation = instance.generation
@@ -188,43 +191,47 @@ local function precheck(target)
   local conflict_reason, conflict_module = targets_mod.check_conflicts(target)
   if conflict_reason then
     local info = conflict_module and target.module_files[conflict_module] or nil
-    return nil, {
-      reason_code = conflict_reason,
-      module = conflict_module,
-      path = info and info.rel or nil,
-      line = 1,
-      error_kind = "conflict",
-    }
+    return nil,
+      {
+        reason_code = conflict_reason,
+        module = conflict_module,
+        path = info and info.rel or nil,
+        line = 1,
+        error_kind = "conflict",
+      }
   end
   local digest_parts = {}
   for _, module in ipairs(target.module_order or target.modules) do
     local info = target.module_files[module]
     if not info then
-      return nil, {
-        reason_code = "missing_module",
-        module = module,
-        error_kind = "io_error",
-      }
+      return nil,
+        {
+          reason_code = "missing_module",
+          module = module,
+          error_kind = "io_error",
+        }
     end
     local canonical = util.canonical(info.abs)
     if not canonical or not util.is_under(canonical, target.root) then
-      return nil, {
-        reason_code = "symlink_escape",
-        module = module,
-        path = info.rel,
-        line = 1,
-        error_kind = "io_error",
-      }
+      return nil,
+        {
+          reason_code = "symlink_escape",
+          module = module,
+          path = info.rel,
+          line = 1,
+          error_kind = "io_error",
+        }
     end
     local content, read_err = util.read_file(info.abs)
     if not content then
-      return nil, {
-        reason_code = "unreadable",
-        module = module,
-        path = info.rel,
-        line = 1,
-        error_kind = util.error_kind(read_err),
-      }
+      return nil,
+        {
+          reason_code = "unreadable",
+          module = module,
+          path = info.rel,
+          line = 1,
+          error_kind = util.error_kind(read_err),
+        }
     end
     local chunk, compile_err = loadfile(info.abs)
     if not chunk then
@@ -236,16 +243,16 @@ local function precheck(target)
           rel = relative
         end
       end
-      return nil, {
-        reason_code = "syntax_error",
-        module = module,
-        path = rel,
-        line = util.error_line(compile_err) or 1,
-        error_kind = "syntax_error",
-      }
+      return nil,
+        {
+          reason_code = "syntax_error",
+          module = module,
+          path = rel,
+          line = util.error_line(compile_err) or 1,
+          error_kind = "syntax_error",
+        }
     end
-    digest_parts[#digest_parts + 1] =
-      module .. ":" .. vim.fn.sha256(content) .. ";"
+    digest_parts[#digest_parts + 1] = module .. ":" .. vim.fn.sha256(content) .. ";"
   end
   local revision = vim.fn.sha256(table.concat(digest_parts, ""))
   return revision, nil
@@ -329,9 +336,7 @@ local function fail_new_generation(
   target._candidate_generation = recovery_gen
   resources.set_generation(target.name, recovery_gen)
   local old_entry = old_cache[target.entry] and old_cache[target.entry].value or nil
-  local old_rel = target.module_files[target.entry]
-    and target.module_files[target.entry].rel
-    or nil
+  local old_rel = target.module_files[target.entry] and target.module_files[target.entry].rel or nil
   local recovery_scope = scope_mod.new(target, recovery_gen, {
     check_current = function(gen)
       return target.generation == gen or target._candidate_generation == gen
@@ -507,11 +512,8 @@ function M.perform(task)
   local old_state = {}
   if old_instance then
     local old_rel_info = target.module_files[target.entry]
-    local snapshot, snap_reason, snap_kind, snap_source = run_snapshot(
-      target,
-      old_instance.entry_module,
-      old_rel_info and old_rel_info.rel or nil
-    )
+    local snapshot, snap_reason, snap_kind, snap_source =
+      run_snapshot(target, old_instance.entry_module, old_rel_info and old_rel_info.rel or nil)
     if not snapshot then
       emit_safe({
         kind = "reload.precheck_failed",
@@ -595,21 +597,18 @@ function M.perform(task)
   end)
   package.path = original_path
   if not ok_path then
-    load_error = load_error or { stage = "require", module = target.entry, err = "package.path failure" }
+    load_error = load_error
+      or { stage = "require", module = target.entry, err = "package.path failure" }
   end
 
-  local rel_entry = target.module_files[target.entry] and target.module_files[target.entry].rel or nil
+  local rel_entry = target.module_files[target.entry] and target.module_files[target.entry].rel
+    or nil
   if load_error then
     local fail_module_rel = target.module_files[load_error.module]
-      and target.module_files[load_error.module].rel
+        and target.module_files[load_error.module].rel
       or rel_entry
-    local source_failure = failure_from_error(
-      target,
-      "module",
-      load_error.module,
-      fail_module_rel,
-      load_error.err
-    )
+    local source_failure =
+      failure_from_error(target, "module", load_error.module, fail_module_rel, load_error.err)
     local result = fail_new_generation(
       target,
       new_generation,
@@ -712,7 +711,8 @@ function M.perform(task)
     end
   end
   if verify_error then
-    local source_failure = failure_from_error(target, verify_stage, target.entry, rel_entry, verify_error)
+    local source_failure =
+      failure_from_error(target, verify_stage, target.entry, rel_entry, verify_error)
     local result = fail_new_generation(
       target,
       new_generation,

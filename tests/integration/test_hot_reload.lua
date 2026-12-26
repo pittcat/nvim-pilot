@@ -47,9 +47,7 @@ local function demo_state()
 end
 
 local function target_status(name)
-  return child.lua_get(
-    ("__api.target_status(%s)"):format(vim.inspect(name or "demo_panel"))
-  )
+  return child.lua_get(("__api.target_status(%s)"):format(vim.inspect(name or "demo_panel")))
 end
 
 local function press_enter()
@@ -156,18 +154,13 @@ T["H02 syntax error keeps old generation and window, fix recovers"] = function()
   press_enter()
   expect.equality(demo_state().snapshot.counter, 1)
 
-  local events = child.lua_get(
-    'require("nvim_cockpit").events.query({ kind = "reload.precheck_failed" })'
-  )
+  local events =
+    child.lua_get('require("nvim_cockpit").events.query({ kind = "reload.precheck_failed" })')
   expect.equality(#events.events, 1)
   expect.equality(events.events[1].level, "error")
   expect.equality(events.events[1].details.path, "lua/demo_panel/init.lua")
 
-  replace_save(
-    "lua/demo_panel/init.lua",
-    'M.default_title = = "Alpha"',
-    'M.default_title = "Beta"'
-  )
+  replace_save("lua/demo_panel/init.lua", 'M.default_title = = "Alpha"', 'M.default_title = "Beta"')
   local fixed = wait_run(failed.target.last_run_id)
   expect.equality(fixed.status, "ok")
   expect.equality(fixed.target.generation, old_generation + 1)
@@ -333,10 +326,7 @@ T["H05 prefix sibling, escaping symlink and other plugin files do not reload"] =
   expect.equality(after.target.last_run_id, old_run)
   expect.equality(child.lua_get('require("nvim_cockpit").runs.count()'), runs_before)
   expect.equality(child.lua_get("rawequal(package.loaded.other_plugin, _G.__other_ref)"), true)
-  expect.equality(
-    child.lua_get("rawequal(package.loaded['demo_panel.ui'], _G.__ui_ref)"),
-    true
-  )
+  expect.equality(child.lua_get("rawequal(package.loaded['demo_panel.ui'], _G.__ui_ref)"), true)
   local state = demo_state()
   expect.equality(state.lines[1], "Title: Alpha")
 end
@@ -352,9 +342,9 @@ T["H06 recovered generation rejects queued G1 and failed G2 callbacks"] = functi
   local content = helpers.read_file(root .. "/lua/demo_panel/init.lua")
   content = inject_setup_failure(
     content,
-    '  scope:schedule(function()\n'
+    "  scope:schedule(function()\n"
       .. '    scope:buffer({ scratch = true, filetype = "g2_stale" })\n'
-      .. '  end)\n'
+      .. "  end)\n"
       .. '  error("g2 setup failure")'
   )
   helpers.write_file(root .. "/lua/demo_panel/init.lua", content)
@@ -440,8 +430,7 @@ T["H07 duplicate module ownership and shadowing are rejected without cache chang
   ]])
 
   local root2 = make_root()
-  local duplicate = child.lua(
-    ([[
+  local duplicate = child.lua(([[
       local ok, err = pcall(require("nvim_cockpit").setup, {
         targets = {
           demo_panel = %s,
@@ -455,18 +444,11 @@ T["H07 duplicate module ownership and shadowing are rejected without cache chang
         },
       })
       return { ok = ok, err = tostring(err) }
-    ]]):format(
-      vim.inspect(helpers.setup_opts(root).targets.demo_panel),
-      vim.inspect(root2)
-    )
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root).targets.demo_panel), vim.inspect(root2)))
   expect.equality(duplicate.ok, false)
   expect.equality(duplicate.err:find("assigned to both targets", 1, true) ~= nil, true)
   expect.equality(child.lua_get("rawequal(package.loaded.demo_panel, _G.__old_demo)"), true)
-  expect.equality(
-    child.lua_get("rawequal(package.loaded.unrelated_module, _G.__unrelated)"),
-    true
-  )
+  expect.equality(child.lua_get("rawequal(package.loaded.unrelated_module, _G.__unrelated)"), true)
   local after_fail = target_status()
   expect.equality(after_fail.target.last_run_id, old_run)
   expect.equality(demo_state().lines[1], "Title: Alpha")
@@ -480,8 +462,7 @@ end
 T["H07 package.preload shadow rejects setup and leaves caches untouched"] = function()
   local root = make_root()
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local shadow = function() return { shadow = true } end
       package.preload["demo_panel"] = shadow
       _G.__shadow = shadow
@@ -496,8 +477,7 @@ T["H07 package.preload shadow rejects setup and leaves caches untouched"] = func
         demo_loaded = package.loaded["demo_panel"] ~= nil,
         autocmds = #vim.api.nvim_get_autocmds({ event = "BufWritePost", pattern = "*.lua" }),
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root)))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root))))
   expect.equality(result.ok, false)
   expect.equality(result.err:find("package.preload", 1, true) ~= nil, true)
   expect.equality(result.preload_same, true)
@@ -512,8 +492,7 @@ T["H07 runtimepath shadow rejects setup and leaves caches untouched"] = function
   roots[#roots + 1] = shadow_root
   helpers.write_file(shadow_root .. "/lua/demo_panel/init.lua", "return { shadow = true }\n")
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       vim.opt.runtimepath:prepend(%s)
       _G.__unrelated = { marker = "keep" }
       package.loaded["unrelated_module"] = _G.__unrelated
@@ -525,8 +504,7 @@ T["H07 runtimepath shadow rejects setup and leaves caches untouched"] = function
         demo_loaded = package.loaded["demo_panel"] ~= nil,
         autocmds = #vim.api.nvim_get_autocmds({ event = "BufWritePost", pattern = "*.lua" }),
       }
-    ]]):format(vim.inspect(shadow_root), vim.inspect(helpers.setup_opts(root)))
-  )
+    ]]):format(vim.inspect(shadow_root), vim.inspect(helpers.setup_opts(root))))
   expect.equality(result.ok, false)
   expect.equality(result.err:find("shadowed", 1, true) ~= nil, true)
   expect.equality(result.unrelated_same, true)
@@ -548,9 +526,8 @@ T["H08 new module require error leaves no partial cache and recovers"] = functio
 
   local init_path = root .. "/lua/demo_panel/init.lua"
   local ui_path = root .. "/lua/demo_panel/ui.lua"
-  local new_init = helpers
-    .read_file(init_path)
-    :gsub('M.default_title = "Alpha"', 'M.default_title = "Beta"')
+  local new_init =
+    helpers.read_file(init_path):gsub('M.default_title = "Alpha"', 'M.default_title = "Beta"')
   helpers.write_file(init_path, new_init)
   write_save("lua/demo_panel/ui.lua", 'error("ui top-level failure")\n')
 
@@ -559,14 +536,8 @@ T["H08 new module require error leaves no partial cache and recovers"] = functio
   expect.equality(recovered.run.status, "recovered")
   expect.equality(recovered.target.generation, old_generation + 2)
   expect.equality(recovered.target.revision, old_revision)
-  expect.equality(
-    child.lua_get("rawequal(package.loaded.demo_panel, _G.__old_init)"),
-    true
-  )
-  expect.equality(
-    child.lua_get("rawequal(package.loaded['demo_panel.ui'], _G.__old_ui)"),
-    true
-  )
+  expect.equality(child.lua_get("rawequal(package.loaded.demo_panel, _G.__old_init)"), true)
+  expect.equality(child.lua_get("rawequal(package.loaded['demo_panel.ui'], _G.__old_ui)"), true)
   expect.equality(demo_state().lines[1], "Title: Alpha")
   press_enter()
   local pressed = demo_state()
@@ -607,14 +578,8 @@ T["H09 recovered delayed submodule comes from the old revision"] = function()
     child.lua_get('rawequal(package.loaded["demo_panel.ui"], _G.__old_ui_before)'),
     true
   )
-  expect.equality(
-    child.lua_get('package.loaded["demo_panel.ui"].revision_label()'),
-    "ui-v1"
-  )
-  expect.equality(
-    child.lua_get('package.loaded["demo_panel.ui"].format_counter(7)'),
-    "Enter: 7"
-  )
+  expect.equality(child.lua_get('package.loaded["demo_panel.ui"].revision_label()'), "ui-v1")
+  expect.equality(child.lua_get('package.loaded["demo_panel.ui"].format_counter(7)'), "Enter: 7")
   expect.equality(demo_state().lines[1], "Title: Alpha")
   press_enter()
   local pressed = demo_state()
@@ -648,10 +613,7 @@ T["H10 H01, H03 and H09 hold with vim.loader enabled and disabled"] = function()
         )
       )
       local waited = local_child.lua_get(
-        ("__api.wait_run_after(%s, %d, 3000)"):format(
-          vim.inspect("demo_panel"),
-          old_run
-        )
+        ("__api.wait_run_after(%s, %d, 3000)"):format(vim.inspect("demo_panel"), old_run)
       )
       expect.equality(waited.status, "ok")
       expect.equality(local_child.lua_get("__api.demo_state().lines[1]"), "Title: Beta")
@@ -676,10 +638,7 @@ T["H10 H01, H03 and H09 hold with vim.loader enabled and disabled"] = function()
         )
       )
       expect.equality(recovered.status, "recovered")
-      expect.equality(
-        local_child.lua_get("__api.demo_state().lines[1]"),
-        "Title: Beta"
-      )
+      expect.equality(local_child.lua_get("__api.demo_state().lines[1]"), "Title: Beta")
       expect.equality(recovered.target.generation, old_gen + 3)
 
       -- H09: old delayed submodule after recovery
@@ -713,7 +672,10 @@ T["H10 H01, H03 and H09 hold with vim.loader enabled and disabled"] = function()
     local_child.stop()
     expect.equality(local_child.is_running(), false)
     if not ok then
-      error(("H10 failed for loader_enabled=%s: %s"):format(tostring(loader_enabled), tostring(err)), 0)
+      error(
+        ("H10 failed for loader_enabled=%s: %s"):format(tostring(loader_enabled), tostring(err)),
+        0
+      )
     end
   end
 end

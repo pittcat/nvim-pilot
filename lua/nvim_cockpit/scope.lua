@@ -197,13 +197,7 @@ function Scope:_release_entry(entry)
       error_kind = util.error_kind(err),
     }
   end
-  resources.release(
-    self.target_name,
-    self.generation,
-    entry.type,
-    entry.id,
-    failure
-  )
+  resources.release(self.target_name, self.generation, entry.type, entry.id, failure)
   return ok, failure
 end
 

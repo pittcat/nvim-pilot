@@ -286,9 +286,13 @@ Install from Git with lazy.nvim or vim-plug as documented in README.md:
 replace `OWNER` and version references, declare the repository with lazy's
 `main` plus triggering `cmd` or with vim-plug declarations before
 `plug#end()`, and configure `setup(...)` after `plug#end()` for plugin
-templates. Ensure the rxlua dependency is installed for the consumer (for
-example alongside the manager or through the rockspec) so `require("rx")`
-works inside Neovim. First use: run `:NvimCockpitStatus` or `:Cockpit`.
+templates. Install the rxlua dependency first, for example:
+
+  luarocks --lua-version=5.1 install --tree <data>/nvim/luarocks rxlua 0.0.3-1
+
+and expose `<data>/nvim/luarocks/share/lua/5.1/?.lua` on `package.path`
+before setup, or install the generated rockspec which declares
+`rxlua ==0.0.3`. First use: run `:NvimCockpitStatus` or `:Cockpit`.
 
 Author verification works without nvim-forge:
 

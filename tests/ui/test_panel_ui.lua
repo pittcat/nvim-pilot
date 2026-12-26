@@ -56,7 +56,9 @@ local T = MiniTest.new_set({
 T["U01 timeline Enter jumps to failing file and line, deleted source shows hint"] = function()
   local root = make_root()
   setup(root)
-  child.lua([[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = = "Alpha"')]])
+  child.lua(
+    [[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = = "Alpha"')]]
+  )
   local initial = child.lua_get('__api.target_status("demo_panel")')
   local failed = child.lua_get(
     ("__api.wait_run_after(%s, %d, 3000)"):format(

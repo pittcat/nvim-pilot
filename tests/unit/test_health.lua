@@ -28,12 +28,18 @@ end
 local T = MiniTest.new_set()
 
 T["version_supported detects Neovim 0.13"] = function()
-  expect.equality(health.version_supported(function(feature)
-    return feature == "nvim-0.13" and 1 or 0
-  end), true)
-  expect.equality(health.version_supported(function()
-    return 0
-  end), false)
+  expect.equality(
+    health.version_supported(function(feature)
+      return feature == "nvim-0.13" and 1 or 0
+    end),
+    true
+  )
+  expect.equality(
+    health.version_supported(function()
+      return 0
+    end),
+    false
+  )
 end
 
 T["check reports an upgrade error for unsupported versions"] = function()

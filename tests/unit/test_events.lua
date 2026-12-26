@@ -6,7 +6,12 @@ local blackbox = require("nvim_cockpit.blackbox")
 local function reset_all()
   events.reset()
   blackbox.reset()
-  blackbox.configure({ enabled = true, capacity = 5000, max_bytes = 2097152, max_event_bytes = 4096 })
+  blackbox.configure({
+    enabled = true,
+    capacity = 5000,
+    max_bytes = 2097152,
+    max_event_bytes = 4096,
+  })
 end
 
 local T = MiniTest.new_set({

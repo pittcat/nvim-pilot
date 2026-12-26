@@ -137,6 +137,38 @@ Place `plug.vim` at a standard runtime path (for example
 declarations before `plug#end()` and configuration after `plug#end()` as shown.
 Pin a release with the full repository URL and a tag/commit when publishing.
 
+### Runtime dependency (rxlua)
+
+The event adapter requires `rxlua` 0.0.3-1 (module `rx`). Install it once into
+a Neovim data tree with LuaRocks (works for both lazy.nvim and vim-plug):
+
+```bash
+luarocks --lua-version=5.1 install \
+  --tree "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/luarocks" rxlua 0.0.3-1
+```
+
+The upstream rxlua rockspec fetches from `git://github.com/`; where that
+protocol is blocked, prefix the command with
+`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=git://github.com/`.
+
+Expose the installed Lua tree before the plugin runs (for example at the top
+of `init.lua`):
+
+```lua
+local rocks = vim.fn.stdpath("data") .. "/luarocks/share/lua/5.1/?.lua"
+if not package.path:find(rocks, 1, true) then
+  package.path = rocks .. ";" .. package.path
+end
+```
+
+Without `rxlua`, `:NvimCockpitStatus` and `:checkhealth nvim_cockpit` still
+work and report a missing-dependency hint; `events.subscribe` returns
+`nil, hint` instead of silently degrading. Installing the generated rockspec
+(below) resolves `rxlua ==0.0.3` automatically, so no manual tree is needed
+for LuaRocks/Lux consumers. lazy.nvim's automatic rockspec build looks for
+`*-scm-1.rockspec`/`*-dev-1.rockspec` files and was not used by these install
+steps; the explicit LuaRocks step is deterministic across manager versions.
+
 ### Configuration
 
 ```lua

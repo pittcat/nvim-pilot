@@ -196,11 +196,7 @@ function M.show()
     ("enabled: %s"):format(tostring(info.enabled)),
     ("lua: %s"):format(info.lua),
     ("prefix: %s"):format(info.config.prefix),
-    ("neovim: %s (>= %s: %s)"):format(
-      info.neovim,
-      info.neovim_minimum,
-      tostring(info.neovim_ok)
-    ),
+    ("neovim: %s (>= %s: %s)"):format(info.neovim, info.neovim_minimum, tostring(info.neovim_ok)),
   }
   local names = {}
   for name in pairs(info.targets) do
@@ -223,7 +219,8 @@ function M.show()
     end
   end
   local rx = info.dependencies.rxlua
-  lines[#lines + 1] = "rxlua: " .. (rx.available and ("available " .. tostring(rx.version)) or "missing")
+  lines[#lines + 1] = "rxlua: "
+    .. (rx.available and ("available " .. tostring(rx.version)) or "missing")
   if info.recent_failures[1] then
     local failure = info.recent_failures[1]
     lines[#lines + 1] = ("recent failure: %s %s (%s)"):format(

@@ -87,12 +87,10 @@ function M.lua_literal(value)
 end
 
 function M.install_child_api(child, root)
-  child.lua(
-    ([[
+  child.lua(([[
       _G.__cockpit_test_root = %q
       require("tests.helpers.child_api").install(_G.__cockpit_test_root)
-    ]]):format(root)
-  )
+    ]]):format(root))
 end
 
 function M.setup_child(child, root, opts, extra_code)

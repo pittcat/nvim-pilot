@@ -6,8 +6,7 @@ local M = {}
 local SCHEMA_VERSION = 1
 local MAX_QUEUE = 128
 local LEVELS = { debug = true, info = true, warn = true, error = true }
-local RX_INSTALL_HINT =
-  "RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency "
+local RX_INSTALL_HINT = "RxLua (rx) is not installed; install the declared rxlua 0.0.3-1 dependency "
   .. "(for example `lx sync --lua-version 5.1` in the plugin checkout)"
 
 local DETAIL_KEYS = {

@@ -39,8 +39,7 @@ T["plugin entry registers commands lazily and Cockpit dispatches subcommands"] =
   helpers.setup_child(child, root, helpers.setup_opts(root))
   local state_dir = vim.fn.tempname()
   roots[#roots + 1] = state_dir
-  child.lua(
-    ([[
+  child.lua(([[
       _G.__notifications = {}
       local original = vim.notify
       vim.notify = function(message, level)
@@ -50,33 +49,32 @@ T["plugin entry registers commands lazily and Cockpit dispatches subcommands"] =
         vim.notify = original
       end
       vim.env.XDG_STATE_HOME = %q
-    ]]):format(state_dir)
-  )
+    ]]):format(state_dir))
   local initial = child.lua_get('__api.target_status("demo_panel")')
   local old_run = initial.target.last_run_id
 
   child.cmd("Cockpit reload demo_panel")
   local reload_notification = child.lua_get("_G.__notifications[#_G.__notifications]")
-  expect.equality(reload_notification.message:find("Cockpit reload demo_panel", 1, true) ~= nil, true)
+  expect.equality(
+    reload_notification.message:find("Cockpit reload demo_panel", 1, true) ~= nil,
+    true
+  )
   expect.equality(
     reload_notification.message:find("run " .. tostring(old_run + 1), 1, true) ~= nil,
     true
   )
   expect.equality(reload_notification.message:find("ok", 1, true) ~= nil, true)
-  expect.equality(child.lua_get('__api.target_status("demo_panel").target.last_run_id'), old_run + 1)
+  expect.equality(
+    child.lua_get('__api.target_status("demo_panel").target.last_run_id'),
+    old_run + 1
+  )
 
   child.cmd("Cockpit watch demo_panel off")
   local watch_off = child.lua_get("_G.__notifications[#_G.__notifications]")
   expect.equality(watch_off.message:find("watch demo_panel: off", 1, true) ~= nil, true)
-  expect.equality(
-    child.lua_get('__api.target_status("demo_panel").target.watch_enabled'),
-    false
-  )
+  expect.equality(child.lua_get('__api.target_status("demo_panel").target.watch_enabled'), false)
   child.cmd("Cockpit watch demo_panel on")
-  expect.equality(
-    child.lua_get('__api.target_status("demo_panel").target.watch_enabled'),
-    true
-  )
+  expect.equality(child.lua_get('__api.target_status("demo_panel").target.watch_enabled'), true)
 
   child.cmd("Cockpit freeze")
   expect.equality(child.lua_get("require('nvim_cockpit.blackbox').is_frozen()"), true)
@@ -142,7 +140,10 @@ T["Cockpit toggles panel pages, status command and health show targets and failu
   expect.equality(resources_page.open, true)
   expect.equality(resources_page.page, "resources")
   expect.equality(resources_page.header:find("Cockpit 资源", 1, true) ~= nil, true)
-  expect.equality(table.concat(resources_page.lines, "\n"):find("目标 demo_panel", 1, true) ~= nil, true)
+  expect.equality(
+    table.concat(resources_page.lines, "\n"):find("目标 demo_panel", 1, true) ~= nil,
+    true
+  )
   child.cmd("Cockpit toggle")
 
   child.lua([[
@@ -167,7 +168,9 @@ T["Cockpit toggles panel pages, status command and health show targets and failu
   expect.equality(health_text:find("ERROR", 1, true), nil)
 
   local before_failure = child.lua_get('__api.target_status("demo_panel").target.last_run_id')
-  child.lua([[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = = "Alpha"')]])
+  child.lua(
+    [[__api.replace_and_save("lua/demo_panel/init.lua", 'M.default_title = "Alpha"', 'M.default_title = = "Alpha"')]]
+  )
   local failed = child.lua_get(
     ("__api.wait_run_after(%s, %d, 3000)"):format(vim.inspect("demo_panel"), before_failure)
   )
@@ -179,7 +182,10 @@ T["Cockpit toggles panel pages, status command and health show targets and failu
 
   child.cmd("NvimCockpitStatus")
   status_notification = child.lua_get("_G.__notifications[#_G.__notifications].message")
-  expect.equality(status_notification:find("recent failure: demo_panel precheck_failed", 1, true) ~= nil, true)
+  expect.equality(
+    status_notification:find("recent failure: demo_panel precheck_failed", 1, true) ~= nil,
+    true
+  )
 end
 
 return T

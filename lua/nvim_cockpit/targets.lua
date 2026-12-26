@@ -143,10 +143,7 @@ local function prepare_target(name, raw, options)
       local match = matches[1]
       if not util.is_under(match.abs, real_root) then
         error(
-          ("nvim_cockpit.setup: target %q module %q escapes the target root"):format(
-            name,
-            module
-          ),
+          ("nvim_cockpit.setup: target %q module %q escapes the target root"):format(name, module),
           0
         )
       end
@@ -171,11 +168,7 @@ local function prepare_target(name, raw, options)
       local shadow = find_shadow(module, real_root, match.abs)
       if shadow then
         error(
-          ("nvim_cockpit.setup: target %q module %q is shadowed by %s"):format(
-            name,
-            module,
-            shadow
-          ),
+          ("nvim_cockpit.setup: target %q module %q is shadowed by %s"):format(name, module, shadow),
           0
         )
       end

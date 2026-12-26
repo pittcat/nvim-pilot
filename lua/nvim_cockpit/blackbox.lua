@@ -213,17 +213,18 @@ end
 
 function M.stats()
   local state = M._state
-  local ring_stats = state.ring and state.ring:stats() or {
-    count = 0,
-    bytes = 0,
-    capacity = state.options and state.options.capacity or 0,
-    max_bytes = state.options and state.options.max_bytes or 0,
-    max_event_bytes = state.options and state.options.max_event_bytes or 0,
-    dropped = 0,
-    evicted = 0,
-    truncated = 0,
-    total = 0,
-  }
+  local ring_stats = state.ring and state.ring:stats()
+    or {
+      count = 0,
+      bytes = 0,
+      capacity = state.options and state.options.capacity or 0,
+      max_bytes = state.options and state.options.max_bytes or 0,
+      max_event_bytes = state.options and state.options.max_event_bytes or 0,
+      dropped = 0,
+      evicted = 0,
+      truncated = 0,
+      total = 0,
+    }
   return {
     enabled = state.enabled,
     frozen = state.frozen,

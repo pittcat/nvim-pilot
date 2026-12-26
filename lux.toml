@@ -3,7 +3,7 @@ version = "0.1.0"
 lua = ">=5.1"
 
 [description]
-summary = "nvim-cockpit — Neovim plugin with setup, one user command, status API, checkhealth and mini.test unit/integration/UI tests"
+summary = "nvim-cockpit — Neovim plugin for reactive events, bounded blackbox recording, scoped resources and generation-based hot reload"
 maintainer = "nvim-cockpit contributors"
 license = "MIT"
 

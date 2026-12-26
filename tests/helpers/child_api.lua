@@ -75,9 +75,7 @@ function M.install(test_root)
         local start_idx, end_idx = content:find(search, 1, true)
         if start_idx then
           found = true
-          content = content:sub(1, start_idx - 1)
-            .. replacement
-            .. content:sub(end_idx + 1)
+          content = content:sub(1, start_idx - 1) .. replacement .. content:sub(end_idx + 1)
         end
       end
       if not found then
@@ -145,7 +143,9 @@ function M.install(test_root)
         win = win,
         buf = buf,
         lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
-        snapshot = module_ok and type(module) == "table" and type(module.snapshot) == "function"
+        snapshot = module_ok
+            and type(module) == "table"
+            and type(module.snapshot) == "function"
             and module.snapshot()
           or nil,
       }
@@ -156,11 +156,7 @@ function M.install(test_root)
         error("no demo_panel window focused/available")
       end
       vim.api.nvim_set_current_win(win)
-      vim.api.nvim_feedkeys(
-        vim.api.nvim_replace_termcodes("<CR>", true, false, true),
-        "x",
-        false
-      )
+      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
       return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     end,
     target_status = function(name)
@@ -182,14 +178,20 @@ function M.install(test_root)
         local status = cockpit.status()
         local target = status.targets[name]
         last = target and target.last_run_id and runs.get(target.last_run_id) or nil
-        if target and target.last_run_id and target.last_run_id > (previous_run_id or 0)
+        if
+          target
+          and target.last_run_id
+          and target.last_run_id > (previous_run_id or 0)
           and (target.state == "active")
         then
           if last and last.status ~= "running" then
             return { status = last.status, run = last, target = target, snapshot = status }
           end
         end
-        if last and last.found and last.status ~= "running"
+        if
+          last
+          and last.found
+          and last.status ~= "running"
           and (last.status == "precheck_failed" or last.status == "restart_required" or last.status == "recovered")
           and (target.last_run_id or 0) > (previous_run_id or 0)
         then

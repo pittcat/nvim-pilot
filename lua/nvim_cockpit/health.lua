@@ -98,9 +98,7 @@ function M.check(opts)
   if M.version_supported(has_fn) then
     vim.health.ok("Neovim >= " .. M.minimum_neovim .. " is supported")
   else
-    vim.health.error(
-      ("Neovim >= %s is required; please upgrade Neovim"):format(M.minimum_neovim)
-    )
+    vim.health.error(("Neovim >= %s is required; please upgrade Neovim"):format(M.minimum_neovim))
   end
 
   local ok, plugin = pcall(require, "nvim_cockpit")

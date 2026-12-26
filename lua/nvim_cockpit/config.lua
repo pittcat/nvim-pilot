@@ -30,7 +30,9 @@ end
 local function validate_known_keys(tbl, allowed, prefix)
   for key in pairs(tbl) do
     if allowed[key] == nil then
-      fail(("unknown option %q"):format(prefix and (prefix .. "." .. tostring(key)) or tostring(key)))
+      fail(
+        ("unknown option %q"):format(prefix and (prefix .. "." .. tostring(key)) or tostring(key))
+      )
     end
   end
 end
@@ -86,7 +88,9 @@ local function validate_target(name, target)
       fail(("option %q contains an invalid module name"):format("targets." .. name .. ".modules"))
     end
     if seen[module] then
-      fail(("option %q contains duplicate module %q"):format("targets." .. name .. ".modules", module))
+      fail(
+        ("option %q contains duplicate module %q"):format("targets." .. name .. ".modules", module)
+      )
     end
     seen[module] = true
     module_count = module_count + 1
@@ -105,9 +109,7 @@ local function validate_target(name, target)
   if target.mode ~= nil then
     expect_type(target.mode, "string", "targets." .. name .. ".mode")
     if not target_modes[target.mode] then
-      fail(
-        ("option %q must be 'managed' or 'observe'"):format("targets." .. name .. ".mode")
-      )
+      fail(("option %q must be 'managed' or 'observe'"):format("targets." .. name .. ".mode"))
     end
   end
   if target.watch ~= nil then
@@ -122,7 +124,10 @@ function M.validate(opts)
   if type(opts) ~= "table" then
     fail(("expected a table, got %s"):format(type(opts)))
   end
-  validate_known_keys(opts, { enabled = true, prefix = true, targets = true, reload = true, blackbox = true })
+  validate_known_keys(
+    opts,
+    { enabled = true, prefix = true, targets = true, reload = true, blackbox = true }
+  )
 
   if opts.enabled ~= nil then
     expect_type(opts.enabled, "boolean", "enabled")

@@ -71,8 +71,7 @@ T["C01 invalid config and listener preparation failure keep old listener and con
   local old_run = initial.target.last_run_id
   local config_before = child.lua_get("require('nvim_cockpit').config")
 
-  local invalid = child.lua(
-    ([[
+  local invalid = child.lua(([[
       local ok, err = pcall(require("nvim_cockpit").setup, {
         targets = {
           demo_panel = {
@@ -85,16 +84,14 @@ T["C01 invalid config and listener preparation failure keep old listener and con
         },
       })
       return { ok = ok, err = tostring(err) }
-    ]]):format(vim.inspect(root .. "/does-not-exist"))
-  )
+    ]]):format(vim.inspect(root .. "/does-not-exist")))
   expect.equality(invalid.ok, false)
   expect.equality(invalid.err:find("root directory does not exist", 1, true) ~= nil, true)
   expect.equality(child.lua_get("require('nvim_cockpit').config"), config_before)
   expect.equality(target_status().target.last_run_id, old_run)
   expect.equality(demo_state().lines[1], "Title: Alpha")
 
-  local prepare_failure = child.lua(
-    ([[
+  local prepare_failure = child.lua(([[
       local baseline_autocmds = #vim.api.nvim_get_autocmds({})
       local original = vim.api.nvim_create_autocmd
       local fired = false
@@ -114,8 +111,7 @@ T["C01 invalid config and listener preparation failure keep old listener and con
         baseline_autocmds = baseline_autocmds,
         watch_listeners = #vim.api.nvim_get_autocmds({ event = "BufWritePost", pattern = "*.lua" }),
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 11 } })))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 11 } }))))
   expect.equality(prepare_failure.ok, false)
   expect.equality(
     prepare_failure.err:find("injected listener preparation failure", 1, true) ~= nil,
@@ -137,8 +133,7 @@ end
 T["C02 repeated setup, shutdown and re-enable 50 rounds leaves no residue"] = function()
   local root = make_root()
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local cockpit = require("nvim_cockpit")
       local resources = require("nvim_cockpit.resources")
       local api = __api
@@ -203,8 +198,7 @@ T["C02 repeated setup, shutdown and re-enable 50 rounds leaves no residue"] = fu
         resources = resources.snapshot("demo_panel").total,
         watch_listeners = watch_listeners(),
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root)))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root))))
   expect.equality(result.errors, {})
   expect.equality(result.watch_listeners, 1)
   expect.equality(result.resources, 3)
@@ -214,8 +208,7 @@ end
 T["E01 rapid saves debounce into one reload containing both paths"] = function()
   local root = make_root()
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local cockpit = require("nvim_cockpit")
       local api = __api
       api.install_fake_clock()
@@ -246,8 +239,7 @@ T["E01 rapid saves debounce into one reload containing both paths"] = function()
         generation = after.target.generation,
         runs_count = require("nvim_cockpit").runs.count(),
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 200 } })))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 200 } }))))
   expect.equality(result.before_run, result.old_run)
   expect.equality(result.after_status, "ok")
   expect.equality(result.after_run, result.old_run + 1)
@@ -264,7 +256,8 @@ T["E02 saves during a running reload coalesce into one follow-up per target"] = 
   local root_b = vim.fn.tempname()
   roots[#roots + 1] = root_b
   vim.fn.mkdir(root_b .. "/lua/demo_b", "p")
-  local copy_result = vim.fn.system({ "cp", "-R", root_a .. "/lua/demo_panel/.", root_b .. "/lua/demo_b/" })
+  local copy_result =
+    vim.fn.system({ "cp", "-R", root_a .. "/lua/demo_panel/.", root_b .. "/lua/demo_b/" })
   if vim.v.shell_error ~= 0 then
     error("failed to copy demo_b fixture: " .. tostring(copy_result))
   end
@@ -293,8 +286,7 @@ T["E02 saves during a running reload coalesce into one follow-up per target"] = 
     },
     reload = { debounce_ms = 200 },
   }
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local cockpit = require("nvim_cockpit")
       local reload = require("nvim_cockpit.reload")
       local runs = require("nvim_cockpit.runs")
@@ -371,8 +363,7 @@ T["E02 saves during a running reload coalesce into one follow-up per target"] = 
         initial_a_run = initial_a.target.last_run_id,
         initial_b_run = initial_b.target.last_run_id,
       }
-    ]]):format(vim.inspect(opts))
-  )
+    ]]):format(vim.inspect(opts)))
   expect.equality(result.a_final_status, "ok")
   expect.equality(result.b_final_status, "ok")
   expect.equality(result.follow_paths, {
@@ -392,8 +383,7 @@ end
 T["E04 watch off cancels pending debounce, queued task and keeps manual reload"] = function()
   local root = make_root()
   helpers.install_child_api(child, root)
-  local result = child.lua(
-    ([[
+  local result = child.lua(([[
       local cockpit = require("nvim_cockpit")
       local api = __api
       api.install_fake_clock()
@@ -424,8 +414,7 @@ T["E04 watch off cancels pending debounce, queued task and keeps manual reload"]
         manual_status = manual_record and manual_record.status or nil,
         last_run = api.target_status("demo_panel").target.last_run_id,
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 200 } })))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root, { reload = { debounce_ms = 200 } }))))
   expect.equality(result.manual_id, result.old_run + 1)
   expect.equality(result.manual_status, "ok")
   expect.equality(result.last_run, result.manual_id)
@@ -574,7 +563,7 @@ T["L03 cleanup failure continues, reports location, keeps unrelated plugin resou
   local marker = "  state.ticks = 0\n  render(runtime)\nend"
   local replacement = table.concat({
     "  state.ticks = 0",
-    '  if _G.__install_bad_release then',
+    "  if _G.__install_bad_release then",
     '    scope:register("custom", "bad_cleanup", function()',
     '      error("cleanup boom")',
     "    end)",
@@ -597,8 +586,7 @@ T["L03 cleanup failure continues, reports location, keeps unrelated plugin resou
   end
   assert(bad_line)
   helpers.install_child_api(child, root)
-  local baseline = child.lua(
-    ([[
+  local baseline = child.lua(([[
       _G.__install_bad_release = true
       local cockpit = require("nvim_cockpit")
       cockpit.setup(%s)
@@ -624,8 +612,7 @@ T["L03 cleanup failure continues, reports location, keeps unrelated plugin resou
         resources = resources.total,
         has_custom = resources.by_type.custom == 1,
       }
-    ]]):format(vim.inspect(helpers.setup_opts(root)))
-  )
+    ]]):format(vim.inspect(helpers.setup_opts(root))))
   expect.equality(baseline.has_custom, true)
   expect.equality(baseline.resources, 4)
   local old_run = baseline.last_run
@@ -643,9 +630,8 @@ T["L03 cleanup failure continues, reports location, keeps unrelated plugin resou
   expect.equality(failure.source, "lua/demo_panel/init.lua:" .. tostring(bad_line))
   expect.equality(failure.error_kind, "runtime_error")
 
-  local cleanup_events = child.lua_get(
-    'require("nvim_cockpit").events.query({ kind = "reload.cleanup_failed" }).events'
-  )
+  local cleanup_events =
+    child.lua_get('require("nvim_cockpit").events.query({ kind = "reload.cleanup_failed" }).events')
   expect.equality(#cleanup_events, 1)
   expect.equality(cleanup_events[1].details.resource_type, "custom")
   expect.equality(cleanup_events[1].details.resource_id, "bad_cleanup")
