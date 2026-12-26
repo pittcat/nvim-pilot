@@ -186,21 +186,20 @@ pub fn write_replace(
     Ok(())
 }
 
-pub async fn start_session(
-    isolated: &Isolated,
-) -> Result<McpSession, Box<dyn std::error::Error>> {
+pub async fn start_session(isolated: &Isolated) -> Result<McpSession, Box<dyn std::error::Error>> {
     let tmp = isolated.tmp_root.to_string_lossy().into_owned();
     let data = isolated.data_root.to_string_lossy().into_owned();
-    let envs = [
-        ("TMPDIR", tmp.as_str()),
-        ("XDG_DATA_HOME", data.as_str()),
-    ];
+    let envs = [("TMPDIR", tmp.as_str()), ("XDG_DATA_HOME", data.as_str())];
     let session = McpSession::start_with_options(&["--connect", "manual"], &envs, None).await?;
     Ok(session)
 }
 
 /// Call a tool and return its JSON payload (or a JSON error string).
-pub async fn tool_call(session: &mut McpSession, name: &str, arguments: Value) -> Result<Value, String> {
+pub async fn tool_call(
+    session: &mut McpSession,
+    name: &str,
+    arguments: Value,
+) -> Result<Value, String> {
     match session.call_response(name, arguments).await {
         Ok(value) => {
             if let Some(error) = value.get("error") {
@@ -219,7 +218,12 @@ pub async fn tool_call(session: &mut McpSession, name: &str, arguments: Value) -
 pub fn error_type(error: &str) -> String {
     serde_json::from_str::<Value>(error)
         .ok()
-        .and_then(|value| value.pointer("/data/error_type").and_then(Value::as_str).map(str::to_string))
+        .and_then(|value| {
+            value
+                .pointer("/data/error_type")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| error.to_string())
 }
 
@@ -227,10 +231,7 @@ pub fn is_error(error: &str, expected: &str) -> bool {
     error.contains(expected) || error_type(error) == expected
 }
 
-pub async fn debug_sandbox(
-    session: &mut McpSession,
-    arguments: Value,
-) -> Result<Value, String> {
+pub async fn debug_sandbox(session: &mut McpSession, arguments: Value) -> Result<Value, String> {
     tool_call(session, "debug_sandbox", arguments).await
 }
 
@@ -306,7 +307,11 @@ pub fn private_root(created: &Value) -> Result<String, String> {
 }
 
 pub async fn destroy(session: &mut McpSession, experiment_id: &str) -> Result<Value, String> {
-    debug_sandbox(session, json!({"action": "destroy", "experiment_id": experiment_id})).await
+    debug_sandbox(
+        session,
+        json!({"action": "destroy", "experiment_id": experiment_id}),
+    )
+    .await
 }
 
 pub async fn destroy_clean(session: &mut McpSession, experiment_id: &str) -> Result<(), String> {
@@ -314,10 +319,18 @@ pub async fn destroy_clean(session: &mut McpSession, experiment_id: &str) -> Res
     if destroyed.pointer("/data/status").and_then(Value::as_str) != Some("closed") {
         return Err(format!("destroy did not close experiment: {destroyed}"));
     }
-    if destroyed.pointer("/data/cleanup/process_reaped").and_then(Value::as_bool) != Some(true) {
+    if destroyed
+        .pointer("/data/cleanup/process_reaped")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
         return Err(format!("destroy did not reap process: {destroyed}"));
     }
-    if destroyed.pointer("/data/cleanup/directory_removed").and_then(Value::as_bool) != Some(true) {
+    if destroyed
+        .pointer("/data/cleanup/directory_removed")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
         return Err(format!("destroy did not remove directory: {destroyed}"));
     }
     Ok(())
@@ -406,7 +419,10 @@ pub async fn lua_eval(
     if step.get("status").and_then(Value::as_str) != Some("ok") {
         return Err(format!("lua step failed: {step}"));
     }
-    Ok(step.pointer("/result/returned").cloned().unwrap_or(Value::Null))
+    Ok(step
+        .pointer("/result/returned")
+        .cloned()
+        .unwrap_or(Value::Null))
 }
 
 pub async fn events_after(
@@ -426,7 +442,11 @@ pub async fn events_after(
     .await
 }
 
-pub async fn resources(session: &mut McpSession, experiment_id: &str, target: &str) -> Result<Value, String> {
+pub async fn resources(
+    session: &mut McpSession,
+    experiment_id: &str,
+    target: &str,
+) -> Result<Value, String> {
     let response = cockpit(
         session,
         json!({"action": "resources", "experiment_id": experiment_id, "target": target}),
@@ -462,7 +482,11 @@ pub fn sandbox_dirs(root: &Path) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if entry.file_name().to_string_lossy().starts_with("nvim-pilot-dbg-") {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("nvim-pilot-dbg-")
+                {
                     found.push(path);
                 } else {
                     stack.push(path);

@@ -1137,3 +1137,15 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def benchmark_contract_ok(observed: dict, expected: dict) -> bool:
+    """Acceptance oracle shared by scripted developer-time benchmark tasks.
+
+    Real-model blind evaluation runs happen separately; this deterministic
+    checker only scores the fixed module contract for benchmark attempts.
+    """
+    for key in ("title", "label", "revision"):
+        if observed.get(key) != expected.get(key):
+            return False
+    return True
