@@ -411,6 +411,7 @@ for name, target in pairs(status.targets or {}) do
     last_run_id = target.last_run_id,
     watch = target.watch,
     watch_enabled = target.watch_enabled,
+    auto_reload_disabled = target.auto_reload_disabled,
     active_resources = target.active_resources,
     last_failure = target.last_failure,
   }
@@ -1153,7 +1154,13 @@ pub async fn iterate(
         };
         reasons.push(code);
     }
-    if snapshot.runs_count != pre_runs_count.saturating_add(1) {
+    // `runs.count` is capped by the retained history (100 completed runs), so
+    // rely on the exact run ids for single-submit verification as well.
+    let expected_run_id = pre_last_run_id.map(|previous| previous.saturating_add(1));
+    if expected_run_id.is_some_and(|expected| run_id != expected) {
+        reasons.push("unexpected_run_count".to_string());
+    }
+    if snapshot.runs_count > pre_runs_count.saturating_add(1) {
         reasons.push("unexpected_run_count".to_string());
     }
     if snapshot.last_run_id != Some(run_id) {
