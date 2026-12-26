@@ -20,6 +20,65 @@ pub(crate) const CONNECTION_ID_GUIDANCE: &str = "Requires connection_id: use the
 /// Guidance for a call that omitted the required `connection_id` field.
 pub(crate) const MISSING_CONNECTION_ID_HINT: &str = "connection_id is missing. Obtain a verified connection_id from connect (after verifying the instance with list_instances, resolve_instance or inspect_instance) or from an active binding in connection_status or nvim-connections://, then pass it with this call.";
 
+fn strip_nullable_keyword(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for item in map.values_mut() {
+                strip_nullable_keyword(item);
+            }
+            if !map
+                .remove("nullable")
+                .is_some_and(|value| value == serde_json::Value::Bool(true))
+            {
+                return;
+            }
+            match map.remove("type") {
+                Some(serde_json::Value::String(ty)) => {
+                    map.insert("type".to_owned(), serde_json::json!([ty, "null"]));
+                }
+                Some(serde_json::Value::Array(mut types)) => {
+                    if !types.iter().any(|t| t.as_str() == Some("null")) {
+                        types.push(serde_json::Value::String("null".to_owned()));
+                    }
+                    map.insert("type".to_owned(), serde_json::Value::Array(types));
+                }
+                other => {
+                    if let Some(ty) = other {
+                        map.insert("type".to_owned(), ty);
+                    }
+                    if map.get("const") == Some(&serde_json::Value::Null) {
+                        map.insert(
+                            "type".to_owned(),
+                            serde_json::Value::String("null".to_owned()),
+                        );
+                    }
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                strip_nullable_keyword(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn sanitize_tool_schemas(tool: &mut Tool) {
+    let mut input_schema = serde_json::Value::Object((*tool.input_schema).clone());
+    strip_nullable_keyword(&mut input_schema);
+    if let Some(object) = input_schema.as_object() {
+        tool.input_schema = Arc::new(object.clone());
+    }
+    if let Some(output_schema) = &tool.output_schema {
+        let mut output_schema = serde_json::Value::Object((**output_schema).clone());
+        strip_nullable_keyword(&mut output_schema);
+        if let Some(object) = output_schema.as_object() {
+            tool.output_schema = Some(Arc::new(object.clone()));
+        }
+    }
+}
+
 fn schema_requires_connection_id(schema: &serde_json::Map<String, serde_json::Value>) -> bool {
     schema
         .get("required")
@@ -126,6 +185,7 @@ impl From<&dyn DynamicTool> for Tool {
             idempotent_hint: None,
             open_world_hint: None,
         });
+        sanitize_tool_schemas(&mut tool);
         tool
     }
 }
@@ -217,6 +277,7 @@ impl HybridToolRouter {
                 if self.static_requires_connection_id.contains(&name) {
                     prepend_connection_guidance(&mut tool);
                 }
+                sanitize_tool_schemas(&mut tool);
                 tool
             })
             .collect()
@@ -558,7 +619,7 @@ fn verify_generation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     /// Mock implementation of DynamicTool for testing
     struct MockDynamicTool {
@@ -933,5 +994,115 @@ mod tests {
             error.data.as_ref().and_then(|data| data.get("error_type")),
             Some(&json!("context_changed"))
         );
+    }
+
+    fn assert_no_nullable(value: &serde_json::Value, context: &str) {
+        match value {
+            serde_json::Value::Object(map) => {
+                assert!(
+                    !map.contains_key("nullable"),
+                    "{context} still contains OpenAPI 'nullable': {value}"
+                );
+                for (key, child) in map {
+                    assert_no_nullable(child, &format!("{context}.{key}"));
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    assert_no_nullable(child, &format!("{context}[{index}]"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn test_strip_nullable_keyword_preserves_null_acceptance() {
+        let mut schema = json!({
+            "type": "object",
+            "properties": {
+                "text": { "type": "string", "nullable": true },
+                "flag": { "type": "boolean", "nullable": false },
+                "maybe": {
+                    "anyOf": [
+                        { "type": "integer" },
+                        { "const": null, "nullable": true }
+                    ]
+                }
+            }
+        });
+        strip_nullable_keyword(&mut schema);
+        assert_no_nullable(&schema, "root");
+        let validator = jsonschema::validator_for(&schema).expect("valid schema");
+        for valid in [
+            json!({}),
+            json!({ "text": null, "maybe": null }),
+            json!({ "text": "hi", "flag": false, "maybe": 7 }),
+        ] {
+            assert!(
+                validator.is_valid(&valid),
+                "expected {valid} to pass: {:?}",
+                validator.iter_errors(&valid).collect::<Vec<_>>()
+            );
+        }
+        assert!(!validator.is_valid(&json!({ "flag": null })));
+    }
+
+    #[test]
+    fn test_all_listed_tool_schemas_are_standard_json_schema() {
+        let router = HybridToolRouter::new(
+            crate::server::tools::build_tool_router(),
+            std::collections::HashMap::new(),
+        );
+        router
+            .register_dynamic_tool(
+                "conn",
+                Box::new(MockDynamicTool {
+                    name: "lua_with_nullable".to_string(),
+                    description: "dynamic".to_string(),
+                    schema: json!({
+                        "type": "object",
+                        "properties": {
+                            "opt": { "type": "string", "nullable": true }
+                        }
+                    }),
+                }),
+            )
+            .expect("register dynamic tool");
+
+        let static_count = router.list_static_tools().len();
+        let tools = router.list_all_tools();
+        assert!(tools.len() > static_count);
+        for tool in &tools {
+            assert_no_nullable(&json!(tool.input_schema), tool.name.as_ref());
+            if let Some(output_schema) = &tool.output_schema {
+                assert_no_nullable(&json!(output_schema), tool.name.as_ref());
+            }
+        }
+        for tool in router.list_connection_tools("conn") {
+            assert_no_nullable(&json!(tool.input_schema), tool.name.as_ref());
+        }
+
+        let connect = tools
+            .iter()
+            .find(|tool| tool.name == "connect")
+            .expect("connect tool");
+        let connect_schema = Value::Object((*connect.input_schema).clone());
+        assert_no_nullable(&connect_schema, "connect");
+        let validator =
+            jsonschema::validator_for(&connect_schema).expect("connect schema compiles");
+        for valid in [
+            json!({ "target": "/tmp/nvim.sock" }),
+            json!({ "target": "/tmp/nvim.sock", "expected": null }),
+            json!({ "target": "/tmp/nvim.sock", "expected": { "pid": null, "servername": null } }),
+            json!({ "target": "/tmp/nvim.sock", "expected": { "pid": 42, "servername": "srv" } }),
+        ] {
+            assert!(
+                validator.is_valid(&valid),
+                "connect arguments {valid} must be accepted: {:?}",
+                validator.iter_errors(&valid).collect::<Vec<_>>()
+            );
+        }
+        assert!(!validator.is_valid(&json!({ "target": 123 })));
     }
 }
