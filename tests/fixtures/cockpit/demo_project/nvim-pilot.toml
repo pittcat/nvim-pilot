@@ -1,0 +1,11 @@
+# Managed development fixture for cockpit integration scenarios.
+schema_version = 1
+
+[dev]
+trigger = "agent"
+
+[targets.demo_panel]
+root = "."
+entry = "demo_panel"
+modules = ["demo_panel", "demo_panel.ui"]
+tests = ["smoke"]

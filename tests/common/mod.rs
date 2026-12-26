@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod pty;
+pub mod cockpit;
 pub mod ui_scenarios;
 
 use std::process::Stdio;
