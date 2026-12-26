@@ -34,7 +34,12 @@ end
 
 M.scope = nil
 M._external_scope = false
-M.state = { ready = false, title = "{{ project_name }}", selected = 1, items = { "One", "Two", "Three" } }
+M.state = {
+  ready = false,
+  title = "{{ project_name }}",
+  selected = 1,
+  items = { "One", "Two", "Three" },
+}
 
 local function scope_resource_count(scope)
   if not scope then
@@ -68,9 +73,9 @@ end
 function M.setup(opts, previous_state)
   opts = opts or {}
   local external_scope = type(opts) == "table"
-    and type(opts.register) == "function"
-    and type(opts.is_active) == "function"
-    and opts
+      and type(opts.register) == "function"
+      and type(opts.is_active) == "function"
+      and opts
     or nil
   local options = external_scope and {} or opts
   if M.scope and not M._external_scope then

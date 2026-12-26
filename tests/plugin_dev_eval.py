@@ -1159,6 +1159,30 @@ def check_managed_failure_and_upgrade_guidance() -> None:
     )
 
 
+@check("Z03 Cockpit acceptance and real-plugin fixture")
+def check_cockpit_acceptance_fixture() -> None:
+    accept = ROOT / "tests" / "accept_cockpit.py"
+    require(accept.is_file(), "tests/accept_cockpit.py is missing")
+    text = accept.read_text(encoding="utf-8")
+    for token in ("CP01", "CP05", "CP21", "CP24", "nvim-pilot-cockpit-evidence/v1"):
+        require(token in text, f"accept_cockpit.py lacks {token}")
+    picker = ROOT / "tests" / "fixtures" / "cockpit" / "picker_managed.lua"
+    require(picker.is_file(), "CP24 picker_managed adapter fixture is missing")
+    adapter = picker.read_text(encoding="utf-8")
+    require("Adaptation differences" in adapter, "CP24 adapter must record adaptation differences")
+    require("demo_panel" not in adapter, "CP24 must not substitute demo_panel")
+    real = ROOT / "tests" / "cockpit_real_plugin.rs"
+    require(real.is_file(), "CP24 Rust scenario is missing")
+    real_text = real.read_text(encoding="utf-8")
+    require("picker-demo" in real_text, "CP24 must use the real picker-demo plugin")
+    require("R2:" in real_text, "CP24 must edit real plugin rendering")
+    forge_e2e = ROOT / "forge" / "tests" / "e2e" / "test_pilot.py"
+    require(forge_e2e.is_file(), "forge tests/e2e/test_pilot.py is missing")
+    forge_text = forge_e2e.read_text(encoding="utf-8")
+    for template in ("basic", "library", "agent", "rpc", "tui"):
+        require(template in forge_text, f"test_pilot.py lacks template {template}")
+
+
 def main() -> int:
     results = []
     failed = 0

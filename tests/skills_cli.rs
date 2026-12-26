@@ -436,3 +436,39 @@ fn installed_skills_include_resolvable_managed_workflow_references() {
         "installed guidance leaks a host path"
     );
 }
+
+#[test]
+fn installed_skills_document_acceptance_evidence_flow() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("installed");
+    assert_success(&run(
+        &[
+            "skills",
+            "install",
+            "nvim-plugin-dev",
+            "--dir",
+            target.to_str().unwrap(),
+        ],
+        temp.path(),
+    ));
+    let reference = fs::read_to_string(
+        target
+            .join("nvim-plugin-dev")
+            .join("references")
+            .join("managed-development.md"),
+    )
+    .unwrap();
+    for phrase in [
+        "cleanup.process_reaped",
+        "correlations.json",
+        "Cold re-verification",
+        "do not retry",
+    ] {
+        assert!(
+            reference.contains(phrase),
+            "installed managed workflow guidance lacks {phrase}"
+        );
+    }
+    let plugin_dev = fs::read_to_string(target.join("nvim-plugin-dev").join("SKILL.md")).unwrap();
+    assert!(plugin_dev.contains("references/managed-development.md"));
+}

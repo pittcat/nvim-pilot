@@ -34,11 +34,16 @@ impl Lab {
             .await
             .map_err(std::io::Error::other)?;
         assert!(!process_alive(self.pid), "experiment process remained");
-        assert!(!std::path::Path::new(&self.root).exists(), "private root remained");
-        assert!(list_experiments(&mut self.session)
-            .await
-            .map_err(std::io::Error::other)?
-            .is_empty());
+        assert!(
+            !std::path::Path::new(&self.root).exists(),
+            "private root remained"
+        );
+        assert!(
+            list_experiments(&mut self.session)
+                .await
+                .map_err(std::io::Error::other)?
+                .is_empty()
+        );
         Ok(())
     }
 }
@@ -117,12 +122,7 @@ async fn press_enter_and_wait(
 }
 
 async fn snapshot(session: &mut common::McpSession, id: &str) -> Result<Value, String> {
-    lua_eval(
-        session,
-        id,
-        "return require('demo_panel').snapshot()",
-    )
-    .await
+    lua_eval(session, id, "return require('demo_panel').snapshot()").await
 }
 
 async fn focus_filetype(session: &mut common::McpSession, id: &str) -> Result<String, String> {
@@ -143,7 +143,8 @@ fn make_cp_project(
 }
 
 #[tokio::test]
-async fn cp00_baseline_experiment_isolated_and_cleanable() -> Result<(), Box<dyn std::error::Error>> {
+async fn cp00_baseline_experiment_isolated_and_cleanable() -> Result<(), Box<dyn std::error::Error>>
+{
     let isolated = Isolated::new()?;
     let project = make_cp_project(&isolated, "cp00")?;
     let mut session = start_session(&isolated).await?;
@@ -176,10 +177,12 @@ async fn cp00_baseline_experiment_isolated_and_cleanable() -> Result<(), Box<dyn
         .map_err(std::io::Error::other)?;
     assert!(!process_alive(pid));
     assert!(!std::path::Path::new(&root).exists());
-    assert!(list_experiments(&mut session)
-        .await
-        .map_err(std::io::Error::other)?
-        .is_empty());
+    assert!(
+        list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty()
+    );
     session.close().await;
     Ok(())
 }
@@ -259,7 +262,8 @@ async fn cp01_external_direct_and_atomic_writes_wait_for_one_explicit_reload()
     );
     assert_eq!(outcome["run"]["status"], json!("ok"), "{outcome}");
     assert_eq!(
-        outcome["run"]["changed_paths"], json!([]),
+        outcome["run"]["changed_paths"],
+        json!([]),
         "manual batch reload records the explicit batch without per-file churn"
     );
     assert_screen_text(&mut session, &id, "Title: Direct").await?;
@@ -269,10 +273,12 @@ async fn cp01_external_direct_and_atomic_writes_wait_for_one_explicit_reload()
         .map_err(std::io::Error::other)?;
     assert!(!process_alive(pid));
     assert!(!std::path::Path::new(&root).exists());
-    assert!(list_experiments(&mut session)
-        .await
-        .map_err(std::io::Error::other)?
-        .is_empty());
+    assert!(
+        list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty()
+    );
     session.close().await;
     Ok(())
 }
@@ -539,7 +545,11 @@ async fn cp04_hundred_iterations_keep_counter_selection_and_no_old_generation_re
         )
         .await
         .map_err(std::io::Error::other)?;
-        assert_eq!(outcome["verdict"], json!("passed"), "round {round}: {outcome}");
+        assert_eq!(
+            outcome["verdict"],
+            json!("passed"),
+            "round {round}: {outcome}"
+        );
         let press = run_steps(
             &mut session,
             &id,
@@ -555,7 +565,9 @@ async fn cp04_hundred_iterations_keep_counter_selection_and_no_old_generation_re
         .await
         .map_err(std::io::Error::other)?;
         assert_eq!(
-            press.pointer("/data/run/completed").and_then(Value::as_bool),
+            press
+                .pointer("/data/run/completed")
+                .and_then(Value::as_bool),
             Some(true),
             "press failed round {round}: {press}"
         );
@@ -620,7 +632,10 @@ async fn cp10_rebuilt_float_and_mapping_assert_same_frame_and_focus()
         .await
         .map_err(std::io::Error::other)?;
         assert_eq!(outcome["verdict"], json!("passed"), "{outcome}");
-        let frame_id = outcome["evidence"]["frame_id"].as_str().unwrap().to_string();
+        let frame_id = outcome["evidence"]["frame_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let same_frame = run_steps(
             &mut session,
             &id,
@@ -673,9 +688,13 @@ async fn cp11_copy_target_ignores_host_edits_and_reads_host_only_after_rebuild()
     let isolated = Isolated::new()?;
     let project = make_cp_project(&isolated, "cp11")?;
     let mut session = start_session(&isolated).await?;
-    let created = plan_and_create_managed(&mut session, &project.path, json!({"plugin_source": "copy"}))
-        .await
-        .map_err(std::io::Error::other)?;
+    let created = plan_and_create_managed(
+        &mut session,
+        &project.path,
+        json!({"plugin_source": "copy"}),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
     let id = experiment_id(&created).map_err(std::io::Error::other)?;
     let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
     let root = private_root(&created).map_err(std::io::Error::other)?;
@@ -690,13 +709,19 @@ async fn cp11_copy_target_ignores_host_edits_and_reads_host_only_after_rebuild()
     .unwrap()
     .to_string();
     assert_ne!(target_root, project.path.canonicalize()?.to_string_lossy());
-    assert!(target_root.starts_with(&root) || target_root.starts_with(&std::fs::canonicalize(&root)?.to_string_lossy().to_string()));
+    assert!(
+        target_root.starts_with(&root)
+            || target_root
+                .starts_with(&std::fs::canonicalize(&root)?.to_string_lossy().to_string())
+    );
 
     // Host edit: must not be visible and must not trigger a reload.
     project.set_title("Host Edit")?;
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_screen_text(&mut session, &id, "Title: Alpha").await?;
-    let snap = snapshot(&mut session, &id).await.map_err(std::io::Error::other)?;
+    let snap = snapshot(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
     assert_eq!(snap["title"], json!("Alpha"));
 
     // Private copy edit: visible after an explicit reload.
@@ -738,9 +763,13 @@ vim.api.nvim_buf_call(b, function() vim.cmd('silent write') end)
     assert!(!std::path::Path::new(&root).exists());
 
     // Rebuilding a new copy reads the host's new value.
-    let rebuilt = plan_and_create_managed(&mut session, &project.path, json!({"plugin_source": "copy"}))
-        .await
-        .map_err(std::io::Error::other)?;
+    let rebuilt = plan_and_create_managed(
+        &mut session,
+        &project.path,
+        json!({"plugin_source": "copy"}),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
     let rebuilt_id = experiment_id(&rebuilt).map_err(std::io::Error::other)?;
     let rebuilt_pid = experiment_pid(&rebuilt).map_err(std::io::Error::other)?;
     let rebuilt_root = private_root(&rebuilt).map_err(std::io::Error::other)?;
@@ -800,7 +829,9 @@ async fn cp14_old_frame_text_and_ambiguous_window_locator_cannot_satisfy_input()
     .await
     .map_err(std::io::Error::other)?;
     assert_eq!(prep, json!(true));
-    let before = snapshot(&mut session, &id).await.map_err(std::io::Error::other)?;
+    let before = snapshot(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
     let ambiguous = run_steps(
         &mut session,
         &id,
@@ -819,7 +850,9 @@ async fn cp14_old_frame_text_and_ambiguous_window_locator_cannot_satisfy_input()
         "ambiguous locator must fail: {ambiguous}"
     );
     assert_eq!(
-        snapshot(&mut session, &id).await.map_err(std::io::Error::other)?["counter"],
+        snapshot(&mut session, &id)
+            .await
+            .map_err(std::io::Error::other)?["counter"],
         before["counter"],
         "ambiguous locator must not send the key"
     );
@@ -846,11 +879,15 @@ async fn cp14_old_frame_text_and_ambiguous_window_locator_cannot_satisfy_input()
     .await
     .map_err(std::io::Error::other)?;
     assert_eq!(
-        press.pointer("/data/run/completed").and_then(Value::as_bool),
+        press
+            .pointer("/data/run/completed")
+            .and_then(Value::as_bool),
         Some(true),
         "{press}"
     );
-    let after = snapshot(&mut session, &id).await.map_err(std::io::Error::other)?;
+    let after = snapshot(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
     assert_eq!(after["counter"], json!(1), "{after}");
 
     destroy_clean(&mut session, &id)
@@ -931,9 +968,18 @@ async fn cp18_hot_reload_and_fresh_instance_agree_after_replaying_actions()
     let cold_focus = focus_filetype(&mut session, &cold_id)
         .await
         .map_err(std::io::Error::other)?;
-    assert_eq!(cold_snapshot, hot_snapshot, "cold start snapshot differs from hot reload");
-    assert_eq!(cold_health, hot_health, "cold start health differs from hot reload");
-    assert_eq!(cold_focus, hot_focus, "cold start focus differs from hot reload");
+    assert_eq!(
+        cold_snapshot, hot_snapshot,
+        "cold start snapshot differs from hot reload"
+    );
+    assert_eq!(
+        cold_health, hot_health,
+        "cold start health differs from hot reload"
+    );
+    assert_eq!(
+        cold_focus, hot_focus,
+        "cold start focus differs from hot reload"
+    );
 
     destroy_clean(&mut session, &cold_id)
         .await
@@ -974,9 +1020,7 @@ end
         lua_eval(
             &mut session,
             &id,
-            &format!(
-                "if vim.loader then vim.loader.enable({loader_enabled}) end; return true"
-            ),
+            &format!("if vim.loader then vim.loader.enable({loader_enabled}) end; return true"),
         )
         .await
         .map_err(std::io::Error::other)?;
@@ -995,7 +1039,11 @@ end
         )
         .await
         .map_err(std::io::Error::other)?;
-        assert_eq!(outcome["verdict"], json!("passed"), "loader={loader_enabled}: {outcome}");
+        assert_eq!(
+            outcome["verdict"],
+            json!("passed"),
+            "loader={loader_enabled}: {outcome}"
+        );
         assert_eq!(
             lua_eval(
                 &mut session,
@@ -1024,9 +1072,15 @@ end
         .await
         .map_err(std::io::Error::other)?;
         assert_eq!(recovered["verdict"], json!("failed"), "{recovered}");
-        assert_eq!(recovered["run"]["status"], json!("recovered"), "{recovered}");
         assert_eq!(
-            snapshot(&mut session, &id).await.map_err(std::io::Error::other)?["title"],
+            recovered["run"]["status"],
+            json!("recovered"),
+            "{recovered}"
+        );
+        assert_eq!(
+            snapshot(&mut session, &id)
+                .await
+                .map_err(std::io::Error::other)?["title"],
             json!("Loader Hot"),
             "old revision restored"
         );
