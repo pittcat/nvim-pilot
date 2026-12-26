@@ -204,13 +204,29 @@ pub struct LiveUiRequest {
     pub count: Option<usize>,
     pub relative: Option<String>,
     pub anchor: Option<String>,
+    #[schemars(schema_with = "row_schema")]
     pub row: Option<Value>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[schemars(schema_with = "border_schema")]
     pub border: Option<Value>,
     pub message: Option<String>,
     /// Read-only probe to evaluate on the same observation (for example complete).
     pub query: Option<super::replay::QuerySpec>,
+}
+
+fn row_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type": "number"})
+}
+
+fn border_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "anyOf": [
+            {"type": "string"},
+            {"type": "array", "items": {"type": "string"}},
+            {"type": "null"}
+        ]
+    })
 }
 
 /// A dedicated RPC channel to the target, kept separate from the normal
