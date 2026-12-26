@@ -37,7 +37,7 @@ function M.reset()
 end
 
 function M._now_ns()
-  return tostring(uv.hrtime())
+  return string.format("%.0f", uv.hrtime())
 end
 
 function M.start(fields)

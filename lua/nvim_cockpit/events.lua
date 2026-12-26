@@ -90,7 +90,7 @@ local M_state = {
 }
 
 local function now_ns()
-  return tostring(uv.hrtime())
+  return string.format("%.0f", uv.hrtime())
 end
 
 local function safe_identifier(value, max_length, allow_upper)

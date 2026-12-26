@@ -53,9 +53,15 @@ local function press()
   if ok and type(ui) == "table" and type(ui.format_counter) == "function" then
     local label = ui.format_counter(rt.state.counter)
     if rt.buf and vim.api.nvim_buf_is_valid(rt.buf) then
+      local lines = vim.api.nvim_buf_get_lines(rt.buf, 0, -1, false)
+      for index, line in ipairs(lines) do
+        if line:match("^Enter:") or line:match("^Clicks:") then
+          lines[index] = label
+          break
+        end
+      end
       vim.api.nvim_buf_set_option(rt.buf, "modifiable", true)
-      local line = vim.api.nvim_buf_line_count(rt.buf) - 1
-      vim.api.nvim_buf_set_lines(rt.buf, line, line + 1, false, { label })
+      vim.api.nvim_buf_set_lines(rt.buf, 0, -1, false, lines)
       vim.api.nvim_buf_set_option(rt.buf, "modifiable", false)
     end
   else

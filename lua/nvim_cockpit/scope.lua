@@ -4,6 +4,22 @@ local resources = require("nvim_cockpit.resources")
 
 local M = {}
 
+local default_timer_factory = function()
+  return uv.new_timer()
+end
+local timer_factory = default_timer_factory
+
+function M.set_timer_factory(fn)
+  if fn ~= nil and type(fn) ~= "function" then
+    error("nvim_cockpit.scope.set_timer_factory: expected function or nil", 2)
+  end
+  timer_factory = fn or default_timer_factory
+end
+
+function M.reset_timer_factory()
+  timer_factory = default_timer_factory
+end
+
 local Scope = {}
 Scope.__index = Scope
 
@@ -485,7 +501,7 @@ function Scope:timer(opts, callback)
   if type(interval) ~= "number" or interval < 0 then
     error("nvim_cockpit.scope.timer: interval must be >= 0", 2)
   end
-  local timer = uv.new_timer()
+  local timer = timer_factory()
   if not timer then
     error("nvim_cockpit.scope.timer: failed to create timer", 2)
   end
@@ -590,12 +606,17 @@ function Scope:schedule(callback)
   end
   entry = registered
   vim.schedule(function()
-    if cancelled or entry.released then
+    if not self:is_active() then
+      if not entry.stale_emitted then
+        entry.stale_emitted = true
+        self:_emit_stale("scheduled")
+      end
+      if not entry.released then
+        self:_release_entry(entry)
+      end
       return
     end
-    if not self:is_active() then
-      self:_emit_stale("scheduled")
-      self:_release_entry(entry)
+    if cancelled or entry.released then
       return
     end
     -- Mark the one-shot scheduled resource complete.

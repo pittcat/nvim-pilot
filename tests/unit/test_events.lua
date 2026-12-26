@@ -128,6 +128,8 @@ T["B05 query returns independent deep copies"] = function()
   })
   local first = events.query()
   local event = first.events[1]
+  expect.equality(type(event.monotonic_ns), "string")
+  expect.equality(event.monotonic_ns:match("^%d+$") ~= nil, true)
   event.details.path = "changed.lua"
   event.details.count = 99
   event.details.paths[1] = "changed.lua"
