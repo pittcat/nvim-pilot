@@ -1,0 +1,1869 @@
+{
+  "cli_exit_codes": [
+    {
+      "argv": [
+        "--version"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "templates",
+        "--json"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "new",
+        "layout-missing.nvim",
+        "--template",
+        "does-not-exist",
+        "--dry-run",
+        "--no-mcp",
+        "--json"
+      ],
+      "exit_code": 2
+    },
+    {
+      "argv": [
+        "init",
+        "--template",
+        "does-not-exist",
+        "--dry-run",
+        "--no-mcp",
+        "--json"
+      ],
+      "exit_code": 2
+    }
+  ],
+  "description": "Frozen render output, semantics and CLI exit codes of the five Forge templates captured at import time.",
+  "schema_version": 1,
+  "source_commit": "20aade73a59af5c954611ede7a7c466f31ef8d6e",
+  "templates": {
+    "agent": {
+      "files": {
+        ".agents/rules/architecture.md": {
+          "role": "engineering",
+          "sha256": "b120c85c9307deb625eec922661b0f7a4f11d866391adb88784ba1e46e66b969",
+          "size": 2453
+        },
+        ".agents/rules/debugging.md": {
+          "role": "engineering",
+          "sha256": "57a7990a365513f95f6cda4f9865806a1241fac221bba2b1d57d0e1fa9f63122",
+          "size": 5435
+        },
+        ".agents/rules/dependencies.md": {
+          "role": "engineering",
+          "sha256": "936cadc72f98542d91af8030722f6a11ec8261cc9b31d86b2cb7917459251230",
+          "size": 2080
+        },
+        ".agents/rules/lua-style.md": {
+          "role": "engineering",
+          "sha256": "fd39ca961363d475944244459d43fbbcacda0f6ba4b1d1a688d428a8d2116f16",
+          "size": 871
+        },
+        ".agents/rules/neovim-api.md": {
+          "role": "engineering",
+          "sha256": "6466b81e803e24a3829dd6223cea731f1e1445ce394b4d77be5ab8381818ba9d",
+          "size": 1253
+        },
+        ".agents/rules/testing.md": {
+          "role": "engineering",
+          "sha256": "d2dcbe174d098bb0bfc7bf8f57bf816809ba303b776bc923cb5ebf1d76204949",
+          "size": 4085
+        },
+        ".gitignore": {
+          "role": "config",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        ".luarc.json": {
+          "role": "config",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        "AGENTS.md": {
+          "role": "engineering",
+          "sha256": "52c14bbed283ee1845dcb72be28a0904e38761774e2b318a52b954f87ec2a4bf",
+          "size": 6836
+        },
+        "CLAUDE.md": {
+          "role": "engineering",
+          "sha256": "52c14bbed283ee1845dcb72be28a0904e38761774e2b318a52b954f87ec2a4bf",
+          "size": 6836
+        },
+        "README.md": {
+          "role": "engineering",
+          "sha256": "e8a3728b8540bb5e4d804f9b74a928efba06b764c4e75575489dee0b706b81a4",
+          "size": 22385
+        },
+        "doc/layout_agent.txt": {
+          "role": "engineering",
+          "sha256": "ed3068cd0c871f0b06ee4a2169fd00f7a5993b61317878453dd753111a530d35",
+          "size": 5051
+        },
+        "lua/layout_agent/config.lua": {
+          "role": "implementation",
+          "sha256": "839483f79a889ddfc90204b1d99615bb6de132f3ead9e6b8e2e65aa99e00ff75",
+          "size": 2205
+        },
+        "lua/layout_agent/health.lua": {
+          "role": "implementation",
+          "sha256": "975d4d9656b7adb058a1faad06ddd5c5393e98b8cb82f4a652dd698142bdfa2a",
+          "size": 1002
+        },
+        "lua/layout_agent/init.lua": {
+          "role": "implementation",
+          "sha256": "acf8431e3a7481b9c2ae68a228f8902bae0c54eb0b3a3a8faa1bb58bd2897e7a",
+          "size": 2640
+        },
+        "lua/layout_agent/session.lua": {
+          "role": "implementation",
+          "sha256": "62ed83827bc0f0de7fcfc08c4f21f919ad074dbda8578199b855a2d714af7e70",
+          "size": 6904
+        },
+        "lua/layout_agent/transport.lua": {
+          "role": "implementation",
+          "sha256": "194cb8fd8240d74cb5739e2c9017c79eae1b7e84c68b444b695bb1d62c4eb9ad",
+          "size": 7374
+        },
+        "lua/layout_agent/ui.lua": {
+          "role": "implementation",
+          "sha256": "43ed47b9ea4c04f49f44d49b18853c12a9cd3791b75c06b54c547709c542451b",
+          "size": 5228
+        },
+        "lux.toml": {
+          "role": "config",
+          "sha256": "40c4243878799e8b1a6502363aa525bba6c1e0f49be85e87941690808b43bf0e",
+          "size": 947
+        },
+        "plugin/layout_agent.lua": {
+          "role": "implementation",
+          "sha256": "e7aa88d8a22210f179529d6f2cc1e26ffc0ca2bac8b4d506ea0a18e4bd3c7524",
+          "size": 247
+        },
+        "scripts/dev.lua": {
+          "role": "engineering",
+          "sha256": "f8bc90a2d44efc8e325262e04be9575a1d77300917c26643b33e94c86cd6f69d",
+          "size": 3521
+        },
+        "scripts/lib/dependencies.lua": {
+          "role": "engineering",
+          "sha256": "3dec2a606c051532af299701876671bb9c29f7f0493c17462b635edf163c6ccc",
+          "size": 6621
+        },
+        "scripts/mock_agent_cli.lua": {
+          "role": "engineering",
+          "sha256": "e0ab8515ecb03b916975e7930901c2ecb52d9878cccd3557a5531a6603b1f75f",
+          "size": 1581
+        },
+        "scripts/test.lua": {
+          "role": "engineering",
+          "sha256": "34e9b8860f2b39561866faaa38e36367c5882d97952fd802edbc73a05c883b66",
+          "size": 7096
+        },
+        "scripts/verify.lua": {
+          "role": "engineering",
+          "sha256": "39be5921ca25b51155d7361ce05c3b10808400fb015df3316e19b5a3955a5a0c",
+          "size": 9370
+        },
+        "scripts/verify/feature.lua": {
+          "role": "engineering",
+          "sha256": "e6193380416c87702b68569d835558f5bd4fa00edde49c735a978f5ee440c0f1",
+          "size": 6649
+        },
+        "scripts/verify/managers.lua": {
+          "role": "engineering",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        "selene.toml": {
+          "role": "config",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        "stylua.toml": {
+          "role": "config",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        "tests/integration/test_stream_ui.lua": {
+          "role": "engineering",
+          "sha256": "a09595e15d55464cab73bfa7c69293229d6e1c2b172bc35fa4a89f95449b8d86",
+          "size": 9970
+        },
+        "tests/minimal_init.lua": {
+          "role": "engineering",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        "tests/scenarios/stream.md": {
+          "role": "engineering",
+          "sha256": "2035be5ef63d5d43646e6fbb4096b2693b6c7693d4d53ed49b30ded997967369",
+          "size": 5314
+        },
+        "tests/smoke.lua": {
+          "role": "engineering",
+          "sha256": "795bd4b0539b78c6e37acb2659dac4127c8d9c12bff2440cd28078ed9f28dca7",
+          "size": 1327
+        },
+        "tests/unit/test_config.lua": {
+          "role": "engineering",
+          "sha256": "1a9d593a727c9a41461135533df8f1a8c7a319aabcbb23125521ea1a516b7b26",
+          "size": 1849
+        },
+        "tests/unit/test_session.lua": {
+          "role": "engineering",
+          "sha256": "0a1e41352819be477a4b622b547b9ed2193a20c6cc8c35df43d406426fd7dd90",
+          "size": 7115
+        }
+      },
+      "input_name": "layout-agent.nvim",
+      "names": {
+        "command_name": "LayoutAgentStatus",
+        "entry_module": "layout_agent",
+        "module": "layout_agent",
+        "namespace": "layout_agent",
+        "plugin_file": "plugin/layout_agent.lua",
+        "project_name": "layout-agent.nvim",
+        "repo_name": "layout-agent.nvim",
+        "rock_package": "layout-agent"
+      },
+      "public": {
+        "capabilities": [
+          "streaming",
+          "replaceable-transport",
+          "session-state-machine",
+          "cancellation",
+          "mock-cli-fixture",
+          "streaming-ui",
+          "native-tests",
+          "mini.test"
+        ],
+        "description": "Replaceable-transport agent session with streaming events, state machine, cancellation and native streaming UI",
+        "entry_module": "{{ namespace }}",
+        "features": {
+          "command": true,
+          "consumer_install": [
+            "git"
+          ],
+          "healthcheck": true,
+          "jsonrpc": false,
+          "plugin_entry": true,
+          "pure_lua": false,
+          "runtime_dependencies": [],
+          "streaming": true,
+          "streaming_ui": true,
+          "transports": [
+            "fixture",
+            "cli"
+          ],
+          "tui": false
+        },
+        "files": [
+          {
+            "output": "lux.toml",
+            "role": "config"
+          },
+          {
+            "output": ".gitignore",
+            "role": "config"
+          },
+          {
+            "output": ".luarc.json",
+            "role": "config"
+          },
+          {
+            "output": "stylua.toml",
+            "role": "config"
+          },
+          {
+            "output": "selene.toml",
+            "role": "config"
+          },
+          {
+            "output": "README.md",
+            "role": "engineering"
+          },
+          {
+            "output": "AGENTS.md",
+            "role": "engineering"
+          },
+          {
+            "output": "CLAUDE.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/architecture.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/lua-style.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/neovim-api.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/dependencies.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/testing.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/debugging.md",
+            "role": "engineering"
+          },
+          {
+            "output": "lua/{{ namespace }}/init.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/config.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/transport.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/session.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/ui.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/health.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "plugin/{{ namespace }}.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "tests/minimal_init.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/lib/dependencies.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/test.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/dev.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/mock_agent_cli.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_config.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_session.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/integration/test_stream_ui.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/scenarios/stream.md",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/smoke.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "doc/{{ namespace }}.txt",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/managers.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/feature.lua",
+            "role": "engineering"
+          }
+        ],
+        "id": "agent",
+        "lua": ">=5.1",
+        "mcp_files": [
+          ".mcp.json",
+          ".codex/config.toml"
+        ],
+        "mcp_skill_dirs": [
+          ".agents/skills",
+          ".claude/skills"
+        ],
+        "min_nvim": "0.10.0",
+        "requirements": {
+          "git": "optional",
+          "network": "none (default fixture/mock CLI, no API keys)",
+          "nvim_pilot": "default",
+          "runtime_lua_dependencies": [],
+          "test_lua_dependencies": [
+            {
+              "git": "github:echasnovski/mini.nvim",
+              "name": "mini-nvim",
+              "version": "v0.18.0"
+            }
+          ],
+          "tools": [
+            "nvim",
+            "lx"
+          ]
+        },
+        "rules": [
+          ".agents/rules/architecture.md",
+          ".agents/rules/lua-style.md",
+          ".agents/rules/neovim-api.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/testing.md",
+          ".agents/rules/debugging.md"
+        ],
+        "schema_version": "1"
+      }
+    },
+    "basic": {
+      "files": {
+        ".agents/rules/architecture.md": {
+          "role": "engineering",
+          "sha256": "97830b3bef03d28e44b1f2c5ba5060d9f935e476e1fa50ef3ae6aba23735f7e9",
+          "size": 2561
+        },
+        ".agents/rules/debugging.md": {
+          "role": "engineering",
+          "sha256": "51520c3cf26476444ea28149e4e3c7812e8c2535630fd195f335a00b85ec9a9f",
+          "size": 5955
+        },
+        ".agents/rules/dependencies.md": {
+          "role": "engineering",
+          "sha256": "821869aed6cea457959266ed4096ebe4066582a870a4b59653815188943831fe",
+          "size": 4088
+        },
+        ".agents/rules/lua-style.md": {
+          "role": "engineering",
+          "sha256": "12c05ad6b5860c39ff660fd2c4489e0c2f77430589e3c7002f339c9e4d25fe62",
+          "size": 1478
+        },
+        ".agents/rules/neovim-api.md": {
+          "role": "engineering",
+          "sha256": "d0ba4fddce91ac38227fc700ede6db5f80a40d959e69f6270af5ea070dca07c6",
+          "size": 1596
+        },
+        ".agents/rules/testing.md": {
+          "role": "engineering",
+          "sha256": "a38347b34e846385647cb132153b16d546e0ded481e7c2d4ee0d25ab8f8fb096",
+          "size": 5158
+        },
+        ".gitignore": {
+          "role": "config",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        ".luarc.json": {
+          "role": "config",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        "AGENTS.md": {
+          "role": "engineering",
+          "sha256": "f7a7ef1e7fca1183178ca0aa1ee9b47d383b2387ab8896e2f06740794eeb4602",
+          "size": 7635
+        },
+        "CLAUDE.md": {
+          "role": "engineering",
+          "sha256": "f7a7ef1e7fca1183178ca0aa1ee9b47d383b2387ab8896e2f06740794eeb4602",
+          "size": 7635
+        },
+        "README.md": {
+          "role": "engineering",
+          "sha256": "a347c3812179cfcf2e298345fe76f08505ccc4d55effabd17db6ff3d4b97cf75",
+          "size": 23175
+        },
+        "doc/layout_basic.txt": {
+          "role": "engineering",
+          "sha256": "5f714739d7aaec773dcebbc25f05b1b085bfb63d66439194d16592af3f717f5c",
+          "size": 4344
+        },
+        "lua/layout_basic/config.lua": {
+          "role": "implementation",
+          "sha256": "fa2977c747c20c4ead475301ba0ca6cb47b8ba3bd9ff327c8c3aead9f39de0bb",
+          "size": 859
+        },
+        "lua/layout_basic/health.lua": {
+          "role": "implementation",
+          "sha256": "79dd9bb4dedde8f93d0657faee12c57e4dba0e881711a9128759ea6a74777541",
+          "size": 772
+        },
+        "lua/layout_basic/init.lua": {
+          "role": "implementation",
+          "sha256": "9b6192823056d90f6621f13a58829737b46c951d365d5f52871756ea80023ea9",
+          "size": 897
+        },
+        "lux.toml": {
+          "role": "config",
+          "sha256": "f417489498694142abcf2558dd8230e2c9542cddf705d3554e64cdc1033f6ebf",
+          "size": 782
+        },
+        "plugin/layout_basic.lua": {
+          "role": "implementation",
+          "sha256": "53f947039ae8937c96d7e8b6101d532efaa17a048399d1e7e32e9287370b3f57",
+          "size": 233
+        },
+        "scripts/dev.lua": {
+          "role": "engineering",
+          "sha256": "2c95f7ec99cc531596b626ba287db17f0736db806826b2d900dfc510ea70512e",
+          "size": 3521
+        },
+        "scripts/lib/dependencies.lua": {
+          "role": "engineering",
+          "sha256": "e1d9085c6c54c270ac0d64ec834551f29c85e3b06ab15646fe11f5d6209e88ad",
+          "size": 6621
+        },
+        "scripts/test.lua": {
+          "role": "engineering",
+          "sha256": "a608c957012cd1296bb5f1fc86ef64c86f72d6516e7dc88056570b2f8a37b51d",
+          "size": 7096
+        },
+        "scripts/verify.lua": {
+          "role": "engineering",
+          "sha256": "cdbbb586f6be310e37e063946921c9bb37bfdc33e06e246564d2f92bf11c8428",
+          "size": 9238
+        },
+        "scripts/verify/feature.lua": {
+          "role": "engineering",
+          "sha256": "50f29cf9a959568d3394663b7031e7b226222dcaba33b28d28e50e1cf91ba9e7",
+          "size": 3801
+        },
+        "scripts/verify/managers.lua": {
+          "role": "engineering",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        "selene.toml": {
+          "role": "config",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        "stylua.toml": {
+          "role": "config",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        "tests/integration/test_plugin.lua": {
+          "role": "engineering",
+          "sha256": "dbe4ab97775c0fde3ac5556443a682a706049a865281f8230efb12b34848ede0",
+          "size": 3162
+        },
+        "tests/minimal_init.lua": {
+          "role": "engineering",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        "tests/screenshots/status_ui.txt": {
+          "role": "config",
+          "sha256": "f694ce616967f4d7ad9073c681633f250b3731c85a76d3aa317945825f9d89a3",
+          "size": 4201
+        },
+        "tests/smoke.lua": {
+          "role": "engineering",
+          "sha256": "a111fd1d70bdf7b12c929511f2d048865a380811d8171956dfac0f66420cf09f",
+          "size": 5416
+        },
+        "tests/ui/test_status_ui.lua": {
+          "role": "engineering",
+          "sha256": "973a0e2619af1dfe91c0b04602f4cfbaac10c1824d2a59391f5e56b47b1062bf",
+          "size": 2766
+        },
+        "tests/unit/test_config.lua": {
+          "role": "engineering",
+          "sha256": "bc50e1fba1e461eefdc81ea4b4691d1dea38b3b7b2f3ff3c9c57ba5e9fbceed1",
+          "size": 1526
+        }
+      },
+      "input_name": "layout-basic.nvim",
+      "names": {
+        "command_name": "LayoutBasicStatus",
+        "entry_module": "layout_basic",
+        "module": "layout_basic",
+        "namespace": "layout_basic",
+        "plugin_file": "plugin/layout_basic.lua",
+        "project_name": "layout-basic.nvim",
+        "repo_name": "layout-basic.nvim",
+        "rock_package": "layout-basic"
+      },
+      "public": {
+        "capabilities": [
+          "command",
+          "healthcheck",
+          "lux",
+          "native-tests",
+          "mini.test",
+          "ui-tests"
+        ],
+        "description": "Neovim plugin with setup, one user command, status API, checkhealth and mini.test unit/integration/UI tests",
+        "entry_module": "{{ namespace }}",
+        "features": {
+          "command": true,
+          "healthcheck": true,
+          "jsonrpc": false,
+          "pure_lua": false,
+          "runtime_dependencies": [],
+          "streaming": false,
+          "tui": false
+        },
+        "files": [
+          {
+            "output": "lux.toml",
+            "role": "config"
+          },
+          {
+            "output": ".gitignore",
+            "role": "config"
+          },
+          {
+            "output": ".luarc.json",
+            "role": "config"
+          },
+          {
+            "output": "stylua.toml",
+            "role": "config"
+          },
+          {
+            "output": "selene.toml",
+            "role": "config"
+          },
+          {
+            "output": "README.md",
+            "role": "engineering"
+          },
+          {
+            "output": "AGENTS.md",
+            "role": "engineering"
+          },
+          {
+            "output": "CLAUDE.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/architecture.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/lua-style.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/neovim-api.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/dependencies.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/testing.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/debugging.md",
+            "role": "engineering"
+          },
+          {
+            "output": "lua/{{ namespace }}/init.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/config.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/health.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "plugin/{{ namespace }}.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "tests/minimal_init.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/smoke.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/dev.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "doc/{{ namespace }}.txt",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_config.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/integration/test_plugin.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/ui/test_status_ui.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/screenshots/status_ui.txt",
+            "role": "config"
+          },
+          {
+            "output": "scripts/lib/dependencies.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/test.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/managers.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/feature.lua",
+            "role": "engineering"
+          }
+        ],
+        "id": "basic",
+        "lua": ">=5.1",
+        "mcp_files": [
+          ".mcp.json",
+          ".codex/config.toml"
+        ],
+        "mcp_skill_dirs": [
+          ".agents/skills",
+          ".claude/skills"
+        ],
+        "min_nvim": "0.10.0",
+        "requirements": {
+          "git": "optional",
+          "nvim_pilot": "default",
+          "runtime_lua_dependencies": [],
+          "test_lua_dependencies": [
+            {
+              "git": "github:echasnovski/mini.nvim",
+              "name": "mini-nvim",
+              "version": "v0.18.0"
+            }
+          ],
+          "tools": [
+            "nvim",
+            "lx"
+          ]
+        },
+        "rules": [
+          ".agents/rules/architecture.md",
+          ".agents/rules/lua-style.md",
+          ".agents/rules/neovim-api.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/testing.md",
+          ".agents/rules/debugging.md"
+        ],
+        "schema_version": "1"
+      }
+    },
+    "library": {
+      "files": {
+        ".agents/rules/architecture.md": {
+          "role": "engineering",
+          "sha256": "a1bb78fce0531bb8c8e39a18b1bd21c63c86072d1d77bfd9cbe0bc175c0d2c6c",
+          "size": 1470
+        },
+        ".agents/rules/debugging.md": {
+          "role": "engineering",
+          "sha256": "d2f7cd652c616efa6150778fe9e0601f2e28736d727f40daf4e5d7bfbe75a99f",
+          "size": 5499
+        },
+        ".agents/rules/dependencies.md": {
+          "role": "engineering",
+          "sha256": "340cbe714b9e09e46fdb078019897030e82a9d3c550ff2bd887a2de6b1e870d3",
+          "size": 2938
+        },
+        ".agents/rules/lua-style.md": {
+          "role": "engineering",
+          "sha256": "440e071976c8947878eb5d6a1fc50ef0999d24f0608f92cf29bc24e3e9d78499",
+          "size": 1266
+        },
+        ".agents/rules/testing.md": {
+          "role": "engineering",
+          "sha256": "7ddc127f04a3f0a42f98c8d4325ec575e0b9b165fe4c9eebe1263acbef42336d",
+          "size": 3910
+        },
+        ".gitignore": {
+          "role": "config",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        ".luarc.json": {
+          "role": "config",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        "AGENTS.md": {
+          "role": "engineering",
+          "sha256": "e17c077f099428e1a70cf8c6eb26cfdeaecb527314e2e6aa4f6334b82df3a2d0",
+          "size": 5479
+        },
+        "CLAUDE.md": {
+          "role": "engineering",
+          "sha256": "e17c077f099428e1a70cf8c6eb26cfdeaecb527314e2e6aa4f6334b82df3a2d0",
+          "size": 5479
+        },
+        "README.md": {
+          "role": "engineering",
+          "sha256": "82ed05f78b26671fb45a4bc17038707bd66acbd1d28cdd7ccc0c4673b87a766d",
+          "size": 19914
+        },
+        "doc/layout_library.txt": {
+          "role": "engineering",
+          "sha256": "22d68cf062bcadc182a2352776e998ae03410e088d4cc2cbb27138f95359c53c",
+          "size": 3745
+        },
+        "lua/layout_library/init.lua": {
+          "role": "implementation",
+          "sha256": "74f63f94daceefb259fe508fe17dbf4ef5f0c1a566d79d12fc9ce9070ee0fba1",
+          "size": 3447
+        },
+        "lux.toml": {
+          "role": "config",
+          "sha256": "bae2ed635ef0f296bea862a210149210cf1247295807c661145d27bb39bf30a1",
+          "size": 682
+        },
+        "scripts/dev.lua": {
+          "role": "engineering",
+          "sha256": "8451e9786ba189c433f9957ffb64ee1728fac528492f1d37c90b7491d13a3fcb",
+          "size": 3523
+        },
+        "scripts/lib/dependencies.lua": {
+          "role": "engineering",
+          "sha256": "95478aa554833bc8e90e20a629175799ef7f067e5e038aaef7fc8806cc61182b",
+          "size": 6623
+        },
+        "scripts/test.lua": {
+          "role": "engineering",
+          "sha256": "4c621881957081658d2f9f4aaa841e9c04efef15ebd067a468d8fc6aff681881",
+          "size": 7098
+        },
+        "scripts/verify.lua": {
+          "role": "engineering",
+          "sha256": "f431bd079a66618788cccc55527e389a4cdce95de9ecaef0f06a2a12277e3ae5",
+          "size": 9207
+        },
+        "scripts/verify/feature.lua": {
+          "role": "engineering",
+          "sha256": "86fca72f9aba0090f8e55d4c57f743156b0a078863de47afcd75217abe71e448",
+          "size": 1945
+        },
+        "scripts/verify/managers.lua": {
+          "role": "engineering",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        "selene.toml": {
+          "role": "config",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        "stylua.toml": {
+          "role": "config",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        "tests/minimal_init.lua": {
+          "role": "engineering",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        "tests/pure_lua_spec.lua": {
+          "role": "engineering",
+          "sha256": "ab9a0ec4135fd76055e4cbbbd1b2b3d229701b99c1c0456d79a1786f72405def",
+          "size": 2562
+        },
+        "tests/smoke.lua": {
+          "role": "engineering",
+          "sha256": "df106c3866f67e9f70b2baf15c8a2a0941ea545f8aa03d42edb6c3be61c40494",
+          "size": 922
+        },
+        "tests/unit/test_library.lua": {
+          "role": "engineering",
+          "sha256": "435f67553031eaff099ebf5875a231025971a3c49c45079e19ae8cac229ad6fb",
+          "size": 2442
+        }
+      },
+      "input_name": "layout-library.nvim",
+      "names": {
+        "command_name": "LayoutLibraryStatus",
+        "entry_module": "layout_library",
+        "module": "layout_library",
+        "namespace": "layout_library",
+        "plugin_file": "plugin/layout_library.lua",
+        "project_name": "layout-library.nvim",
+        "repo_name": "layout-library.nvim",
+        "rock_package": "layout-library"
+      },
+      "public": {
+        "capabilities": [
+          "pure-lua",
+          "lua-5.1",
+          "validation",
+          "rockspec",
+          "native-tests",
+          "mini.test"
+        ],
+        "description": "Pure Lua library with deterministic functions, validation, Lua 5.1 compatibility and rockspec support",
+        "entry_module": "{{ namespace }}",
+        "features": {
+          "command": false,
+          "consumer_install": [
+            "git",
+            "rockspec"
+          ],
+          "healthcheck": false,
+          "jsonrpc": false,
+          "plugin_entry": false,
+          "pure_lua": true,
+          "runtime_dependencies": [],
+          "streaming": false,
+          "tui": false
+        },
+        "files": [
+          {
+            "output": "lux.toml",
+            "role": "config"
+          },
+          {
+            "output": ".gitignore",
+            "role": "config"
+          },
+          {
+            "output": ".luarc.json",
+            "role": "config"
+          },
+          {
+            "output": "stylua.toml",
+            "role": "config"
+          },
+          {
+            "output": "selene.toml",
+            "role": "config"
+          },
+          {
+            "output": "README.md",
+            "role": "engineering"
+          },
+          {
+            "output": "AGENTS.md",
+            "role": "engineering"
+          },
+          {
+            "output": "CLAUDE.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/architecture.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/lua-style.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/dependencies.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/testing.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/debugging.md",
+            "role": "engineering"
+          },
+          {
+            "output": "lua/{{ namespace }}/init.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "tests/minimal_init.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/lib/dependencies.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/test.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/dev.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_library.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/pure_lua_spec.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/smoke.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "doc/{{ namespace }}.txt",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/managers.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/feature.lua",
+            "role": "engineering"
+          }
+        ],
+        "id": "library",
+        "lua": ">=5.1",
+        "mcp_files": [
+          ".mcp.json",
+          ".codex/config.toml"
+        ],
+        "mcp_skill_dirs": [
+          ".agents/skills",
+          ".claude/skills"
+        ],
+        "min_nvim": "0.10.0",
+        "requirements": {
+          "git": "optional",
+          "lua_interpreter": "optional (lua 5.1 or LuaJIT for standalone pure-Lua checks)",
+          "nvim_pilot": "default",
+          "runtime_lua_dependencies": [],
+          "test_lua_dependencies": [
+            {
+              "git": "github:echasnovski/mini.nvim",
+              "name": "mini-nvim",
+              "version": "v0.18.0"
+            }
+          ],
+          "tools": [
+            "nvim",
+            "lx"
+          ]
+        },
+        "rules": [
+          ".agents/rules/architecture.md",
+          ".agents/rules/lua-style.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/testing.md",
+          ".agents/rules/debugging.md"
+        ],
+        "schema_version": "1"
+      }
+    },
+    "rpc": {
+      "files": {
+        ".agents/rules/architecture.md": {
+          "role": "engineering",
+          "sha256": "f2190c88979644a407ec36bcdb1d6e9f71869d9eb9200e78a8439202ca6273a1",
+          "size": 1972
+        },
+        ".agents/rules/debugging.md": {
+          "role": "engineering",
+          "sha256": "2d92c2b88c686f555442d6bd7d5477129f8cf547dc6f5e353be3e4818497c53c",
+          "size": 5118
+        },
+        ".agents/rules/dependencies.md": {
+          "role": "engineering",
+          "sha256": "2e4d1d7557be952325073a50ce21e4277ac303ab1bb034459cd8f827ed170e38",
+          "size": 1994
+        },
+        ".agents/rules/lua-style.md": {
+          "role": "engineering",
+          "sha256": "7339117aba431ec1dd80934afb8abb5153f141fd4bb0603230556b1ec1836241",
+          "size": 956
+        },
+        ".agents/rules/neovim-api.md": {
+          "role": "engineering",
+          "sha256": "a53886d031a1fb47f58863728edd0d74153e662ab4549d2804143dce038c52cf",
+          "size": 976
+        },
+        ".agents/rules/testing.md": {
+          "role": "engineering",
+          "sha256": "851961c1d49b6af0cdc65c42dcd3ad736ca61e754d78aa6c7aa417faf2d67c44",
+          "size": 3957
+        },
+        ".gitignore": {
+          "role": "config",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        ".luarc.json": {
+          "role": "config",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        "AGENTS.md": {
+          "role": "engineering",
+          "sha256": "a420347762d19ca77d06803bf52f5067bbaa7911af3b7140541cc2634b6329aa",
+          "size": 6076
+        },
+        "CLAUDE.md": {
+          "role": "engineering",
+          "sha256": "a420347762d19ca77d06803bf52f5067bbaa7911af3b7140541cc2634b6329aa",
+          "size": 6076
+        },
+        "README.md": {
+          "role": "engineering",
+          "sha256": "cc4ad4c4d87a9ebc8bc5b0d3d7da670e6ab26ca270a6d938ddd9657dfc25babe",
+          "size": 23265
+        },
+        "doc/layout_rpc.txt": {
+          "role": "engineering",
+          "sha256": "2693722a24deda91ac0849c9adf84ba2ed78c0b663b5f9e64e901765c8a60b51",
+          "size": 4313
+        },
+        "lua/layout_rpc/client.lua": {
+          "role": "implementation",
+          "sha256": "4473dbc8322888fa6b94e331514e8de0b7454e17a944f581542ec685c48784e7",
+          "size": 14005
+        },
+        "lua/layout_rpc/config.lua": {
+          "role": "implementation",
+          "sha256": "296fbdbb61030973dbe3f087ec38593a14257ccb494be3c41e6e53b62f758854",
+          "size": 1211
+        },
+        "lua/layout_rpc/framing.lua": {
+          "role": "implementation",
+          "sha256": "fea13e3c34a7b180390c0cdb0965989e705b9a18d5894516e35b5b003976d8ca",
+          "size": 3405
+        },
+        "lua/layout_rpc/health.lua": {
+          "role": "implementation",
+          "sha256": "b2886938e0bb4925caac8996b5cf5db3c201b5a129e5b30f1193dc6a7add9868",
+          "size": 1307
+        },
+        "lua/layout_rpc/init.lua": {
+          "role": "implementation",
+          "sha256": "88fdaa9df2291c2d61f617bdc9ed8f4ce8bb02352f6b7ea2781cbf6cb8bad1cc",
+          "size": 1490
+        },
+        "lux.toml": {
+          "role": "config",
+          "sha256": "2c00a520bfc3bb28d0c20479bf6348e4d5e8d1e4c43f32e39573055a8b639e4b",
+          "size": 856
+        },
+        "plugin/layout_rpc.lua": {
+          "role": "implementation",
+          "sha256": "bad8f59b245cd29f46aaf891aefcce6ee5c85d21daa12896c1544639a3eaad04",
+          "size": 223
+        },
+        "scripts/dev.lua": {
+          "role": "engineering",
+          "sha256": "572d6d224f089de60f87704f72ef5cc75653185fcd06ec20a67d75abfad167c5",
+          "size": 3519
+        },
+        "scripts/lib/dependencies.lua": {
+          "role": "engineering",
+          "sha256": "bd91ae41ff67ac0715826331f74906043a739f10eecc389c779d60889ef38408",
+          "size": 6619
+        },
+        "scripts/mock_rpc_server.lua": {
+          "role": "engineering",
+          "sha256": "7ac66526c0ff0ff85482b368bd554e00546085b9735d346bfbd6d12660ba4936",
+          "size": 4334
+        },
+        "scripts/test.lua": {
+          "role": "engineering",
+          "sha256": "4ae3f6febdeee93b12f3020e13aefc0b62976b6d881f4dc3700beccadf1cfda2",
+          "size": 7094
+        },
+        "scripts/verify.lua": {
+          "role": "engineering",
+          "sha256": "f2b6ae568b0ee6e7e9b477632538d9b5aadbed1d599a3d35c41658c8838da857",
+          "size": 9229
+        },
+        "scripts/verify/feature.lua": {
+          "role": "engineering",
+          "sha256": "af2f847b3a991585f9f755b4d75a762ff0396b4248e60901cbeb70a780ff99d1",
+          "size": 5219
+        },
+        "scripts/verify/managers.lua": {
+          "role": "engineering",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        "selene.toml": {
+          "role": "config",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        "stylua.toml": {
+          "role": "config",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        "tests/integration/test_stdio_server.lua": {
+          "role": "engineering",
+          "sha256": "cd7e307c4c4f45eb598c14d1890def949272ad4ed2f5c9f21245717837c220c4",
+          "size": 5463
+        },
+        "tests/minimal_init.lua": {
+          "role": "engineering",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        "tests/smoke.lua": {
+          "role": "engineering",
+          "sha256": "fba554ebf566f588a5d8eb58e1f71e80d3be28e9c8c30d848752a8ecb51a3906",
+          "size": 1702
+        },
+        "tests/unit/test_client.lua": {
+          "role": "engineering",
+          "sha256": "69feebfe1e0b5a988ac2b1024b00deb0c056bf32d843aa956f37e4d6327bca96",
+          "size": 8419
+        },
+        "tests/unit/test_framing.lua": {
+          "role": "engineering",
+          "sha256": "5a8cb2a949a3b7c4e63add9e947d42473cfe2e4af351097fa50f51d5f40dfb4d",
+          "size": 3673
+        }
+      },
+      "input_name": "layout-rpc.nvim",
+      "names": {
+        "command_name": "LayoutRpcStatus",
+        "entry_module": "layout_rpc",
+        "module": "layout_rpc",
+        "namespace": "layout_rpc",
+        "plugin_file": "plugin/layout_rpc.lua",
+        "project_name": "layout-rpc.nvim",
+        "repo_name": "layout-rpc.nvim",
+        "rock_package": "layout-rpc"
+      },
+      "public": {
+        "capabilities": [
+          "jsonrpc-2.0",
+          "stdio-framing",
+          "timeouts",
+          "cancellation",
+          "shutdown",
+          "native-tests",
+          "mini.test"
+        ],
+        "description": "Local JSON-RPC 2.0 over stdio with strict Content-Length framing, timeouts, cancellation and shutdown",
+        "entry_module": "{{ namespace }}",
+        "features": {
+          "command": true,
+          "consumer_install": [
+            "git"
+          ],
+          "healthcheck": true,
+          "jsonrpc": true,
+          "network_ports": false,
+          "plugin_entry": true,
+          "pure_lua": false,
+          "runtime_dependencies": [],
+          "streaming": false,
+          "transport": "stdio",
+          "tui": false
+        },
+        "files": [
+          {
+            "output": "lux.toml",
+            "role": "config"
+          },
+          {
+            "output": ".gitignore",
+            "role": "config"
+          },
+          {
+            "output": ".luarc.json",
+            "role": "config"
+          },
+          {
+            "output": "stylua.toml",
+            "role": "config"
+          },
+          {
+            "output": "selene.toml",
+            "role": "config"
+          },
+          {
+            "output": "README.md",
+            "role": "engineering"
+          },
+          {
+            "output": "AGENTS.md",
+            "role": "engineering"
+          },
+          {
+            "output": "CLAUDE.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/architecture.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/lua-style.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/neovim-api.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/dependencies.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/testing.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/debugging.md",
+            "role": "engineering"
+          },
+          {
+            "output": "lua/{{ namespace }}/init.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/config.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/health.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/framing.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/client.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "plugin/{{ namespace }}.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "tests/minimal_init.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/lib/dependencies.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/test.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/dev.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/mock_rpc_server.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_framing.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_client.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/integration/test_stdio_server.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/smoke.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "doc/{{ namespace }}.txt",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/managers.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/feature.lua",
+            "role": "engineering"
+          }
+        ],
+        "id": "rpc",
+        "lua": ">=5.1",
+        "mcp_files": [
+          ".mcp.json",
+          ".codex/config.toml"
+        ],
+        "mcp_skill_dirs": [
+          ".agents/skills",
+          ".claude/skills"
+        ],
+        "min_nvim": "0.10.0",
+        "requirements": {
+          "git": "optional",
+          "network": "none (stdio only)",
+          "nvim_pilot": "default",
+          "runtime_lua_dependencies": [],
+          "test_lua_dependencies": [
+            {
+              "git": "github:echasnovski/mini.nvim",
+              "name": "mini-nvim",
+              "version": "v0.18.0"
+            }
+          ],
+          "tools": [
+            "nvim",
+            "lx"
+          ]
+        },
+        "rules": [
+          ".agents/rules/architecture.md",
+          ".agents/rules/lua-style.md",
+          ".agents/rules/neovim-api.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/testing.md",
+          ".agents/rules/debugging.md"
+        ],
+        "schema_version": "1"
+      }
+    },
+    "tui": {
+      "files": {
+        ".agents/rules/architecture.md": {
+          "role": "engineering",
+          "sha256": "9e2a0cbe199b3296a2ef67fb3c9ba366cb9b059e12bfecc2285d598fbd57a2c5",
+          "size": 2053
+        },
+        ".agents/rules/debugging.md": {
+          "role": "engineering",
+          "sha256": "9e1bc455592376e7247404ab693b35329307cde206ce575111656c44a13e0742",
+          "size": 5570
+        },
+        ".agents/rules/dependencies.md": {
+          "role": "engineering",
+          "sha256": "3ad0f871e9a17257ac46a290064fbeff008b7dedc1558b134803e34733a228b4",
+          "size": 2511
+        },
+        ".agents/rules/lua-style.md": {
+          "role": "engineering",
+          "sha256": "4080f964e9a10bfb5ad617a95c3f838b875ee775d55e22c93e62b3157068e7a6",
+          "size": 895
+        },
+        ".agents/rules/neovim-api.md": {
+          "role": "engineering",
+          "sha256": "866516317c33d0579323353e4a228083605ef97cf345dede407f89c0d26667fd",
+          "size": 1639
+        },
+        ".agents/rules/testing.md": {
+          "role": "engineering",
+          "sha256": "fe1bdbae4a2afe936212a78bf04cfb197fb74a86c1df9bd62fc8ffb3d6e64d48",
+          "size": 4593
+        },
+        ".gitignore": {
+          "role": "config",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        ".luarc.json": {
+          "role": "config",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        "AGENTS.md": {
+          "role": "engineering",
+          "sha256": "a6e287e1f7319d9a79613b4c4f305fef20fed1750715211347b58fbd1e1b50c9",
+          "size": 6597
+        },
+        "CLAUDE.md": {
+          "role": "engineering",
+          "sha256": "a6e287e1f7319d9a79613b4c4f305fef20fed1750715211347b58fbd1e1b50c9",
+          "size": 6597
+        },
+        "README.md": {
+          "role": "engineering",
+          "sha256": "2c14777bf8a21047df9fd91d1357b2ce31c1dab3f3f9e886b0d69707e5ed9e1f",
+          "size": 22824
+        },
+        "doc/layout_tui.txt": {
+          "role": "engineering",
+          "sha256": "eaef5f6f6f138379ce18d639475a5b4e709bcdc9903bde08d4b29b48c8c9ce23",
+          "size": 4157
+        },
+        "lua/layout_tui/config.lua": {
+          "role": "implementation",
+          "sha256": "3039305dceb87d4646e1e95adfb74b2ce6983fe56e1708a7cbef754d0b26d126",
+          "size": 1503
+        },
+        "lua/layout_tui/health.lua": {
+          "role": "implementation",
+          "sha256": "a27786bd04fec224d4cdf9d1f2deaaa6f0c95f03623e9f66955acace5e3c57e0",
+          "size": 1076
+        },
+        "lua/layout_tui/init.lua": {
+          "role": "implementation",
+          "sha256": "fa6ab9a599931006ef87c354b85eea2a95b1de77b03f94d467d946c50e9dd3ff",
+          "size": 1551
+        },
+        "lua/layout_tui/panel.lua": {
+          "role": "implementation",
+          "sha256": "3318ae790597a8e0a8e277395ef7b1464bd6de9fafa657d26245d007b271e00e",
+          "size": 5299
+        },
+        "lux.toml": {
+          "role": "config",
+          "sha256": "daf161586bdb7c66398dd0f0bcdc1c724180634a2106e1469e8b7550c51fa76a",
+          "size": 956
+        },
+        "plugin/layout_tui.lua": {
+          "role": "implementation",
+          "sha256": "adea83cc518f79e7be97f4e34ae21d3d2ca20cbc598e570562748fbaa1aa24bd",
+          "size": 235
+        },
+        "scripts/dev.lua": {
+          "role": "engineering",
+          "sha256": "759bb0a4522d3fce0450ea8d822e56e95032184a36132fd02594a97517800f5a",
+          "size": 3519
+        },
+        "scripts/lib/dependencies.lua": {
+          "role": "engineering",
+          "sha256": "759757e4696f3a864b5e1ec09494632268844f1aa42291578cfd9ff30c4c8abd",
+          "size": 6619
+        },
+        "scripts/test.lua": {
+          "role": "engineering",
+          "sha256": "09247ee96fa78920366edabaede8391a7ada80a57af3b99e9e3900479f0b8caa",
+          "size": 7094
+        },
+        "scripts/verify.lua": {
+          "role": "engineering",
+          "sha256": "ebc25a7f00d7cbed6a5c8a5e406c24bbcdfd084e9d1a12426fab969bcf9b5008",
+          "size": 9253
+        },
+        "scripts/verify/feature.lua": {
+          "role": "engineering",
+          "sha256": "1bcea8170082cdda0f93a6de0ed5827dabc972a84a063ebd3b3b9a57cd561324",
+          "size": 6288
+        },
+        "scripts/verify/managers.lua": {
+          "role": "engineering",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        "selene.toml": {
+          "role": "config",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        "stylua.toml": {
+          "role": "config",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        "tests/integration/test_panel.lua": {
+          "role": "engineering",
+          "sha256": "fdcf8f500e97d9e0556fe24d206bee1115b116db570331c359bcc1abee2698e7",
+          "size": 5036
+        },
+        "tests/minimal_init.lua": {
+          "role": "engineering",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        "tests/scenarios/panel.md": {
+          "role": "engineering",
+          "sha256": "d46fff00362a4f980b73705c48bc1c9a4e797ad303af4bc4ed30d8067a06ef05",
+          "size": 4273
+        },
+        "tests/screenshots/panel_ui.txt": {
+          "role": "config",
+          "sha256": "5973a252587c380cc4792c2a5beabd8e3517fabb593c6dbc88a7df593d576add",
+          "size": 4459
+        },
+        "tests/smoke.lua": {
+          "role": "engineering",
+          "sha256": "409ff794c0f727e706d7fd5e33d3107ab24997018aff61ca844704b81dce8c22",
+          "size": 1331
+        },
+        "tests/ui/test_panel_ui.lua": {
+          "role": "engineering",
+          "sha256": "8462007ee4abfe4a6db18232483dc4fd7552ea12f7e05ade21a4bfa53884a67c",
+          "size": 3191
+        },
+        "tests/unit/test_config.lua": {
+          "role": "engineering",
+          "sha256": "08bddccf6facbc7211991695380dabc8318695d94927e2d26c460450cb884112",
+          "size": 1530
+        }
+      },
+      "input_name": "layout-tui.nvim",
+      "names": {
+        "command_name": "LayoutTuiStatus",
+        "entry_module": "layout_tui",
+        "module": "layout_tui",
+        "namespace": "layout_tui",
+        "plugin_file": "plugin/layout_tui.lua",
+        "project_name": "layout-tui.nvim",
+        "repo_name": "layout-tui.nvim",
+        "rock_package": "layout-tui"
+      },
+      "public": {
+        "capabilities": [
+          "tui",
+          "morph.nvim",
+          "floating-window",
+          "keymaps",
+          "screen-tests",
+          "native-tests",
+          "mini.test"
+        ],
+        "description": "Interactive TUI status panel built on morph.nvim (pinned Git dependency) with key-driven state updates and cleanup",
+        "entry_module": "{{ namespace }}",
+        "features": {
+          "command": true,
+          "consumer_install": [
+            "git-only"
+          ],
+          "healthcheck": true,
+          "jsonrpc": false,
+          "luarocks_publishable": false,
+          "plugin_entry": true,
+          "pure_lua": false,
+          "runtime_dependencies": [
+            "morph-nvim"
+          ],
+          "streaming": false,
+          "tui": true,
+          "ui_framework": "morph.nvim"
+        },
+        "files": [
+          {
+            "output": "lux.toml",
+            "role": "config"
+          },
+          {
+            "output": ".gitignore",
+            "role": "config"
+          },
+          {
+            "output": ".luarc.json",
+            "role": "config"
+          },
+          {
+            "output": "stylua.toml",
+            "role": "config"
+          },
+          {
+            "output": "selene.toml",
+            "role": "config"
+          },
+          {
+            "output": "README.md",
+            "role": "engineering"
+          },
+          {
+            "output": "AGENTS.md",
+            "role": "engineering"
+          },
+          {
+            "output": "CLAUDE.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/architecture.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/lua-style.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/neovim-api.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/dependencies.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/testing.md",
+            "role": "engineering"
+          },
+          {
+            "output": ".agents/rules/debugging.md",
+            "role": "engineering"
+          },
+          {
+            "output": "lua/{{ namespace }}/init.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/config.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/panel.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "lua/{{ namespace }}/health.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "plugin/{{ namespace }}.lua",
+            "role": "implementation"
+          },
+          {
+            "output": "tests/minimal_init.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/lib/dependencies.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/test.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/dev.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/unit/test_config.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/integration/test_panel.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/ui/test_panel_ui.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/screenshots/panel_ui.txt",
+            "role": "config"
+          },
+          {
+            "output": "tests/scenarios/panel.md",
+            "role": "engineering"
+          },
+          {
+            "output": "tests/smoke.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "doc/{{ namespace }}.txt",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/managers.lua",
+            "role": "engineering"
+          },
+          {
+            "output": "scripts/verify/feature.lua",
+            "role": "engineering"
+          }
+        ],
+        "id": "tui",
+        "lua": ">=5.1",
+        "mcp_files": [
+          ".mcp.json",
+          ".codex/config.toml"
+        ],
+        "mcp_skill_dirs": [
+          ".agents/skills",
+          ".claude/skills"
+        ],
+        "min_nvim": "0.12.0",
+        "requirements": {
+          "git": "required for installing pinned morph.nvim dependency",
+          "nvim_pilot": "default",
+          "runtime_lua_dependencies": [
+            {
+              "git": "github:jrop/morph.nvim",
+              "license": "MIT",
+              "name": "morph-nvim",
+              "version": "v0.2.4"
+            }
+          ],
+          "test_lua_dependencies": [
+            {
+              "git": "github:echasnovski/mini.nvim",
+              "name": "mini-nvim",
+              "version": "v0.18.0"
+            }
+          ],
+          "tools": [
+            "nvim",
+            "lx"
+          ]
+        },
+        "rules": [
+          ".agents/rules/architecture.md",
+          ".agents/rules/lua-style.md",
+          ".agents/rules/neovim-api.md",
+          ".agents/rules/dependencies.md",
+          ".agents/rules/testing.md",
+          ".agents/rules/debugging.md"
+        ],
+        "schema_version": "1"
+      }
+    }
+  }
+}

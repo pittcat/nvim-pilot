@@ -16,6 +16,7 @@ import tomlkit
 from nvim_forge.adapters import NvimPilotAdapter, minimal_env
 from nvim_forge.adapters.nvim_pilot import (
     CORE_SKILLS,
+    GLOBAL_ONLY_SKILLS,
     KNOWN_SKILLS,
     SKILL_PURPOSES,
     SkillEntry,
@@ -124,6 +125,16 @@ def precheck_nvim_pilot(config: AppConfig) -> PilotPrecheck:
             details={"missing_core_skills": list(listing.core_missing)},
         )
     return PilotPrecheck(adapter=adapter, listing=listing)
+
+
+def project_skill_names(names: Sequence[str]) -> tuple[str, ...]:
+    """Filter listed skill names down to project-level skills."""
+    return tuple(name for name in names if name not in GLOBAL_ONLY_SKILLS)
+
+
+def global_only_skill_names(names: Sequence[str]) -> tuple[str, ...]:
+    """Listed skill names that stay global-only and never enter projects."""
+    return tuple(name for name in names if name in GLOBAL_ONLY_SKILLS)
 
 
 def skills_entries(adapter: NvimPilotAdapter) -> list[SkillEntry]:
@@ -349,9 +360,12 @@ def verify_skill_plan(
         if not problems:
             problems.append("install preview is not complete")
     installed_tops = {rel.split("/", 1)[0] for rel in plan.managed_files}
-    for name in listed_names:
+    for name in project_skill_names(listed_names):
         if name not in installed_tops:
             problems.append(f"listed skill {name!r} is not present in installed managed files")
+    for name in global_only_skill_names(listed_names):
+        if name in installed_tops:
+            problems.append(f"global-only skill {name!r} must not be installed in projects")
     for name in CORE_SKILLS:
         if name not in installed_tops:
             problems.append(f"core skill {name!r} is not present in installed managed files")
@@ -423,14 +437,14 @@ def install_project_skills(
     listing: SkillListingResult | None = None,
     verify: bool = True,
 ) -> dict[str, Any]:
-    """Install all nvim-pilot skills into each directory and verify the result."""
-    listed_names = listing.names if listing is not None else ()
+    """Install all project-level nvim-pilot skills into each directory and verify it."""
+    listed_names = project_skill_names(listing.names) if listing is not None else ()
     results: dict[str, Any] = {}
     pre_plans: dict[str, SkillsInstallPlan] = {}
     post_plans: dict[str, SkillsInstallPlan] = {}
     for rel in dirs:
         directory = safe_join(root, rel)
-        pre_plan = adapter.inspect_skills_dir(directory)
+        pre_plan = adapter.inspect_skills_dir(directory, names=listed_names or None)
         if not pre_plan.valid:
             detail = pre_plan.parse_error or pre_plan.stderr.strip() or "unknown error"
             raise EnvironmentProblemError(
@@ -448,7 +462,7 @@ def install_project_skills(
                     ]
                 },
             )
-        result = adapter.install_skills(directory)
+        result = adapter.install_skills(directory, names=listed_names or None)
         if not result.ok:
             combined = f"{result.stdout}\n{result.stderr}".lower()
             if result.returncode == 1 and "conflict" in combined:
@@ -460,7 +474,7 @@ def install_project_skills(
                 f"failed to install nvim-pilot skills into {rel}: {result.summary()}",
                 code="skill_install_failed",
             )
-        post_plan = adapter.inspect_skills_dir(directory)
+        post_plan = adapter.inspect_skills_dir(directory, names=listed_names or None)
         pre_plans[rel] = pre_plan
         post_plans[rel] = post_plan
         results[rel] = {
@@ -493,12 +507,14 @@ __all__ = [
     "ConfigPlan",
     "PilotPrecheck",
     "expected_skill_hashes",
+    "global_only_skill_names",
     "install_project_skills",
     "managed_skill_hashes",
     "plan_claude_config",
     "plan_codex_config",
     "plan_mcp_configs",
     "precheck_nvim_pilot",
+    "project_skill_names",
     "skill_tree_hashes",
     "skills_entries",
     "snapshot_dirs",

@@ -132,6 +132,8 @@ def _mcp_result_data(
         "skill_dirs": list(skill_dirs) if enabled else [],
         "skills": skill_counts or {},
         "listed_skills": [entry.name for entry in listing.entries] if listing else [],
+        "project_skills": list(listing.project_names) if listing else [],
+        "global_only_skills": list(listing.global_only_names) if listing else [],
         "optional_skills_missing": list(listing.optional_missing) if listing else [],
         "pending_client_confirmation": mcp.PENDING_CLIENT_CONFIRMATION if enabled else None,
     }
@@ -513,7 +515,19 @@ class _Transaction:
         before: set[str] = record["before"]
         before_dirs: set[str] = record["before_dirs"]
         created: dict[Path, tuple[str, int, int]] = record["created"]
-        for rel in record["managed_files"]:
+        # Prefer paths reported by the preview plan, but also record every new
+        # regular file that appeared during install (for example the per-skill
+        # `.nvim-pilot-skill.json` provenance manifest) so rollback is complete.
+        candidates = list(record["managed_files"])
+        try:
+            for item in directory.rglob("*"):
+                if item.is_file() and not item.is_symlink():
+                    rel = item.relative_to(directory).as_posix()
+                    if rel not in candidates:
+                        candidates.append(rel)
+        except OSError:
+            pass
+        for rel in candidates:
             if rel in before:
                 continue
             try:
@@ -719,7 +733,8 @@ def run_init(
                     }
                 )
                 continue
-            plan = pilot.adapter.inspect_skills_dir(directory)
+            project_names = pilot.listing.project_names
+            plan = pilot.adapter.inspect_skills_dir(directory, names=project_names or None)
             if not plan.valid:
                 raise EnvironmentProblemError(
                     f"failed to confirm existing skills in {rel}: "
@@ -746,6 +761,7 @@ def run_init(
                 "missing_files": len(plan.creates),
                 "managed_files": len(plan.managed_files),
                 "listed_skills": len(pilot.listing.entries),
+                "project_skills": len(project_names),
                 "optional_skills_missing": list(pilot.listing.optional_missing),
             }
             mcp_data["skills"][rel] = skill_info
@@ -830,9 +846,12 @@ def run_init(
                     managed_files=pre_plan.managed_files,
                     before_dirs=before_dirs,
                 )
+                project_names = pilot.listing.project_names
                 try:
                     if skill_creates.get(rel):
-                        result = pilot.adapter.install_skills(directory)
+                        result = pilot.adapter.install_skills(
+                            directory, names=project_names or None
+                        )
                         if not result.ok:
                             combined = f"{result.stdout}\n{result.stderr}".lower()
                             if result.returncode == 1 and "conflict" in combined:
@@ -848,7 +867,7 @@ def run_init(
                             )
                 finally:
                     tx.finish_skill_dir(directory)
-                post_plan = pilot.adapter.inspect_skills_dir(directory)
+                post_plan = pilot.adapter.inspect_skills_dir(directory, names=project_names or None)
                 if not post_plan.valid:
                     raise EnvironmentProblemError(
                         f"skills directory {rel} could not be verified after install: "
@@ -861,7 +880,7 @@ def run_init(
                 root,
                 manifest.mcp_skill_dirs,
                 post_skill_plans,
-                pilot.listing.names,
+                pilot.listing.project_names,
                 expected_plans=pre_skill_plans,
             )
             if problems:

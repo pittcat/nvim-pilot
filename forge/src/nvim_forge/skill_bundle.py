@@ -93,10 +93,15 @@ class SkillBundle:
 
 def _candidate_roots() -> list[Path]:
     here = Path(__file__).resolve()
-    return [
-        here.parent / "skills" / SKILL_NAME,  # wheel-installed package resource
-        here.parents[2] / "skills" / SKILL_NAME,  # repository source layout (editable)
-    ]
+    candidates = [here.parent / "skills" / SKILL_NAME]  # wheel package resource
+    # Repository layouts: forge/skills while Forge is standalone or embedded
+    # under nvim-pilot/forge, then the hosting nvim-pilot skills tree after the
+    # skill is bundled there. Walk a bounded number of ancestors only.
+    for parent in here.parents[1:5]:
+        candidate = parent / "skills" / SKILL_NAME
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return candidates
 
 
 def skill_source_root() -> Path:

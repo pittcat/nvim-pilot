@@ -26,7 +26,10 @@ from nvim_forge.config import AppConfig
 from nvim_forge.errors import EXIT_ENVIRONMENT, EXIT_OK, PathSafetyError
 from nvim_forge.paths import safe_join
 from nvim_forge.result import DiagnosticLevel, Result
-from nvim_forge.scaffolding.mcp import verify_skill_plan
+from nvim_forge.scaffolding.mcp import (
+    project_skill_names,
+    verify_skill_plan,
+)
 
 OPTIONAL_TOOLS: tuple[tuple[str, str, str], ...] = (
     ("stylua", "NVIM_FORGE_STYLUA", "Formatter used by `nvim-forge fmt` and `lx fmt`."),
@@ -201,7 +204,8 @@ def _inspect_skills_dir(
             "core_skills_missing": static["core_skills_missing"],
             "limitations": static["limitations"],
         }
-    plan = adapter.inspect_skills_dir(safe_directory)
+    project_names = project_skill_names(listed_names)
+    plan = adapter.inspect_skills_dir(safe_directory, names=project_names or None)
     if not plan.valid:
         return {
             "path": relative,
@@ -215,7 +219,7 @@ def _inspect_skills_dir(
             "conflicts": list(plan.conflicts),
             "managed_files": 0,
         }
-    problems = [] if plan.conflicts else verify_skill_plan(safe_directory, plan, listed_names)
+    problems = [] if plan.conflicts else verify_skill_plan(safe_directory, plan, project_names)
     if plan.conflicts:
         status = "conflict"
     elif not plan.complete or problems:
@@ -454,6 +458,8 @@ def run_doctor(config: AppConfig) -> Result[dict[str, Any]]:
         entries: list[dict[str, str]] = (
             [entry.to_dict() for entry in listing.entries] if listing.ok else []
         )
+        project_names = list(listing.project_names) if listing.ok else []
+        global_only = list(listing.global_only_names) if listing.ok else []
         core_missing = list(listing.core_missing) if listing.ok else []
         optional_missing = list(listing.optional_missing) if listing.ok else []
         status = "ok"
@@ -480,6 +486,8 @@ def run_doctor(config: AppConfig) -> Result[dict[str, Any]]:
             "compatible": compatible,
             "skills_subcommand": command_available,
             "skills": entries,
+            "project_skills": project_names,
+            "global_only_skills": global_only,
             "skills_list_ok": listing.ok,
             "core_skills_missing": core_missing,
             "optional_skills_missing": optional_missing,
@@ -508,7 +516,7 @@ def run_doctor(config: AppConfig) -> Result[dict[str, Any]]:
         config.cwd,
         mcp_adapter,
         preview_available,
-        listing.names if listing is not None and listing.ok else (),
+        listing.project_names if listing is not None and listing.ok else (),
     )
 
     required_ok = nvim_info["status"] == "ok" and lx_info["status"] == "ok"

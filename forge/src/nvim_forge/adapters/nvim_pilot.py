@@ -48,6 +48,10 @@ KNOWN_SKILLS: tuple[str, ...] = (
     "generate-safe-nvim-lua",
     "rewrite-unsafe-nvim-lua",
 )
+# Skills that belong only to the global user-level skill directory and must not
+# be copied into generated projects. `nvim-forge` is bundled with nvim-pilot
+# after the repositories merge, but its scope stays global-only.
+GLOBAL_ONLY_SKILLS: tuple[str, ...] = ("nvim-forge",)
 SKILL_PURPOSES: dict[str, str] = {
     "nvim-pilot": "connect to verified Neovim instances and manage authorized interaction",
     "nvim-context": "inspect live cursor, selection, unsaved context and marked locations",
@@ -94,6 +98,16 @@ class SkillListingResult:
     def optional_missing(self) -> tuple[str, ...]:
         names = set(self.names)
         return tuple(name for name in OPTIONAL_SKILLS if name not in names)
+
+    @property
+    def project_names(self) -> tuple[str, ...]:
+        """Listed entries that belong in generated project skill directories."""
+        return tuple(name for name in self.names if name not in GLOBAL_ONLY_SKILLS)
+
+    @property
+    def global_only_names(self) -> tuple[str, ...]:
+        """Listed entries that only apply to the user-level skill directory."""
+        return tuple(name for name in self.names if name in GLOBAL_ONLY_SKILLS)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -459,15 +473,24 @@ class NvimPilotAdapter(Adapter):
             args.append("--force")
         return self._run(args, timeout=120)
 
-    def inspect_skills_dir(self, directory: str | os.PathLike[str]) -> SkillsInstallPlan:
-        """Preview installing all skills into ``directory`` without writing."""
+    def inspect_skills_dir(
+        self,
+        directory: str | os.PathLike[str],
+        *,
+        names: Sequence[str] | None = None,
+    ) -> SkillsInstallPlan:
+        """Preview installing skills into ``directory`` without writing.
+
+        When ``names`` is given, only those skill entries are previewed (used to
+        restrict generated projects to project-level skills).
+        """
         dir_path = Path(directory)
         if dir_path.is_symlink():
             return SkillsInstallPlan(
                 directory=str(directory),
                 parse_error="skills target directory is a symbolic link",
             )
-        result = self.install_skills(directory, dry_run=True)
+        result = self.install_skills(directory, names=names, dry_run=True)
         raw_plan = parse_install_output(
             str(directory), result.stdout, result.returncode, result.stderr
         )

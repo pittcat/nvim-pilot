@@ -1,0 +1,338 @@
+"""Contract tests for nvim-forge embedded in the nvim-pilot repository layout.
+
+These tests freeze the five templates' rendered output, semantics and CLI exit
+codes as captured before the repository import (source commit 20aade7) and
+verify that project-level skill installation keeps the global-only
+``nvim-forge`` skill out of generated projects.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from nvim_forge.adapters import LuxAdapter, NvimPilotAdapter
+from nvim_forge.adapters.nvim_pilot import (
+    GLOBAL_ONLY_SKILLS,
+    KNOWN_SKILLS,
+    SkillEntry,
+    SkillListingResult,
+    SkillsInstallPlan,
+)
+from nvim_forge.config import AppConfig, ToolPaths
+from nvim_forge.scaffolding.manifest import list_templates, load_template
+from nvim_forge.scaffolding.mcp import (
+    global_only_skill_names,
+    install_project_skills,
+    project_skill_names,
+    verify_skill_plan,
+)
+from nvim_forge.scaffolding.naming import normalize_names
+from nvim_forge.scaffolding.render import render_project
+from nvim_forge.skill_bundle import load_bundle, skill_source_root
+from nvim_forge.workflows.scaffold import run_init, run_new
+
+FORGE_ROOT = Path(__file__).resolve().parents[2]
+PILOT_ROOT = FORGE_ROOT.parent
+BASELINE_PATH = FORGE_ROOT / "tests" / "fixtures" / "template_baseline.json"
+TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
+
+
+def _baseline() -> dict[str, Any]:
+    return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+def _require(name: str) -> str:
+    found = shutil.which(name)
+    if not found:
+        pytest.skip(f"required real tool not available on PATH: {name}")
+    return found
+
+
+def _file_snapshot(root: Path) -> dict[str, str]:
+    snapshot: dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(name for name in dirnames if name != ".git")
+        for filename in sorted(filenames):
+            path = Path(dirpath) / filename
+            rel = path.relative_to(root).as_posix()
+            snapshot[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return snapshot
+
+
+def _sandbox_env(sandbox: Path) -> dict[str, str]:
+    home = sandbox / "home"
+    for sub in (".config", ".local/share", ".local/state", ".cache"):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"NVIM_PILOT_DISABLE", "NVIM_PILOT_HTTP_PORT", "NVIM_PILOT_HTTP_HOST"}
+    }
+    env.update(
+        {
+            "HOME": str(home),
+            "XDG_CONFIG_HOME": str(home / ".config"),
+            "XDG_DATA_HOME": str(home / ".local/share"),
+            "XDG_STATE_HOME": str(home / ".local/state"),
+            "XDG_CACHE_HOME": str(home / ".cache"),
+        }
+    )
+    return env
+
+
+def _tool_config(cwd: Path) -> AppConfig:
+    env = _sandbox_env(cwd.parent / "config-sandbox")
+    return AppConfig(
+        cwd=cwd,
+        env=env,
+        tools=ToolPaths(
+            nvim=_require("nvim"),
+            lx=shutil.which("lx", path=env.get("PATH", "")),
+            git=shutil.which("git", path=env.get("PATH", "")),
+            nvim_pilot=None,
+        ),
+    )
+
+
+def _run_smoke(nvim: str, project: Path, sandbox: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [nvim, "--headless", "-u", "tests/minimal_init.lua", "-l", "tests/smoke.lua"],
+        cwd=project,
+        env=_sandbox_env(sandbox),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_embedded_layout_resolves_forge_assets_locally() -> None:
+    assert (PILOT_ROOT / "Cargo.toml").is_file(), "nvim-pilot root must contain forge/"
+    assert (PILOT_ROOT / "lua" / "nvim-pilot" / "cockpit" / "LICENSE").is_file()
+    assert (FORGE_ROOT / "pyproject.toml").is_file()
+    assert (FORGE_ROOT / "uv.lock").is_file()
+    assert skill_source_root() == FORGE_ROOT / "skills" / "nvim-forge"
+    bundle = load_bundle()
+    paths = {item.path for item in bundle.files}
+    assert "SKILL.md" in paths
+    assert any(path.startswith("references/") for path in paths)
+    assert [manifest.id for manifest in list_templates()] == TEMPLATE_IDS
+
+
+def test_rendered_templates_match_frozen_source_baseline() -> None:
+    baseline = _baseline()
+    assert baseline["source_commit"] == "20aade73a59af5c954611ede7a7c466f31ef8d6e"
+    assert sorted(baseline["templates"]) == TEMPLATE_IDS
+    for template_id in TEMPLATE_IDS:
+        expected = baseline["templates"][template_id]
+        manifest = load_template(template_id)
+        names = normalize_names(expected["input_name"])
+        assert names.to_dict() == expected["names"]
+        assert manifest.to_public_dict() == expected["public"]
+        rendered = render_project(manifest, names)
+        actual = {
+            item.path: {
+                "role": item.role,
+                "sha256": hashlib.sha256(item.content.encode("utf-8")).hexdigest(),
+                "size": len(item.content.encode("utf-8")),
+            }
+            for item in rendered.files
+        }
+        assert actual == expected["files"], f"template {template_id} drifted from frozen baseline"
+
+
+def test_template_cli_exit_codes_match_frozen_baseline(tmp_path: Path) -> None:
+    binary = FORGE_ROOT / ".venv" / "bin" / "nvim-forge"
+    if not binary.is_file():
+        pytest.skip(f"installed forge CLI not found at {binary}")
+    baseline = _baseline()
+    for case in baseline["cli_exit_codes"]:
+        work = tmp_path / f"case-{abs(hash(tuple(case['argv'])))}"
+        work.mkdir()
+        result = subprocess.run(
+            [str(binary), *case["argv"]],
+            cwd=work,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == case["exit_code"], (case, result.stdout, result.stderr)
+        assert list(work.iterdir()) == [], case
+
+
+def test_project_skill_scope_excludes_global_only_skill(tmp_path: Path) -> None:
+    assert GLOBAL_ONLY_SKILLS == ("nvim-forge",)
+    listed = (*KNOWN_SKILLS, "nvim-forge")
+    assert project_skill_names(listed) == KNOWN_SKILLS
+    assert global_only_skill_names(listed) == ("nvim-forge",)
+    listing = SkillListingResult(
+        command_available=True,
+        ok=True,
+        entries=tuple(SkillEntry(name=name, description=name) for name in listed),
+    )
+    assert listing.project_names == KNOWN_SKILLS
+    assert listing.global_only_names == ("nvim-forge",)
+
+    directory = tmp_path / "skills"
+    for name in KNOWN_SKILLS:
+        (directory / name).mkdir(parents=True)
+        (directory / name / "SKILL.md").write_text("# skill\n", encoding="utf-8")
+    plan = SkillsInstallPlan(
+        directory=str(directory),
+        managed_files=tuple(f"{name}/SKILL.md" for name in KNOWN_SKILLS),
+        returncode=0,
+    )
+    assert verify_skill_plan(directory, plan, listed) == []
+
+    # A plan that wrongly installs nvim-forge into the project is rejected.
+    (directory / "nvim-forge").mkdir()
+    leaked = SkillsInstallPlan(
+        directory=str(directory),
+        managed_files=(*plan.managed_files, "nvim-forge/SKILL.md"),
+        returncode=0,
+    )
+    problems = verify_skill_plan(directory, leaked, listed)
+    assert any("global-only skill 'nvim-forge'" in item for item in problems)
+
+
+def test_install_project_skills_requests_only_project_skills(tmp_path: Path) -> None:
+    calls: list[tuple[str, Sequence[str] | None]] = []
+    project_names = KNOWN_SKILLS
+
+    class FakeAdapter(NvimPilotAdapter):
+        def __init__(self) -> None:
+            super().__init__("/bin/nvim-pilot")
+
+        def inspect_skills_dir(
+            self,
+            directory: str | os.PathLike[str],
+            *,
+            names: Sequence[str] | None = None,
+        ) -> SkillsInstallPlan:
+            calls.append(("inspect", names))
+            if names is None:
+                names = (*project_names, "nvim-forge")
+            return SkillsInstallPlan(
+                directory=str(directory),
+                managed_files=tuple(f"{name}/SKILL.md" for name in names),
+                returncode=0,
+            )
+
+        def install_skills(
+            self,
+            directory: str | os.PathLike[str],
+            *,
+            names: Sequence[str] | None = None,
+            dry_run: bool = False,
+            force: bool = False,
+        ) -> Any:
+            calls.append(("install" if not dry_run else "preview", names))
+            return type(
+                "Result",
+                (),
+                {"ok": True, "stdout": "", "stderr": "", "returncode": 0},
+            )()
+
+    listing = SkillListingResult(
+        command_available=True,
+        ok=True,
+        entries=tuple(
+            SkillEntry(name=name, description=name) for name in (*project_names, "nvim-forge")
+        ),
+    )
+    adapter = FakeAdapter()
+    root = tmp_path / "project"
+    for rel in (".agents/skills", ".claude/skills"):
+        (root / rel).mkdir(parents=True)
+        for name in project_names:
+            (root / rel / name).mkdir()
+            (root / rel / name / "SKILL.md").write_text("# skill\n", encoding="utf-8")
+    result = install_project_skills(
+        adapter, root, [".agents/skills", ".claude/skills"], listing=listing
+    )
+    assert set(result) == {".agents/skills", ".claude/skills"}
+    assert calls and all(names == project_names for _, names in calls)
+
+
+@pytest.mark.real_tools
+def test_five_templates_generate_in_embedded_layout_and_smoke_natively(tmp_path: Path) -> None:
+    baseline = _baseline()
+    nvim = _require("nvim")
+    for template_id in TEMPLATE_IDS:
+        name = baseline["templates"][template_id]["input_name"]
+        config = _tool_config(tmp_path)
+        result = run_new(config, name=name, template=template_id, path=tmp_path, no_mcp=True)
+        assert result.ok, result.message
+        assert result.data is not None
+        target = Path(result.data["target"])
+        assert target.is_dir()
+        manifest = baseline["templates"][template_id]["public"]
+        expected_files = baseline["templates"][template_id]["files"]
+        for rel, expected in expected_files.items():
+            path = target / rel
+            assert path.is_file(), f"{template_id}: missing {rel}"
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            assert digest == expected["sha256"], f"{template_id}: {rel} differs from baseline"
+        assert (target / ".nvim-forge.json").is_file()
+        assert not (target / ".mcp.json").exists()
+        assert not (target / ".codex" / "config.toml").exists()
+        assert not (target / ".agents" / "skills").exists()
+        assert not (target / ".claude" / "skills").exists()
+
+        runtime_deps = manifest["requirements"].get("runtime_lua_dependencies", [])
+        if runtime_deps:
+            lx = _require("lx")
+            sandbox_root = tmp_path / f"lux-{template_id}"
+            sandbox_root.mkdir(parents=True, exist_ok=True)
+            (sandbox_root / "home").mkdir(exist_ok=True)
+            env = LuxAdapter.sandbox_env(sandbox_root, base=dict(os.environ), include_proxy=False)
+            env["PATH"] = os.pathsep.join([str(Path(lx).parent), env.get("PATH", "")])
+            sync = LuxAdapter(lx, env=env, timeout=180).sync(target)
+            assert sync.ok, sync.summary()
+        smoke = _run_smoke(nvim, target, tmp_path / f"smoke-{template_id}")
+        assert smoke.returncode == 0, (template_id, smoke.stdout, smoke.stderr)
+        assert "smoke: ok" in smoke.stdout + smoke.stderr
+
+
+@pytest.mark.real_tools
+def test_init_twice_preserves_user_files_and_dry_run_writes_nothing(tmp_path: Path) -> None:
+    _require("nvim")
+    config = _tool_config(tmp_path)
+    generated = run_new(
+        config, name="layout-init.nvim", template="basic", path=tmp_path, no_mcp=True
+    )
+    assert generated.ok, generated.message
+    project = tmp_path / "layout-init.nvim"
+
+    readme = project / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8") + "\nUSER_MARKER\n", encoding="utf-8")
+    user_file = project / "docs" / "keep.md"
+    user_file.parent.mkdir(parents=True)
+    user_file.write_text("user content\n", encoding="utf-8")
+    before = _file_snapshot(project)
+
+    dry = run_init(config, path=project, template="basic", no_mcp=True, dry_run=True)
+    assert dry.ok, dry.message
+    assert dry.data is not None and dry.data["dry_run"] is True
+    assert _file_snapshot(project) == before
+    assert "USER_MARKER" in readme.read_text(encoding="utf-8")
+
+    first = run_init(config, path=project, template="basic", no_mcp=True)
+    assert first.ok, first.message
+    assert _file_snapshot(project) == before
+
+    second = run_init(config, path=project, template="basic", no_mcp=True)
+    assert second.ok, second.message
+    assert _file_snapshot(project) == before
+    assert "USER_MARKER" in readme.read_text(encoding="utf-8")
+    assert user_file.read_text(encoding="utf-8") == "user content\n"
