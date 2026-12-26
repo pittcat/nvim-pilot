@@ -251,6 +251,7 @@ def validate_reports(
     conflicts: list[str] = []
     wrong_context: list[str] = []
     first_failures: list[dict] = []
+    diagnostic_retries: list[dict] = []
     cleanup_failures: list[str] = []
 
     for shard in shards:
@@ -275,6 +276,15 @@ def validate_reports(
             sample_id = sample.get("sample_id")
             if not sample_id:
                 conflicts.append(f"{shard.get('_source')}: sample without id")
+                continue
+            if sample.get("retry_of"):
+                diagnostic_retries.append(
+                    {
+                        "sample_id": sample_id,
+                        "retry_of": sample.get("retry_of"),
+                        "status": sample.get("status"),
+                    }
+                )
                 continue
             if sample_id not in expected_by_id:
                 conflicts.append(f"unexpected or cross-commit sample: {sample_id}")
@@ -341,7 +351,114 @@ def validate_reports(
         "wrong_context": wrong_context,
         "cleanup_failures": cleanup_failures,
         "first_failures": first_failures,
+        "diagnostic_retries": diagnostic_retries,
     }
+
+
+def _self_test_shard(samples: list[dict], *, commit: str = "candidate-sha", platform: str = "linux") -> dict:
+    return {
+        "schema_version": EVIDENCE_SCHEMA,
+        "shard_id": "test-shard",
+        "platform": platform,
+        "candidate_commit": commit,
+        "neovim_version": "0.13.0",
+        "samples": samples,
+    }
+
+
+def _sample(sample_id: str, scenario: str, variant: str, *, status: str = "passed", commit: str = "candidate-sha", platform: str = "linux") -> dict:
+    cleanup = {
+        "process_reaped": status == "passed",
+        "directory_removed": status == "passed",
+        "verified": status == "passed",
+    }
+    sample = {
+        "sample_id": sample_id,
+        "scenario": scenario,
+        "variant": variant,
+        "candidate_commit": commit,
+        "platform": platform,
+        "status": status,
+        "cleanup": cleanup,
+        "first_failure": None if status == "passed" else "first assertion diff",
+    }
+    return sample
+
+
+def self_test() -> int:
+    mode = "pr"
+    platform = "linux"
+    commit = "candidate-sha"
+    expected = expected_samples(mode, platform, ["CP01"])
+    passed = [_sample(item["sample_id"], "CP01", "direct_atomic") for item in expected]
+
+    def run(samples: list[dict] | list[list[dict]], **kwargs: object) -> dict:
+        shards = [
+            _self_test_shard(group)
+            for group in (samples if samples and isinstance(samples[0], list) else [samples])
+        ]
+        return validate_reports(
+            shards,
+            mode=mode,
+            platform=platform,
+            candidate_commit=str(kwargs.get("commit", commit)),
+            scenarios=["CP01"],
+        )
+
+    cases: list[tuple[str, bool, callable]] = []
+
+    result = run(passed)
+    cases.append(("complete expected samples pass", result["ok"], result))
+
+    duplicated = run([passed, passed])
+    cases.append(
+        ("duplicate identical shard samples are deduplicated", duplicated["ok"] and duplicated["duplicates_deduped"] >= 3, duplicated)
+    )
+
+    missing = run(passed[:-1])
+    cases.append(("missing independent repeat fails", not missing["ok"] and len(missing["missing"]) == 1, missing))
+
+    shard_a = _self_test_shard(passed[:2])
+    shard_b = _self_test_shard(passed[2:])
+    split = validate_reports([shard_a], mode=mode, platform=platform, candidate_commit=commit, scenarios=["CP01"])
+    deleted_shard = validate_reports([shard_a], mode=mode, platform=platform, candidate_commit=commit, scenarios=["CP01"])
+    cases.append(("deleted report shard fails aggregation", not deleted_shard["ok"] and len(deleted_shard["missing"]) == 1, {"split_count": len(split["missing"]) + len(deleted_shard["missing"]), "deleted": deleted_shard}))
+
+    conflict_samples = [dict(passed[0]), dict(passed[0], status="failed")]
+    conflicting = run(conflict_samples)
+    cases.append(("conflicting duplicate sample id fails", not conflicting["ok"] and bool(conflicting["conflicts"]), conflicting))
+
+    failed_first = [dict(passed[0], status="failed"), passed[1], passed[2]]
+    retry = _sample("linux:CP01:direct_atomic:r1:retry1", "CP01", "direct_atomic", status="passed")
+    retry["retry_of"] = passed[0]["sample_id"]
+    first_failure = run([failed_first, [retry]])
+    cases.append(
+        (
+            "retry success keeps original first failure",
+            not first_failure["ok"]
+            and any(item["sample_id"] == passed[0]["sample_id"] for item in first_failure["first_failures"])
+            and any(item["retry_of"] == passed[0]["sample_id"] for item in first_failure["diagnostic_retries"]),
+            first_failure,
+        )
+    )
+
+    old_commit = [_sample(item["sample_id"], "CP01", "direct_atomic", commit="old-sha") for item in expected]
+    stale = run(old_commit)
+    cases.append(("old commit green report cannot pass new candidate", not stale["ok"] and bool(stale["wrong_context"]), stale))
+
+    dirty = [dict(passed[0], cleanup={"process_reaped": False, "directory_removed": False, "verified": False}), passed[1], passed[2]]
+    cleanup_fail = run(dirty)
+    cases.append(("unverified cleanup fails", not cleanup_fail["ok"] and bool(cleanup_fail["cleanup_failures"]), cleanup_fail))
+
+    failed = 0
+    for name, ok, detail in cases:
+        if ok:
+            print(f"ok   {name}")
+        else:
+            failed += 1
+            print(f"FAIL {name}: {detail}")
+    print(f"{len(cases) - failed}/{len(cases)} evidence gate self-tests passed")
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -356,7 +473,10 @@ def main() -> int:
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--validate-dir", default=None)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.self_test:
+        return self_test()
     if args.validate_dir:
         scenarios = split_scenarios(args.scenarios)
         summary = validate_reports(

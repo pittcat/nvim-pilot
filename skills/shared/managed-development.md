@@ -188,3 +188,31 @@ Compensation for an old service: if the connected server lacks the `project`,
 session, report that an upgrade or matching `nvim-pilot resources install` is
 required. Do not retry with a weaker tool or a different session and do not
 treat the refusal as a plugin failure.
+
+## 7. Reproduce acceptance evidence
+
+The CP01-CP24 matrix has a single runner and validator:
+`tests/accept_cockpit.py`. Reproduce one scenario directly first (for example
+`cargo test --test cockpit_e2e cp04_ -- --test-threads=1`), then inspect the
+expected sample manifest with
+`python3 tests/accept_cockpit.py --dry-run --mode pr --platform linux`.
+
+- `--run --mode pr|nightly|release --platform linux|macos
+  --candidate-commit <sha> --out-dir <dir>` executes each sample in a fresh
+  process (tests own isolated XDG/TMPDIR, fixture copies and cleanup proofs)
+  and writes report shards with schema `nvim-pilot-cockpit-evidence/v1`.
+- `--validate-dir <dir> --mode ... --platform ... --candidate-commit ...`
+  expands expected scenario/variant samples, requires every repeat, checks
+  cleanup flags, rejects conflicting duplicates and cross-commit/platform/
+  Neovim-version shards; identical duplicate sample IDs are deduplicated.
+- Read the report before claiming a pass: a missing shard or repeat is a
+  failure, `blocked`/`skipped`/`incomplete`/timeout samples are not passes,
+  and a diagnostic retry never clears the original first failure.
+- CP24 uses the real picker-demo temporary copy through the recorded adapter
+  differences; if that authorized sample is unavailable, record it as
+  `blocked` and never substitute the synthetic demo_panel fixture.
+- Baseline and scripted benchmark evidence live in
+  `docs/reports/cockpit-baseline.md` and
+  `docs/reports/pilot-development-benchmark.md`; report speedup only when
+  correctness does not drop and both task medians decrease, with sample size
+  and distribution included.

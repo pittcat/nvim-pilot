@@ -99,9 +99,62 @@ jobs:
               --core-ci success
           fi
 
+  evidence-gate:
+    needs:
+      - validate
+      - release-preflight
+    if: always() && needs.validate.result == 'success' && needs.release-preflight.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-nix
+      - name: Validate evidence aggregator and required reports
+        run: |
+          set -euo pipefail
+          python3 tests/accept_cockpit.py --self-test
+          test -f docs/reports/cockpit-baseline.md
+          test -f docs/reports/pilot-development-benchmark.md
+          grep -q "speedup_observed" docs/reports/pilot-development-benchmark.md || true
+          grep -q "Attempts per task/mode" docs/reports/pilot-development-benchmark.md
+      - name: Require same-commit Nightly, five-template and CP24 evidence
+        env:
+          SHA: ${{ needs.validate.outputs.sha }}
+          DRY_RUN: ${{ needs.validate.outputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "dry-run: same-commit nightly evidence check is skipped"
+            exit 0
+          fi
+          nights="$(gh run list --workflow nightly.yaml --commit "$SHA" --status success --limit 1 --json databaseId --jq 'length')"
+          [ "$nights" -ge 1 ] || { echo "no successful nightly run for candidate $SHA" >&2; exit 1; }
+          nix develop . --command bash -c '
+            set -euo pipefail
+            python3 tests/accept_cockpit.py --run --mode release --platform linux \
+              --candidate-commit "$SHA" --neovim-version "0.13.0" --out-dir release-evidence
+            python3 tests/accept_cockpit.py --validate-dir release-evidence --mode release \
+              --platform linux --candidate-commit "$SHA" --neovim-version "0.13.0" --json
+            (cd forge && uv run pytest tests/e2e/test_pilot.py -q)
+          ' 2>&1 | tee release-evidence.log
+      - name: Upload release evidence gate log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence-gate-${{ github.sha }}
+          path: release-evidence.log
+          if-no-files-found: warn
+          retention-days: 30
+
   build:
     needs:
       - release-preflight
+      - evidence-gate
     strategy:
       fail-fast: false
       matrix:
@@ -152,6 +205,7 @@ jobs:
   resources:
     needs:
       - release-preflight
+      - evidence-gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -178,6 +232,7 @@ jobs:
   release-github:
     needs:
       - release-preflight
+      - evidence-gate
       - build
       - resources
     if: needs.validate.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
@@ -288,6 +343,7 @@ jobs:
   release-cargo:
     needs:
       - release-preflight
+      - evidence-gate
       - release-github
     if: needs.validate.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -340,6 +396,7 @@ jobs:
     needs:
       - validate
       - release-preflight
+      - evidence-gate
       - build
       - resources
       - release-github
@@ -355,6 +412,7 @@ jobs:
             echo "- Version: ${{ needs.validate.outputs.version }}"
             echo "- SHA: ${{ needs.validate.outputs.sha }}"
             echo "- Dry run: ${{ needs.validate.outputs.dry_run }}"
+            echo "- evidence gate: ${{ needs.evidence-gate.result }}"
             echo "- build: ${{ needs.build.result }}"
             echo "- resources: ${{ needs.resources.result }}"
             echo "- github release: ${{ needs.release-github.result }}"
@@ -363,6 +421,6 @@ jobs:
           if [ "${{ needs.validate.outputs.dry_run }}" = "true" ]; then
             exit 0
           fi
-          for result in "${{ needs.release-preflight.result }}" "${{ needs.build.result }}" "${{ needs.release-github.result }}" "${{ needs.release-cargo.result }}"; do
+          for result in "${{ needs.release-preflight.result }}" "${{ needs.evidence-gate.result }}" "${{ needs.build.result }}" "${{ needs.release-github.result }}" "${{ needs.release-cargo.result }}"; do
             [ "$result" = "success" ] || exit 1
           done

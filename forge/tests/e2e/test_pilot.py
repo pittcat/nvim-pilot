@@ -137,9 +137,7 @@ def _run_pilot(
     )
 
 
-def test_basic_managed_project_full_chain(
-    tmp_path: Path, tool_paths: dict[str, str]
-) -> None:
+def test_basic_managed_project_full_chain(tmp_path: Path, tool_paths: dict[str, str]) -> None:
     parent = tmp_path / "projects"
     parent.mkdir()
     config = _config(tmp_path / "work", tool_paths)
@@ -249,9 +247,9 @@ def test_other_templates_keep_their_capability_contracts(
     agent = generate("local_agent.nvim", "agent")
     mock_agent = agent / "scripts" / "mock_agent_cli.lua"
     assert mock_agent.is_file()
-    assert "mock_agent_cli" in (
-        agent / "tests" / "integration" / "test_stream_ui.lua"
-    ).read_text(encoding="utf-8")
+    assert "mock_agent_cli" in (agent / "tests" / "integration" / "test_stream_ui.lua").read_text(
+        encoding="utf-8"
+    )
     assert (agent / "tests" / "scenarios" / "stream.md").is_file()
     mock_run = subprocess.run(
         [
@@ -275,9 +273,7 @@ def test_other_templates_keep_their_capability_contracts(
 
     rpc = generate("local_rpc.nvim", "rpc")
     assert (rpc / "scripts" / "mock_rpc_server.lua").is_file()
-    rpc_test = (rpc / "tests" / "integration" / "test_stdio_server.lua").read_text(
-        encoding="utf-8"
-    )
+    rpc_test = (rpc / "tests" / "integration" / "test_stdio_server.lua").read_text(encoding="utf-8")
     rpc_client = (rpc / "lua" / "local_rpc" / "client.lua").read_text(encoding="utf-8")
     assert "cancel" in rpc_test.lower() and "cancel" in rpc_client.lower()
 

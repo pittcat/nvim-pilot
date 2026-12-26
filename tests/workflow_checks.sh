@@ -69,7 +69,8 @@ for trigger in ["pull_request:", "workflow_dispatch:", "workflow_call:", "branch
 check("permissions:\n  contents: read" in ci, "CI.yaml must default to contents: read")
 check("self-hosted" not in ci, "CI.yaml must not use self-hosted runners")
 for job in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-            "native-ui", "external-agent-tty", "trace-viewer-browser", "core-summary"]:
+            "cockpit-acceptance", "native-ui", "external-agent-tty",
+            "trace-viewer-browser", "core-summary"]:
     check(job in ci_jobs, f"CI.yaml missing job: {job}")
 for removed in ["desktop-macos", "desktop-linux-wayland"]:
     check(removed not in ci_jobs, f"real desktop job {removed} must live in desktop-acceptance.yaml")
@@ -110,9 +111,18 @@ check("accept_trace_viewer.py" in test_job, "CI.yaml test job must run offline t
 check("tests/release_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run release checks")
 check("tests/workflow_checks.sh" in ci_jobs.get("lint", ""), "CI lint must run workflow checks")
 check("tests/install_migration.sh" in ci_jobs.get("lint", ""), "CI lint must run install migration tests")
+cockpit_job = ci_jobs.get("cockpit-acceptance", "")
+check("accept_cockpit.py --run --mode pr" in cockpit_job,
+      "CI cockpit-acceptance job must run PR-mode CP matrix")
+check("--validate-dir ci-artifacts/cockpit-evidence" in cockpit_job,
+      "CI cockpit-acceptance job must validate its evidence shards")
+check("ubuntu-latest" in cockpit_job and "0.13.0" in cockpit_job,
+      "CI cockpit-acceptance must run on Linux with Neovim 0.13.0")
+check("upload-artifact" in cockpit_job and "cockpit-evidence" in cockpit_job,
+      "CI cockpit-acceptance must upload evidence artifacts")
 core_summary = ci_jobs.get("core-summary", "")
 for needed in ["lint", "nix-build-check", "skills-package", "test", "compat-matrix",
-               "native-ui", "external-agent-tty", "trace-viewer-browser"]:
+               "cockpit-acceptance", "native-ui", "external-agent-tty", "trace-viewer-browser"]:
     check(f"- {needed}" in core_summary, f"core-summary must need {needed}")
 check("if: always()" in core_summary, "core-summary must run even when dependencies fail")
 check('!= "success"' in core_summary or "!= 'success'" in core_summary,
@@ -153,6 +163,23 @@ check("ui_stress" in nightly_body and "resource_subscriptions" in nightly_body,
       "nightly must run isolated stress tests")
 check("upload-artifact" in nightly_body and "retention-days" in nightly_body,
       "nightly must upload evidence with retention")
+nightly_cockpit = nightly_jobs.get("cockpit-matrix", "")
+check("ubuntu-latest" in nightly_cockpit and "macos-latest" in nightly_cockpit,
+      "nightly cockpit-matrix must cover Linux and macOS")
+check("accept_cockpit.py --run --mode nightly" in nightly_cockpit and
+      "--platform" in nightly_cockpit and "0.13.0" in nightly_cockpit,
+      "nightly cockpit-matrix must run the full CP matrix per platform on Neovim 0.13+")
+check("NVIM_PILOT_CP24_AUTHORIZED" in nightly_cockpit,
+      "nightly cockpit-matrix must run CP24 in the authorized fixed environment")
+check("upload-artifact" in nightly_cockpit and "nightly-cockpit" in nightly_cockpit,
+      "nightly cockpit-matrix must upload per-platform evidence")
+nightly_compat = nightly_jobs.get("compat-core", "")
+check("0.11.3" in nightly_compat and "stable" in nightly_compat,
+      "nightly compat-core must cover minimum 0.11.3 and stable")
+check("cargo test --lib" in nightly_compat and "managed claims require 0.13+" in nightly_compat,
+      "nightly compat-core must run core regression and not claim managed matrix on old Neovim")
+check("accept_cockpit.py" not in nightly_compat,
+      "nightly compat-core must not substitute for the 0.13+ managed matrix")
 
 # --- release ---------------------------------------------------------------
 release = read("release.yaml")
@@ -162,8 +189,25 @@ check("push:" in release_on and "tags:" in release_on and '"v*"' in release_on,
 check("workflow_dispatch:" in release_on, "release must support manual dry-run")
 check("permissions:\n  contents: read" in release, "release must default to read-only permissions")
 release_jobs = split_jobs(release)
-for job in ["validate", "core-ci", "release-preflight", "build", "resources", "release-github", "release-cargo", "release-summary"]:
+for job in ["validate", "core-ci", "release-preflight", "evidence-gate", "build", "resources", "release-github", "release-cargo", "release-summary"]:
     check(job in release_jobs, f"release.yaml missing job: {job}")
+gate = release_jobs.get("evidence-gate", "")
+check("accept_cockpit.py --self-test" in gate,
+      "release evidence-gate must validate aggregator self-tests")
+check("--workflow nightly.yaml --commit \"$SHA\" --status success" in gate,
+      "release evidence-gate must require same-commit successful nightly evidence")
+check("accept_cockpit.py --run --mode release" in gate and "--validate-dir release-evidence" in gate,
+      "release evidence-gate must run and validate release-mode CP evidence including CP24")
+check("forge" in gate and "test_pilot.py" in gate,
+      "release evidence-gate must run the five-template installed project tests")
+check("tests/e2e/test_pilot.py" in gate and "pilot-development-benchmark.md" in gate,
+      "release evidence-gate must check U4/U5 evidence")
+for candidate_job in ["release-github", "release-cargo"]:
+    check("evidence-gate" in release_jobs.get(candidate_job, ""),
+          f"{candidate_job} must depend on evidence-gate")
+check("evidence-gate" in release_jobs.get("release-summary", "") and
+      "needs.evidence-gate.result" in release_jobs.get("release-summary", ""),
+      "release-summary must report the evidence gate result")
 core_ci = release_jobs.get("core-ci", "")
 check("uses: ./.github/workflows/CI.yaml" in core_ci, "release must reuse CI.yaml on the tag SHA")
 validate = release_jobs.get("validate", "")
@@ -220,6 +264,10 @@ for rel in [
     "tests/release_checks.sh",
     "tests/install_migration.sh",
     "tests/workflow_checks.sh",
+    "tests/accept_cockpit.py",
+    "tests/bench_cockpit.py",
+    "docs/reports/cockpit-baseline.md",
+    "docs/reports/pilot-development-benchmark.md",
 ]:
     check((root / rel).is_file(), f"referenced script missing: {rel}")
 

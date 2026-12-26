@@ -264,6 +264,49 @@ jobs:
           NVIM_PILOT_BIN="$PWD/target/debug/nvim-pilot" \
             node tests/accept_trace_viewer_browser.cjs
 
+  cockpit-acceptance:
+    needs:
+      - lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Install Neovim 0.13.0 for the Cockpit matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/nvim-0.13.0"
+          mkdir -p "$root/bin"
+          curl -fsSL "https://github.com/neovim/neovim-releases/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz" \
+            | tar -xz -C "$root"
+          ln -s "$root/nvim-linux-x86_64/bin/nvim" "$root/bin/nvim"
+          echo "$root/bin" >> "$GITHUB_PATH"
+          "$root/bin/nvim" --version | head -n 1
+      - name: Run Cockpit CP acceptance matrix (PR mode)
+        run: |
+          set -euo pipefail
+          mkdir -p ci-artifacts/cockpit-evidence
+          nix develop . --command bash -c '
+            set -euo pipefail
+            cargo build --locked
+            python3 tests/accept_cockpit.py --run --mode pr --platform linux \
+              --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" \
+              --out-dir ci-artifacts/cockpit-evidence
+            python3 tests/accept_cockpit.py --validate-dir ci-artifacts/cockpit-evidence \
+              --mode pr --platform linux --candidate-commit "$GITHUB_SHA" \
+              --neovim-version "0.13.0" --json
+          ' 2>&1 | tee ci-artifacts/accept_cockpit.log
+      - name: Upload Cockpit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-evidence-${{ github.sha }}
+          path: |
+            ci-artifacts/cockpit-evidence
+            ci-artifacts/accept_cockpit.log
+          if-no-files-found: warn
+          retention-days: 14
+
   core-summary:
     # Stable required check for branch protection once the first run on the
     # new repository succeeds. Skipped/cancelled dependencies do not count as
@@ -278,6 +321,7 @@ jobs:
       - native-ui
       - external-agent-tty
       - trace-viewer-browser
+      - cockpit-acceptance
     runs-on: ubuntu-latest
     steps:
       - name: Summarize core jobs
@@ -298,7 +342,8 @@ jobs:
             "compat-matrix:${{ needs.compat-matrix.result }}" \
             "native-ui:${{ needs.native-ui.result }}" \
             "external-agent-tty:${{ needs.external-agent-tty.result }}" \
-            "trace-viewer-browser:${{ needs.trace-viewer-browser.result }}"; do
+            "trace-viewer-browser:${{ needs.trace-viewer-browser.result }}" \
+            "cockpit-acceptance:${{ needs.cockpit-acceptance.result }}"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             echo "| $job | $result |" >> "$GITHUB_STEP_SUMMARY"

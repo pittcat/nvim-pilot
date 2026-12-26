@@ -262,3 +262,33 @@ released CLI and real media when available.
   `tests/release_checks.sh`、`tests/workflow_checks.sh`、
   `tests/resources_cli.rs` 与 `scripts/check-skills-package.sh` 做了离线替代
   验证，不得以源码树直接运行代替安装后验证。
+
+## Cockpit 联调证据门槛
+
+发布候选（同一提交）必须同时具备以下证据，缺项、超时、清理未核验或首次失败均不能放行：
+
+- **PR 快速门**：`.github/workflows/CI.yaml` 的 `cockpit-acceptance` 在 Linux +
+  Neovim 0.13.0 上运行 `python3 tests/accept_cockpit.py --run --mode pr`，
+  按计划对 CP01–CP04、CP06–CP14、CP16–CP18、CP23 独立重复 3 次，其余场景至少一次，
+  再以 `--validate-dir` 聚合校验并上传证据分片。
+- **Nightly**：`.github/workflows/nightly.yaml` 的 `cockpit-matrix` 在 Linux 与 macOS
+  上分别运行 `--mode nightly`（CP01–CP23 每个适用变体独立重复 10 次，CP05 每平台
+  一次 1000 轮，CP21 单列不抵扣 CP01/CP07；CP24 在授权的固定环境独立运行 3 次并
+  写入 `NVIM_PILOT_CP24_AUTHORIZED` 环境）；`compat-core` 对最低 0.11.3 与 stable
+  只跑核心回归，低于 0.13 不验证受管能力，且不得替代 0.13+ 矩阵。
+- **Release 证据门**：`.github/workflows/release.yaml` 的 `evidence-gate` 先运行
+  `tests/accept_cockpit.py --self-test`（去重、缺分片、首次失败保留、旧提交拒绝、
+  清理核验），非 dry-run 时要求同一候选 SHA 存在成功的 Nightly 运行、运行
+  `--mode release` 覆盖 CP24 并运行五模板安装工程测试
+  `forge/tests/e2e/test_pilot.py`，同时检查基线报告
+  `docs/reports/cockpit-baseline.md` 与开发者基准报告
+  `docs/reports/pilot-development-benchmark.md`。`build`、`resources`、
+  `release-github`、`release-cargo` 均依赖该作业。
+
+聚合器由 `tests/accept_cockpit.py` 实现：预期样本按场景、变体、平台和重复次数展开；
+同一 `sample_id` 的完全重复上传会去重，冲突重复、缺分片、缺失独立重复、跨提交或
+跨平台混入、清理未核验、非 `passed` 状态（含 blocked/skipped/incomplete/timeout）
+都会使门槛失败；诊断性重试单独列出，不清除原始首次失败。CP24 缺少授权样本时记为
+blocked，禁止用合成 `demo_panel` 代替。开发者基准（U5）在脚本化 oracle 下每项每模式
+10 次，未观察到提速时如实记录 `speedup_observed: false`；只有正确率不降且两项中位
+耗时均下降时才可报告提速，并公开样本量、分布和缺失 token 的不可用记录。

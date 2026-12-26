@@ -463,6 +463,9 @@ fn installed_skills_document_acceptance_evidence_flow() {
         "correlations.json",
         "Cold re-verification",
         "do not retry",
+        "accept_cockpit.py",
+        "original first failure",
+        "nvim-pilot-cockpit-evidence/v1",
     ] {
         assert!(
             reference.contains(phrase),

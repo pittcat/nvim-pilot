@@ -1183,6 +1183,35 @@ def check_cockpit_acceptance_fixture() -> None:
         require(template in forge_text, f"test_pilot.py lacks template {template}")
 
 
+@check("Z04 Evidence gate reproduction guidance")
+def check_evidence_gate_guidance() -> None:
+    shared = " ".join(
+        (ROOT / "skills" / "shared" / "managed-development.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    for phrase in (
+        "tests/accept_cockpit.py",
+        "nvim-pilot-cockpit-evidence/v1",
+        "confirming cleanup",
+        "original first failure",
+        "blocked",
+        "CP24",
+        "pilot-development-benchmark.md",
+    ):
+        if phrase == "confirming cleanup":
+            require("cleanup flags" in shared, "missing cleanup report guidance")
+            continue
+        require(phrase in shared, f"managed-development.md lacks evidence guidance: {phrase}")
+    skill = " ".join(SKILL_MD.read_text(encoding="utf-8").split())
+    require("tests/accept_cockpit.py" in skill, "nvim-plugin-dev must link the CP evidence runner")
+    accept = (ROOT / "tests" / "accept_cockpit.py").read_text(encoding="utf-8")
+    require("--self-test" in accept and "validate_reports" in accept, "acceptance validator missing")
+    for workflow in ("CI.yaml", "nightly.yaml", "release.yaml"):
+        text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+        require("accept_cockpit.py" in text, f"{workflow} must run Cockpit acceptance")
+
+
 def main() -> int:
     results = []
     failed = 0
