@@ -1,0 +1,24 @@
+[1mTotal number of cases:[0m 13
+[1mTotal number of groups:[0m 3
+
+tests/unit/test_config.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/unit/test_session.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/integration/test_stream_ui.lua: [1;32mo[0m[1;31mx[0m[1;32mo[0m[1;31mx[0m
+
+[1mFails (2) and Notes (0)[0m
+
+[1;31mFAIL[0m in tests/integration/test_stream_ui.lua | failure and cancellation states are shown in the streaming UI:
+  [1mFailed expectation for equality[0m
+  Cause: different values
+  Left:  false
+  Right: true
+  Traceback:
+    tests/integration/test_stream_ui.lua:124
+
+[1;31mFAIL[0m in tests/integration/test_stream_ui.lua | mock CLI transport streams, fails and cancels deterministically:
+  [1mFailed expectation for equality[0m
+  Cause: different values
+  Left:  false
+  Right: true
+  Traceback:
+    tests/integration/test_stream_ui.lua:280

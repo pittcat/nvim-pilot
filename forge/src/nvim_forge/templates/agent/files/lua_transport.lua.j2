@@ -1,0 +1,296 @@
+-- Replaceable agent transports. Default transports are local/deterministic:
+--   * "fixture": in-process timer stream (no process, network or API key)
+--   * "cli": local subprocess speaking newline-delimited JSON events
+local M = {}
+
+local registry = {}
+
+function M.register(name, factory)
+  if type(name) ~= "string" or name == "" then
+    error("{{ namespace }}.transport: transport name must be a non-empty string", 3)
+  end
+  if type(factory) ~= "function" then
+    error("{{ namespace }}.transport: factory must be a function", 3)
+  end
+  registry[name] = factory
+end
+
+function M.unregister(name)
+  registry[name] = nil
+end
+
+function M.names()
+  local names = {}
+  for name in pairs(registry) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  return names
+end
+
+function M.new(name, opts)
+  local factory = registry[name]
+  if not factory then
+    error(
+      ("{{ namespace }}.transport: unknown transport %q (available: %s)"):format(
+        tostring(name),
+        table.concat(M.names(), ", ")
+      ),
+      3
+    )
+  end
+  return factory(opts or {})
+end
+
+local function new_fixture(opts)
+  local chunks = opts.chunks or { "Deterministic", " ", "fixture", " ", "response" }
+  local delay_ms = opts.delay_ms or 5
+  local fail_at = opts.fail_at
+  local fail_message = opts.fail_message or "fixture transport failure"
+  local timer = nil
+  local index = 0
+  local closed = false
+  local transport = {}
+
+  local function stop_timer()
+    if timer then
+      pcall(function()
+        timer:stop()
+        timer:close()
+      end)
+      timer = nil
+    end
+  end
+
+  function transport:start(_prompt, emit)
+    index = 0
+    closed = false
+    local t = vim.uv.new_timer()
+    timer = t
+    local function tick()
+      if closed then
+        return
+      end
+      if fail_at and index >= fail_at then
+        stop_timer()
+        emit({ type = "error", message = fail_message, code = "fixture_error" })
+        return
+      end
+      if index >= #chunks then
+        stop_timer()
+        emit({ type = "done" })
+        return
+      end
+      index = index + 1
+      emit({ type = "chunk", text = chunks[index] })
+      if not closed then
+        t:start(delay_ms, 0, vim.schedule_wrap(tick))
+      end
+    end
+    t:start(delay_ms, 0, vim.schedule_wrap(tick))
+  end
+
+  function transport:cancel()
+    closed = true
+    stop_timer()
+  end
+
+  function transport:close()
+    closed = true
+    stop_timer()
+  end
+
+  return transport
+end
+
+local function new_cli(opts)
+  local argv = opts.argv
+  if type(argv) ~= "table" or #argv == 0 then
+    error("{{ namespace }}.transport: cli transport requires opts.argv", 3)
+  end
+  local transport = {}
+  local state = {
+    closed = false,
+    finished = false,
+    exited = false,
+    handle = nil,
+    stdin = nil,
+    stdout = nil,
+    stderr = nil,
+    stderr_text = "",
+    pending = "",
+    emit = nil,
+  }
+
+  local function close_streams()
+    if state.stdout then
+      pcall(function()
+        state.stdout:read_stop()
+        state.stdout:close()
+      end)
+      state.stdout = nil
+    end
+    if state.stderr then
+      pcall(function()
+        state.stderr:read_stop()
+        state.stderr:close()
+      end)
+      state.stderr = nil
+    end
+    if state.stdin then
+      pcall(function()
+        state.stdin:close()
+      end)
+      state.stdin = nil
+    end
+  end
+
+  local function finish_transport()
+    state.closed = true
+    close_streams()
+    if state.handle and not state.exited then
+      pcall(function()
+        state.handle:kill("sigterm")
+      end)
+    end
+  end
+
+  local function emit_event(event)
+    if state.closed or state.finished then
+      return
+    end
+    if event.type == "done" or event.type == "error" then
+      state.finished = true
+    end
+    if state.emit then
+      state.emit(event)
+    end
+  end
+
+  local function handle_line(line)
+    if line == "" then
+      return
+    end
+    local ok, decoded = pcall(vim.json.decode, line)
+    if not ok or type(decoded) ~= "table" then
+      emit_event({ type = "error", message = "invalid JSON from agent CLI", code = "protocol" })
+      return
+    end
+    local kind = decoded.type
+    if kind == "chunk" and type(decoded.text) == "string" then
+      emit_event({ type = "chunk", text = decoded.text })
+    elseif kind == "done" then
+      emit_event({ type = "done" })
+    elseif kind == "error" then
+      emit_event({
+        type = "error",
+        message = tostring(decoded.message or "agent CLI error"),
+        code = tostring(decoded.code or "cli_error"),
+      })
+    elseif kind == "cancelled" then
+      emit_event({ type = "cancelled" })
+    else
+      emit_event({
+        type = "error",
+        message = "unknown agent CLI event: " .. tostring(kind),
+        code = "protocol",
+      })
+    end
+  end
+
+  function transport:start(prompt, emit)
+    state.emit = emit
+    local stdin = vim.uv.new_pipe(false)
+    local stdout = vim.uv.new_pipe(false)
+    local stderr = vim.uv.new_pipe(false)
+    state.stdin, state.stdout, state.stderr = stdin, stdout, stderr
+    local args = {}
+    for i = 2, #argv do
+      args[#args + 1] = argv[i]
+    end
+    local handle, pid_or_err = vim.uv.spawn(argv[1], {
+      args = args,
+      stdio = { stdin, stdout, stderr },
+    }, function(code, signal)
+      state.exited = true
+      if state.handle then
+        pcall(function()
+          state.handle:close()
+        end)
+        state.handle = nil
+      end
+      close_streams()
+      if not state.finished and not state.closed then
+        local detail = state.stderr_text ~= "" and (": " .. state.stderr_text) or ""
+        emit_event({
+          type = "error",
+          message = ("agent CLI exited before done (code=%s, signal=%s)%s"):format(
+            tostring(code),
+            tostring(signal),
+            detail
+          ),
+          code = "transport_exit",
+        })
+      end
+    end)
+    if not handle then
+      state.closed = true
+      close_streams()
+      error("{{ namespace }}.transport: failed to spawn agent CLI: " .. tostring(pid_or_err), 2)
+    end
+    state.handle = handle
+    stdout:read_start(function(err, data)
+      if err then
+        emit_event({
+          type = "error",
+          message = "agent CLI stdout error: " .. tostring(err),
+          code = "transport",
+        })
+      elseif data then
+        state.pending = state.pending .. data
+        while true do
+          local newline = state.pending:find("\n", 1, true)
+          if not newline then
+            break
+          end
+          local line = state.pending:sub(1, newline - 1)
+          state.pending = state.pending:sub(newline + 1)
+          handle_line(line)
+        end
+      end
+    end)
+    stderr:read_start(function(err, data)
+      if err then
+        return
+      end
+      if data then
+        state.stderr_text = state.stderr_text .. data
+      end
+    end)
+    local payload = vim.json.encode({ type = "prompt", text = prompt }) .. "\n"
+    stdin:write(payload, function(write_err)
+      if write_err then
+        emit_event({
+          type = "error",
+          message = "agent CLI stdin write failed: " .. tostring(write_err),
+          code = "transport",
+        })
+      end
+    end)
+  end
+
+  function transport:cancel()
+    finish_transport()
+  end
+
+  function transport:close()
+    finish_transport()
+  end
+
+  return transport
+end
+
+M.register("fixture", new_fixture)
+M.register("cli", new_cli)
+
+return M

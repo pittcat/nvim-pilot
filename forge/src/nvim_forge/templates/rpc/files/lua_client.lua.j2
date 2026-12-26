@@ -1,0 +1,545 @@
+-- Minimal local JSON-RPC 2.0 client over stdio (or an injected transport).
+-- Only local subprocess stdio is supported; no TCP/UDP listener is created.
+local framing = require("{{ namespace }}.framing")
+
+local M = {}
+
+M.ERRORS = {
+  PARSE = -32700,
+  INVALID_REQUEST = -32600,
+  METHOD_NOT_FOUND = -32601,
+  INVALID_PARAMS = -32602,
+  INTERNAL = -32603,
+  TIMEOUT = -32001,
+  CANCELLED = -32800,
+  TRANSPORT = -32000,
+}
+
+local Client = {}
+Client.__index = Client
+
+local function make_error(code, message, data)
+  local err = { code = code, message = message }
+  if data ~= nil then
+    err.data = data
+  end
+  return err
+end
+M.make_error = make_error
+
+local function validate_timeout(value, name)
+  if value == nil then
+    return nil
+  end
+  if type(value) ~= "number" or value <= 0 then
+    error("{{ namespace }}.client: " .. name .. " must be a positive number", 3)
+  end
+  return value
+end
+
+local function create_stdio_transport(argv, handlers)
+  if type(argv) ~= "table" or #argv == 0 then
+    return nil, "argv must be a non-empty array"
+  end
+  for _, part in ipairs(argv) do
+    if type(part) ~= "string" then
+      return nil, "argv entries must be strings"
+    end
+  end
+  local stdin = vim.uv.new_pipe(false)
+  local stdout = vim.uv.new_pipe(false)
+  local stderr = vim.uv.new_pipe(false)
+  local state = {
+    closed = false,
+    exited = false,
+    exit_code = nil,
+    exit_signal = nil,
+    handle = nil,
+    stderr_text = "",
+  }
+  local args = {}
+  for index = 2, #argv do
+    args[#args + 1] = argv[index]
+  end
+  local handle, pid_or_err = vim.uv.spawn(argv[1], {
+    args = args,
+    stdio = { stdin, stdout, stderr },
+  }, function(code, signal)
+    state.exited = true
+    state.exit_code = code
+    state.exit_signal = signal
+    if state.handle then
+      pcall(function()
+        state.handle:close()
+      end)
+      state.handle = nil
+    end
+    handlers.on_exit(code, signal)
+  end)
+  if not handle then
+    pcall(function()
+      stdin:close()
+      stdout:close()
+      stderr:close()
+    end)
+    return nil, "failed to spawn " .. argv[1] .. ": " .. tostring(pid_or_err)
+  end
+  state.handle = handle
+  state.pid = pid_or_err
+  stdout:read_start(function(err, data)
+    if err then
+      handlers.on_error("stdout read error: " .. tostring(err))
+    elseif data then
+      handlers.on_data(data)
+    end
+  end)
+  stderr:read_start(function(err, data)
+    if err then
+      handlers.on_error("stderr read error: " .. tostring(err))
+    elseif data then
+      state.stderr_text = state.stderr_text .. data
+      if #state.stderr_text > 8192 then
+        state.stderr_text = state.stderr_text:sub(-8192)
+      end
+    end
+  end)
+  local transport = {}
+  function transport:send(data)
+    if state.closed then
+      return false, "transport is closed"
+    end
+    local ok, err = pcall(function()
+      stdin:write(data, function(write_err)
+        if write_err then
+          handlers.on_error("stdin write error: " .. tostring(write_err))
+        end
+      end)
+    end)
+    if not ok then
+      return false, tostring(err)
+    end
+    return true
+  end
+  function transport:close()
+    if state.closed then
+      return
+    end
+    state.closed = true
+    pcall(function()
+      stdout:read_stop()
+    end)
+    pcall(function()
+      stderr:read_stop()
+    end)
+    pcall(function()
+      stdin:shutdown(function()
+        pcall(function()
+          stdin:close()
+        end)
+      end)
+    end)
+    if state.handle and not state.exited then
+      pcall(function()
+        state.handle:kill("sigterm")
+      end)
+    end
+  end
+  function transport:stderr()
+    return state.stderr_text
+  end
+  function transport:is_closed()
+    return state.closed
+  end
+  function transport:is_exited()
+    return state.exited
+  end
+  function transport:pid()
+    return state.pid
+  end
+  return transport
+end
+
+M.new_stdio_transport = create_stdio_transport
+
+function M.new(opts)
+  opts = opts or {}
+  local self = setmetatable({}, Client)
+  self.timeout_ms = validate_timeout(opts.timeout_ms, "timeout_ms") or 2000
+  self.max_frame_bytes = opts.max_frame_bytes or framing.DEFAULT_MAX_FRAME_BYTES
+  self._next_id = 0
+  self._pending = {}
+  self._notifications = {}
+  self._late_responses = {}
+  self._protocol_errors = {}
+  self._closed = false
+  self._decoder = framing.new_decoder({ max_frame_bytes = self.max_frame_bytes })
+  self.on_notification = opts.on_notification
+  self.on_protocol_error = opts.on_protocol_error
+  self.on_exit_callback = opts.on_exit
+  self._transport = opts.transport
+  if not self._transport then
+    if not opts.argv then
+      error("{{ namespace }}.client: opts.argv or opts.transport is required", 3)
+    end
+    local transport, err = create_stdio_transport(opts.argv, {
+      on_data = function(chunk)
+        self:_on_data(chunk)
+      end,
+      on_error = function(message)
+        self:_record_protocol_error(message)
+      end,
+      on_exit = function(code, signal)
+        self:_on_exit(code, signal)
+      end,
+    })
+    if not transport then
+      error("{{ namespace }}.client: " .. tostring(err), 3)
+    end
+    self._transport = transport
+  end
+  return self
+end
+
+function Client:_record_protocol_error(message)
+  self._protocol_errors[#self._protocol_errors + 1] = message
+  if self.on_protocol_error then
+    vim.schedule(function()
+      if not self._closed then
+        self.on_protocol_error(message)
+      end
+    end)
+  end
+end
+
+function Client:protocol_errors()
+  return vim.deepcopy(self._protocol_errors)
+end
+
+function Client:_send(message)
+  if self._closed then
+    return false, make_error(M.ERRORS.TRANSPORT, "client is closed")
+  end
+  local ok, data = pcall(framing.encode, message)
+  if not ok then
+    return false, make_error(M.ERRORS.INTERNAL, tostring(data))
+  end
+  local sent, send_err = self._transport:send(data)
+  if not sent then
+    return false, make_error(M.ERRORS.TRANSPORT, tostring(send_err))
+  end
+  return true
+end
+
+function Client:_clear_timer(pending)
+  if pending.timer then
+    pcall(function()
+      pending.timer:stop()
+      pending.timer:close()
+    end)
+    pending.timer = nil
+  end
+end
+
+function Client:_resolve(pending, err, result)
+  self:_clear_timer(pending)
+  if type(pending.callback) == "function" then
+    vim.schedule(function()
+      pending.callback(err, result)
+    end)
+  end
+end
+
+function Client:_fail_all_pending(err)
+  local ids = {}
+  for id in pairs(self._pending) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local pending = self._pending[id]
+    self._pending[id] = nil
+    if pending then
+      self:_resolve(pending, err, nil)
+    end
+  end
+end
+
+function Client:request(method, params, opts)
+  if type(method) ~= "string" or method == "" then
+    return nil, make_error(M.ERRORS.INVALID_REQUEST, "method must be a non-empty string")
+  end
+  local callback = nil
+  if type(opts) == "function" then
+    callback = opts
+    opts = {}
+  elseif opts ~= nil and type(opts) ~= "table" then
+    return nil, make_error(M.ERRORS.INVALID_REQUEST, "opts must be a function or table")
+  end
+  opts = opts or {}
+  callback = callback or opts.callback
+  local timeout_ms = opts.timeout_ms or self.timeout_ms
+  if timeout_ms ~= nil and (type(timeout_ms) ~= "number" or timeout_ms <= 0) then
+    return nil, make_error(M.ERRORS.INVALID_REQUEST, "timeout_ms must be a positive number")
+  end
+  if self._closed then
+    return nil, make_error(M.ERRORS.TRANSPORT, "client is closed")
+  end
+  self._next_id = self._next_id + 1
+  local id = self._next_id
+  local message = { jsonrpc = "2.0", id = id, method = method }
+  if params ~= nil then
+    message.params = params
+  end
+  local pending = { callback = callback, timer = nil, method = method, id = id }
+  self._pending[id] = pending
+  if timeout_ms then
+    local timer = vim.uv.new_timer()
+    pending.timer = timer
+    timer:start(
+      timeout_ms,
+      0,
+      vim.schedule_wrap(function()
+        if self._pending[id] ~= pending then
+          return
+        end
+        self._pending[id] = nil
+        self:_clear_timer(pending)
+        self:_resolve(
+          pending,
+          make_error(M.ERRORS.TIMEOUT, "request timed out after " .. tostring(timeout_ms) .. "ms"),
+          nil
+        )
+      end)
+    )
+  end
+  local sent, send_err = self:_send(message)
+  if not sent then
+    self._pending[id] = nil
+    self:_clear_timer(pending)
+    if callback then
+      vim.schedule(function()
+        callback(send_err, nil)
+      end)
+    end
+    return id, send_err
+  end
+  return id
+end
+
+function Client:request_sync(method, params, opts)
+  opts = opts or {}
+  if type(opts) == "number" then
+    opts = { timeout_ms = opts }
+  end
+  local done = false
+  local result = nil
+  local err = nil
+  local timeout_ms = opts.timeout_ms or self.timeout_ms
+  local call_opts = {
+    timeout_ms = timeout_ms,
+    callback = function(callback_err, callback_result)
+      err = callback_err
+      result = callback_result
+      done = true
+    end,
+  }
+  local _id, immediate_err = self:request(method, params, call_opts)
+  if immediate_err then
+    return nil, immediate_err
+  end
+  vim.wait(timeout_ms + 100, function()
+    return done
+  end, 10)
+  if not done then
+    return nil, make_error(M.ERRORS.TIMEOUT, "request_sync wait timed out")
+  end
+  return result, err
+end
+
+function Client:notify(method, params)
+  if type(method) ~= "string" or method == "" then
+    return false, make_error(M.ERRORS.INVALID_REQUEST, "method must be a non-empty string")
+  end
+  local message = { jsonrpc = "2.0", method = method }
+  if params ~= nil then
+    message.params = params
+  end
+  local sent, send_err = self:_send(message)
+  if not sent then
+    return false, send_err
+  end
+  return true
+end
+
+function Client:cancel(id, reason)
+  local pending = self._pending[id]
+  if not pending then
+    return false, make_error(M.ERRORS.INVALID_REQUEST, "unknown request id")
+  end
+  self._pending[id] = nil
+  self:_clear_timer(pending)
+  self:notify("$/cancelRequest", { id = id, reason = reason or "cancelled" })
+  self:_resolve(
+    pending,
+    make_error(M.ERRORS.CANCELLED, reason or "request cancelled", { id = id }),
+    nil
+  )
+  return true
+end
+
+function Client:_handle_message(message)
+  if type(message) ~= "table" then
+    self:_record_protocol_error("message is not a JSON object")
+    return
+  end
+  if message.jsonrpc ~= "2.0" then
+    self:_record_protocol_error("missing or invalid jsonrpc version")
+    return
+  end
+  if message.method ~= nil then
+    if type(message.method) ~= "string" then
+      self:_record_protocol_error("notification method must be a string")
+      return
+    end
+    if message.id ~= nil then
+      -- Server-initiated requests are not supported by this minimal client.
+      self:notify("$error", nil)
+      return
+    end
+    self._notifications[#self._notifications + 1] = message
+    if self.on_notification then
+      vim.schedule(function()
+        if not self._closed then
+          self.on_notification(message.method, message.params)
+        end
+      end)
+    end
+    return
+  end
+  local id = message.id
+  if id == nil then
+    self:_record_protocol_error("response without id")
+    return
+  end
+  local pending = self._pending[id]
+  if not pending then
+    self._late_responses[#self._late_responses + 1] = id
+    return
+  end
+  self._pending[id] = nil
+  if message.error ~= nil then
+    local raw = message.error
+    local err = make_error(
+      type(raw) == "table" and raw.code or M.ERRORS.INTERNAL,
+      type(raw) == "table" and tostring(raw.message or "unknown error") or tostring(raw),
+      type(raw) == "table" and raw.data or nil
+    )
+    self:_resolve(pending, err, nil)
+    return
+  end
+  if message.result == nil then
+    self:_resolve(
+      pending,
+      make_error(M.ERRORS.INVALID_REQUEST, "response has neither result nor error"),
+      nil
+    )
+    return
+  end
+  local result = message.result
+  if result == vim.NIL then
+    result = nil
+  end
+  self:_resolve(pending, nil, result)
+end
+
+function Client:_on_data(chunk)
+  local messages, errors = self._decoder:feed(chunk)
+  for _, message in ipairs(errors) do
+    self:_record_protocol_error(message)
+  end
+  for _, message in ipairs(messages) do
+    self:_handle_message(message)
+  end
+end
+
+function Client:_on_exit(code, signal)
+  if not self._closed then
+    local detail = "transport exited (code="
+      .. tostring(code)
+      .. ", signal="
+      .. tostring(signal)
+      .. ")"
+    self:_fail_all_pending(make_error(M.ERRORS.TRANSPORT, detail))
+  end
+  if self.on_exit_callback then
+    vim.schedule(function()
+      self.on_exit_callback(code, signal)
+    end)
+  end
+end
+
+function Client:is_closed()
+  return self._closed
+end
+
+function Client:is_exited()
+  if self._transport and type(self._transport.is_exited) == "function" then
+    return self._transport:is_exited()
+  end
+  return self._closed
+end
+
+function Client:pid()
+  if self._transport and type(self._transport.pid) == "function" then
+    return self._transport:pid()
+  end
+  return nil
+end
+
+function Client:late_responses()
+  return vim.deepcopy(self._late_responses)
+end
+
+function Client:stderr()
+  if self._transport and type(self._transport.stderr) == "function" then
+    return self._transport:stderr()
+  end
+  return ""
+end
+
+function Client:close()
+  if self._closed then
+    return
+  end
+  self._closed = true
+  self:_fail_all_pending(make_error(M.ERRORS.TRANSPORT, "client closed"))
+  pcall(function()
+    self._transport:close()
+  end)
+end
+
+function Client:shutdown(opts)
+  if self._closed then
+    return nil, nil
+  end
+  opts = opts or {}
+  local timeout_ms = opts.timeout_ms or self.timeout_ms
+  local result, err = self:request_sync("shutdown", nil, { timeout_ms = timeout_ms })
+  self:notify("exit")
+  self:close()
+  if
+    err
+    and err.code == M.ERRORS.TRANSPORT
+    and tostring(err.message):find("client is closed", 1, true)
+  then
+    return nil, nil
+  end
+  return result, err
+end
+
+-- Class and factory exports.
+M.Client = Client
+M.new_client = M.new
+M.create_stdio_transport = create_stdio_transport
+
+return M

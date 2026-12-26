@@ -1,0 +1,126 @@
+{
+  "basic-default": {
+    "mcp": true,
+    "namespace": "basic_default",
+    "command_name": "BasicDefaultStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "basic-no-mcp": {
+    "mcp": false,
+    "namespace": "basic_no_mcp",
+    "command_name": "BasicNoMcpStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "library-default": {
+    "mcp": true,
+    "namespace": "library_default",
+    "command_name": "LibraryDefaultStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "library-no-mcp": {
+    "mcp": false,
+    "namespace": "library_no_mcp",
+    "command_name": "LibraryNoMcpStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "tui-default": {
+    "mcp": true,
+    "namespace": "tui_default",
+    "command_name": "TuiDefaultStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [
+      "tests/scenarios/panel.md"
+    ],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "tui-no-mcp": {
+    "mcp": false,
+    "namespace": "tui_no_mcp",
+    "command_name": "TuiNoMcpStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [
+      "tests/scenarios/panel.md"
+    ],
+    "scenario_mentions_namespace_and_command": false,
+    "agent_tty_in_lux": false,
+    "note": "scenario intentionally modified by conflict test; see conflict record"
+  },
+  "agent-default": {
+    "mcp": true,
+    "namespace": "agent_default",
+    "command_name": "AgentDefaultStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [
+      "tests/scenarios/stream.md"
+    ],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "agent-no-mcp": {
+    "mcp": false,
+    "namespace": "agent_no_mcp",
+    "command_name": "AgentNoMcpStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [
+      "tests/scenarios/stream.md"
+    ],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "rpc-default": {
+    "mcp": true,
+    "namespace": "rpc_default",
+    "command_name": "RpcDefaultStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "rpc-no-mcp": {
+    "mcp": false,
+    "namespace": "rpc_no_mcp",
+    "command_name": "RpcNoMcpStatus",
+    "agents_equals_claude": true,
+    "interactive_rule_linked": true,
+    "scenarios": [],
+    "scenario_mentions_namespace_and_command": true,
+    "agent_tty_in_lux": false
+  },
+  "conflict_scenario_check": {
+    "exit": 1,
+    "tree_unchanged": true,
+    "scenario_unchanged": true,
+    "conflict_count": 1
+  },
+  "preview_dry_run": {
+    "exit": 0,
+    "wrote_anything": false,
+    "dry_run": true
+  },
+  "reinit_agent_no_mcp": {
+    "exit": 0,
+    "tree_unchanged": true
+  }
+}

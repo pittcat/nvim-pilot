@@ -1,0 +1,81 @@
+*{{ namespace }}.txt*                         {{ project_name }} documentation
+
+==============================================================================
+CONTENTS                                             *{{ namespace }}-contents*
+
+1. Overview ......................................... |{{ namespace }}-overview|
+2. Setup ............................................ |{{ namespace }}-setup|
+3. Commands and API ................................. |{{ namespace }}-api|
+4. Panel keys ....................................... |{{ namespace }}-keys|
+5. Installation and verification ..................... |{{ namespace }}-install|
+
+==============================================================================
+1. Overview                                             *{{ namespace }}-overview*
+
+{{ project_name }} renders an interactive TUI status panel with morph.nvim
+(pinned Git dependency v0.2.4) in a floating window. Requires Neovim >= {{ min_nvim }}.
+Lua namespace: `{{ namespace }}`; user command: `:{{ command_name }}`.
+
+==============================================================================
+2. Setup                                                 *{{ namespace }}-setup*
+
+`require("{{ namespace }}").setup(opts)`
+
+Options: `title` (non-empty string), `width` (integer >= 20, default 62),
+`height` (integer >= 4, default 8), `initial_count` (integer, default 0).
+Unknown keys/wrong types raise errors; repeated setup is idempotent and
+re-renders an open panel.
+
+==============================================================================
+3. Commands and API                                 *{{ namespace }}-api*
+
+:{{ command_name }}                                            *:{{ command_name }}*
+  Toggles the TUI panel (lazy-requires the module).
+
+`require("{{ namespace }}").open()` -> state table
+`require("{{ namespace }}").close()` -> true
+`require("{{ namespace }}").toggle()` -> status table
+`require("{{ namespace }}").is_open()` -> boolean
+`require("{{ namespace }}").status()` -> snapshot table
+`require("{{ namespace }}").show()` -> status table (notifies summary)
+
+==============================================================================
+4. Panel keys                                       *{{ namespace }}-keys*
+
+`+` / `<CR>`  increment count and re-render.
+`-`           decrement count.
+`r`           reset count to 0.
+`q`           close the panel via plugin API.
+
+Keymaps are buffer-local and restored by morph.nvim unmount. Closing the
+window externally triggers cleanup via WinClosed.
+
+==============================================================================
+5. Installation and verification                      *{{ namespace }}-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository (and pinned
+`morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
+vim-plug declarations before `plug#end()`, and configure `setup(...)` after
+`plug#end()` for plugin templates. First use: run the generated user command and configuration. Consumers need
+only Neovim >= {{ min_nvim }} (plus the pinned runtime dependency for tui).
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Pass `--morph-path /path/to/morph.nvim`
+for offline tui verification with morph.nvim v0.2.4. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Release evidence: capture both managers' git reports
+and run `scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:

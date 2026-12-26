@@ -1,0 +1,37 @@
+# Debugging and regression rules — {{ project_name }}
+
+1. Reproduce with an isolated fixture session (no user config):
+   ```bash
+   lx sync --lua-version 5.1
+   nvim --headless -u tests/minimal_init.lua -l /dev/stdin <<'EOF'
+   local agent = require("{{ namespace }}")
+   local s = agent.new_session({ chunks = { "a", "b" }, delay_ms = 5, timeout_ms = 500 })
+   s:start("debug")
+   vim.wait(1000, function() return s:state() == "completed" or s:state() == "failed" end, 10)
+   print(vim.inspect(s:snapshot()))
+   for _, e in ipairs(s.events) do print(vim.inspect(e)) end
+   s:close()
+   EOF
+   ```
+2. Inspect state/events/resources:
+   - `session:state()`, `snapshot()`, `events`, `last_error()`;
+   - transport name registry: `require("{{ namespace }}").transports()`;
+   - UI state/windows/buffers/keymaps:
+     `require("{{ namespace }}.ui").state()`, `nvim_list_wins()`,
+     `nvim_list_bufs()`, `nvim_get_keymap("n")`;
+   - for CLI transport, run the mock directly:
+     `printf '{"type":"prompt","text":"hi"}\n' | nvim --headless -u NONE -l scripts/mock_agent_cli.lua`
+3. Add a failing unit assertion (session fake transport) or integration test
+   (child Neovim UI) first; fix the smallest cause; then run all suites:
+   ```bash
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+   ```
+4. Verify cleanup: no active uv timers/child processes/windows/buffers/
+   keymaps/autocmds after cancel/error/close; repeated sessions do not leak.
+
+For streaming UI state, rendering or cancel-key defects, replay
+`tests/scenarios/stream.md` with real keys in a fresh isolated development
+instance and re-observe the current screen; native tests remain mandatory
+(see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

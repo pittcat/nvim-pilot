@@ -1,0 +1,73 @@
+local config = require("{{ namespace }}.config")
+local panel = require("{{ namespace }}.panel")
+
+local M = {}
+
+M._initialized = false
+M.config = vim.deepcopy(config.defaults)
+
+function M.setup(opts)
+  local resolved = config.resolve(opts)
+  M.config = resolved
+  M._initialized = true
+  if panel.is_open() then
+    panel.close()
+    panel.open(M.config)
+  end
+  return M.config
+end
+
+function M.open()
+  if not M._initialized then
+    M.setup(nil)
+  end
+  return panel.open(M.config)
+end
+
+function M.close()
+  return panel.close()
+end
+
+function M.toggle()
+  if panel.is_open() then
+    panel.close()
+    return M.status()
+  end
+  panel.open(M._initialized and M.config or config.resolve(nil))
+  return M.status()
+end
+
+function M.is_open()
+  return panel.is_open()
+end
+
+function M.status()
+  if not M._initialized then
+    M.setup(nil)
+  end
+  local panel_state = panel.state()
+  return {
+    name = "{{ project_name }}",
+    version = "{{ version }}",
+    initialized = M._initialized,
+    open = panel_state.open,
+    count = panel_state.count,
+    morph_available = panel_state.morph_available,
+    lua = (rawget(_G, "jit") and rawget(_G, "jit").version) or _VERSION,
+    config = vim.deepcopy(M.config),
+  }
+end
+
+function M.show()
+  local info = M.toggle()
+  local lines = {
+    ("{{ project_name }} v%s"):format(info.version),
+    ("open: %s"):format(tostring(info.open)),
+    ("count: %s"):format(tostring(info.count)),
+    ("morph: %s"):format(tostring(info.morph_available)),
+  }
+  vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  return info
+end
+
+return M

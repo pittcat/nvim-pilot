@@ -1,0 +1,27 @@
+# Neovim API rules — {{ project_name }}
+
+- Floating windows: create scratch buffers with
+  `nvim_create_buf(false, true)`, set `buftype=nofile`, `bufhidden=wipe`,
+  `swapfile=false`, and open with `nvim_open_win(..., { relative = "editor",
+  style = "minimal", border = "rounded", title = ... })`.
+- Disable window noise (`number`, `relativenumber`, `wrap`, `cursorline`,
+  `signcolumn`, `foldcolumn`, `spell`) for stable screens.
+- Keymaps: let morph own panel keymaps (buffer-local expr mappings through
+  `nmap` handlers); do not register global mappings. Verify global keymaps are
+  unchanged before/after tests.
+- Autocmds: create a namespaced augroup
+  (`nvim_create_augroup("{{ namespace }}_tui", { clear = true })`) and delete it
+  in teardown. `WinClosed` cleanup schedules teardown to avoid operating on a
+  window mid-close.
+- Cleanup order matters: `renderer:unmount()` before closing/deleting the
+  buffer so morph restores keymaps and clears its extmark namespace while the
+  buffer is still valid; then delete augroup/window/buffer.
+- `plugin/{{ namespace }}.lua` must only register the user command lazily.
+- `health.lua` is read-only; it warns when morph is missing and must not open
+  windows or write files.
+- Note: morph.nvim lazily creates one module-level hidden textlock probe
+  scratch buffer on first key/update dispatch and keeps it for reuse; this is
+  upstream behavior. `close()` still removes the panel window, panel scratch
+  buffer, morph extmarks and buffer-local keymaps, and leaves global keymaps
+  unchanged. Tests should assert those owned resources rather than total
+  `nvim_list_bufs()` when keys were pressed.

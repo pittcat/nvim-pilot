@@ -1,0 +1,154 @@
+-- Generated feature assertions for {{ project_name }}.
+-- Update these assertions when changing framing, client behavior or errors.
+local namespace = "{{ namespace }}"
+local project_name = "{{ project_name }}"
+local command_name = "{{ command_name }}"
+
+local function check(condition, message)
+  if not condition then
+    error(message, 0)
+  end
+end
+
+local M = {}
+
+M.stages = {
+  {
+    name = "first_use",
+    run = function(ctx)
+      local notifications = {}
+      local original_notify = vim.notify
+      local ok, err = pcall(function()
+        vim.notify = function(message)
+          notifications[#notifications + 1] = tostring(message)
+        end
+        vim.cmd(command_name)
+      end)
+      vim.notify = original_notify
+      check(ok, "first-use command :" .. command_name .. " failed: " .. tostring(err))
+      local plugin = require(namespace)
+      check(type(plugin) == "table", "module '" .. namespace .. "' did not return a table")
+      local status = plugin.status()
+      check(status.name == project_name, "status name mismatch: " .. tostring(status.name))
+      check(#notifications >= 1, "status command did not notify")
+      check(
+        notifications[1]:find(project_name, 1, true) ~= nil,
+        "status notification should include project name: " .. vim.inspect(notifications)
+      )
+      ctx.state.notifications = notifications
+      return {
+        command = command_name,
+        notified = true,
+        status_name = status.name,
+      }
+    end,
+  },
+  {
+    name = "config",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local status = plugin.status()
+      check(
+        status.timeout_ms == ctx.options.timeout_ms,
+        "configured timeout_ms was not applied: expected "
+          .. tostring(ctx.options.timeout_ms)
+          .. ", got "
+          .. tostring(status.timeout_ms)
+      )
+      check(
+        status.max_frame_bytes == ctx.options.max_frame_bytes,
+        "configured max_frame_bytes was not applied: expected "
+          .. tostring(ctx.options.max_frame_bytes)
+          .. ", got "
+          .. tostring(status.max_frame_bytes)
+      )
+      local actual, expected = ctx.helpers.module_source(ctx.target_root, namespace, plugin.setup)
+      check(
+        actual == expected,
+        "module source mismatch (same-name file shadowed the plugin?): expected "
+          .. expected
+          .. ", got "
+          .. actual
+      )
+      return {
+        timeout_ms = status.timeout_ms,
+        max_frame_bytes = status.max_frame_bytes,
+        module_source = actual,
+      }
+    end,
+  },
+  {
+    name = "feature",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local mock_server = ctx.target_root .. "/scripts/mock_rpc_server.lua"
+      local mock_handle = io.open(mock_server, "r")
+      check(
+        mock_handle ~= nil,
+        "mock RPC server is missing from the installed copy: scripts/mock_rpc_server.lua"
+      )
+      mock_handle:close()
+      local client = plugin.new_client({
+        argv = { vim.v.progpath, "--headless", "-u", "NONE", "-l", mock_server },
+        timeout_ms = ctx.options.timeout_ms,
+      })
+      ctx.state.client = client
+      local ok, result = pcall(function()
+        local request_timeout = math.max(100, ctx.options.timeout_ms - 100)
+        local echoed, echo_err =
+          client:request_sync("echo", { value = 42, text = "verify" }, request_timeout)
+        check(echo_err == nil, "echo request failed: " .. vim.inspect(echo_err))
+        check(type(echoed) == "table", "echo response is not a table")
+        check(
+          echoed.value == 42 and echoed.text == "verify",
+          "echo response did not match request: " .. vim.inspect(echoed)
+        )
+        local _, shutdown_err = client:shutdown({ timeout_ms = ctx.options.timeout_ms })
+        check(shutdown_err == nil, "shutdown failed: " .. vim.inspect(shutdown_err))
+        local exited = vim.wait(2000, function()
+          return client:is_exited()
+        end, 10)
+        check(client:is_closed(), "client did not close after shutdown")
+        check(exited and client:is_exited(), "RPC server subprocess did not exit after shutdown")
+        return {
+          response = { value = echoed.value, text = echoed.text },
+          client_closed = true,
+          subprocess_exited = true,
+        }
+      end)
+      if ok then
+        return result
+      end
+      pcall(client.close, client)
+      error(tostring(result), 0)
+    end,
+  },
+  {
+    name = "health",
+    run = function(ctx)
+      local health = ctx.helpers.checkhealth(namespace)
+      check(health.module_ok, "checkhealth did not report module success: " .. vim.inspect(health))
+      check(
+        #health.errors == 0,
+        "checkhealth reported errors: " .. table.concat(health.errors, " | ")
+      )
+      check(
+        health.text:find("Content-Length framing roundtrip works", 1, true) ~= nil,
+        "checkhealth did not report framing success"
+      )
+      return {
+        module_ok = true,
+        warnings = health.warnings,
+        errors = health.errors,
+      }
+    end,
+  },
+}
+
+function M.cleanup(ctx)
+  if ctx.state and ctx.state.client then
+    pcall(ctx.state.client.close, ctx.state.client)
+  end
+end
+
+return M

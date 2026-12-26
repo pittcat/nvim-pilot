@@ -1,0 +1,45 @@
+local M = {}
+
+M.defaults = {
+  timeout_ms = 2000,
+  max_frame_bytes = 1024 * 1024,
+}
+
+function M.validate(opts)
+  if opts == nil then
+    return {}
+  end
+  if type(opts) ~= "table" then
+    error(("{{ namespace }}.setup: expected a table, got %s"):format(type(opts)), 3)
+  end
+  for key, value in pairs(opts) do
+    local default = M.defaults[key]
+    if default == nil then
+      error(("{{ namespace }}.setup: unknown option %q"):format(tostring(key)), 3)
+    end
+    if type(value) ~= type(default) then
+      error(
+        ("{{ namespace }}.setup: option %q must be %s, got %s"):format(
+          tostring(key),
+          type(default),
+          type(value)
+        ),
+        3
+      )
+    end
+    if key == "timeout_ms" and (value <= 0 or value ~= math.floor(value)) then
+      error("{{ namespace }}.setup: option 'timeout_ms' must be a positive integer", 3)
+    end
+    if key == "max_frame_bytes" and (value < 1 or value ~= math.floor(value)) then
+      error("{{ namespace }}.setup: option 'max_frame_bytes' must be a positive integer", 3)
+    end
+  end
+  return opts
+end
+
+function M.resolve(opts)
+  local validated = M.validate(opts)
+  return vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), validated)
+end
+
+return M

@@ -1,0 +1,66 @@
+# Testing rules — {{ project_name }}
+
+{% include "shared/files/rule_testing_common.md.j2" %}
+
+## Test stack
+
+- `mini.test` is the default Neovim test framework. It is installed as a
+  **pinned Lux test dependency** (`.lux/5.1/test_dependencies/...`) through
+  `lx sync --lua-version 5.1`; no global installation is required.
+- The native entry is `scripts/test.lua`; Forge CLI `test` only wraps it.
+- Test layers and directories:
+  - `tests/unit/test_*.lua`: pure logic in the isolated Neovim LuaJIT host.
+  - `tests/integration/test_*.lua`: commands/buffers/windows/autocmds/health
+    via a real child Neovim (`MiniTest.new_child_neovim()`).
+  - `tests/ui/test_*.lua`: real child screen snapshots and key interactions.
+
+## Native commands (project root, no nvim-forge needed)
+
+```bash
+lx sync --lua-version 5.1
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
+  --report /tmp/{{ namespace }}-report.json
+```
+
+- `tests/minimal_init.lua` resolves the project root from its own path,
+  prepends it to `runtimepath`, explicitly sources `plugin/*.lua`, disables
+  swap/shada, and prepends Lux runtime + test dependency patterns from the
+  project tree (skipping the `.lux` snapshot of this project).
+- The runner exits non-zero on failures, invalid arguments, or missing
+  `mini.test`. Empty test sets are failures, never passes.
+- `--report PATH` writes JSON: `protocol`, `runner`, `suite`, per-case
+  `{name, file, suite, state, fails, notes}`, `counts`, `suites`, `duration_ms`,
+  `exit_code`. States are `passed`, `failed`, `skipped`.
+- A fast smoke check without mini.test remains:
+  `nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"`.
+
+## UI screenshots
+
+- Reference file: `tests/screenshots/status_ui.txt` (committed).
+- Normal runs compare against the baseline and fail on mismatch without
+  overwriting it. Missing baselines are also a failure.
+- Update intentionally and explicitly:
+  ```bash
+  NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+  ```
+- Screenshots ignore highlight attributes (`ignore_attr = true`) and use the
+  stable 80x24 child screen with `laststatus=0`, `showcmd=false`, `ruler=false`,
+  `number=false`, so they are font- and colorscheme-independent.
+
+## Writing tests
+
+- Test both success and failure paths; assert observable results (return values,
+  command registration, notifications, buffer lines, cursor, screen text).
+- Use child Neovim for stateful/UI checks and always stop it in `post_case`,
+  asserting `child.is_running() == false`.
+- Restore any monkey-patched globals in child processes; keep tests isolated
+  from user config, cwd and network.
+- Every failure must propagate to the process exit code; never skip required
+  assertions or treat partial results as success.
+- For command output, notifications, key handling, floating windows or screen
+  layout changes, reproduce in a fresh isolated development instance with real
+  keys and re-observe the current screen; native mini.test assertions remain
+  mandatory.

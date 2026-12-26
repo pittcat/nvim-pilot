@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "command": "list",
+  "timestamp": "2026-12-18T16:49:53.278Z",
+  "result": {
+    "sessions": []
+  }
+}

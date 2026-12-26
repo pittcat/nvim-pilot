@@ -1,0 +1,20 @@
+# Neovim API rules — {{ project_name }}
+
+- Use `vim.uv.new_timer()` for fixture streaming and timeouts; wrap callbacks
+  with `vim.schedule_wrap` before touching buffers/windows or user callbacks.
+  Always `stop()` + `close()` timers on done/error/cancel/close; never restart
+  a closed timer.
+- Use `vim.uv.spawn(exe, { args = {...}, stdio = {stdin, stdout, stderr} })`
+  with explicit argv (never shell strings) for the CLI transport. Close pipes
+  and process handles on exit, cancel and close; kill lingering processes on
+  cancel/close.
+- UI: scratch buffer (`nvim_create_buf(false, true)`, `buftype=nofile`,
+  `bufhidden=wipe`, `swapfile=false`) in a floating window with explicit
+  options (`number=false`, `wrap=true`, minimal style). Toggle `modifiable`
+  around `nvim_buf_set_lines`; keep buffer read-only otherwise.
+- Buffer-local keymaps (`q`, `c`) are removed with the buffer; namespaced
+  augroup deleted on teardown; external `WinClosed` schedules teardown.
+- Subscriber callbacks run inside `pcall`; subscriber exceptions must not break
+  the session event loop or leak transport resources.
+- `plugin/{{ namespace }}.lua` only registers `:{{ command_name }}` lazily;
+  `health.lua` is read-only and does not start sessions or open windows.

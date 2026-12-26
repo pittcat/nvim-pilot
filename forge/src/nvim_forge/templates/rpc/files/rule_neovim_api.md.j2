@@ -1,0 +1,15 @@
+# Neovim API rules — {{ project_name }}
+
+- Use `vim.api.*` for commands/autocmds and `vim.uv` for processes/pipes/timers.
+  Do not use `vim.loop` (deprecated) or external shell pipelines.
+- Spawn subprocesses with explicit argv arrays (`vim.uv.spawn(exe, { args = ... })`),
+  never a shell string. Keep stdin/stdout pipes binary-safe for byte framing.
+- Every uv handle (`pipe`, `timer`, process handle) must be closed on normal
+  completion, cancellation, timeout, error and `close()`. Close process handles
+  in the exit callback; stop and close timers when requests resolve.
+- Do not open network listeners or ports. Only local stdio subprocesses (or
+  injected in-process transports) are allowed.
+- Plugin entry `plugin/{{ namespace }}.lua` registers `:{{ command_name }}` with a
+  lazy `require` callback; no process/handle creation at plugin load time.
+- `health.lua` checks module load, framing roundtrip and `vim.uv` availability
+  without spawning processes or writing files.

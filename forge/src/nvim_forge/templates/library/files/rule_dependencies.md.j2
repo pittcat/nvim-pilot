@@ -1,0 +1,48 @@
+# Dependency rules — {{ project_name }}
+
+{% include "shared/files/dependency_policy.md.j2" %}
+
+Lux (`lx`) manages runtime and test dependencies and rockspec generation. The
+runtime library has no external Lua dependencies unless added explicitly.
+
+## Manifest, lockfile and test dependencies
+
+- `lux.toml`: package metadata, `lua = "{{ lua_constraint }}"`,
+  `[dependencies]` (runtime), `[test_dependencies]`, `[build.modules]`, and
+  `[source]` template URL containing the `OWNER` placeholder.
+- `mini-nvim` v0.18.0 is pinned as a Git test dependency for `mini.test`; it is
+  installed by `lx sync --lua-version 5.1` into `.lux/5.1/test_dependencies/`
+  and must never appear as a runtime dependency or in the runtime rockspec.
+- Commit `lux.lock`; never commit `.lux/` (ignored by `.gitignore`).
+- Use profile `5.1` (`lx sync --lua-version 5.1`) matching LuaJIT/Neovim ABI.
+
+## Adding dependencies
+
+```bash
+lx add <rock>@<constraint>         # runtime dependency
+lx add --test <rock>@<constraint>  # test-only dependency
+lx sync --lua-version 5.1
+```
+
+Verify constraints against the real index and confirm the dependency is
+appropriate for pure Lua 5.1 (check for C extensions and ABI requirements).
+
+## Rockspec and consumer install
+
+- Replace `OWNER` in `[source] url`/`dev` with the real repository owner before
+  publishing.
+- Commit and tag a release, then generate:
+  ```bash
+  git tag v{{ version }}
+  lx generate-rockspec --lua-version 5.1 --version {{ version }}
+  ```
+- Inspect the generated `<rock>-{{ version }}-1.rockspec`: package/version,
+  `source.url` tag, `build.modules` mapping `{{ namespace }}` to
+  `lua/{{ namespace }}/init.lua`, runtime dependencies only (no test deps),
+  `build.type = "builtin"`.
+- Git dependencies (`git = ...`) cannot be published to luarocks.org; do not
+  add them as runtime dependencies for a LuaRocks-bound package.
+- Consumers can copy `lua/{{ namespace }}/` onto `package.path`/`runtimepath`,
+  or install a built rockspec. Never require Python, uv or nvim-forge.
+- Native C modules must match Lua 5.1/LuaJIT ABI; do not claim cross-platform
+  support without verification.

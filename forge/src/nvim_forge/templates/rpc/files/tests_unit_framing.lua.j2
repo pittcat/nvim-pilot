@@ -1,0 +1,98 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local framing = require(namespace .. ".framing")
+
+local function decode_all(text)
+  local decoder = framing.new_decoder()
+  return decoder:feed(text)
+end
+
+local T = MiniTest.new_set()
+
+T["encode/decode roundtrip uses Content-Length byte framing"] = function()
+  local message = { jsonrpc = "2.0", id = 7, method = "echo", params = { text = "中文", n = 1 } }
+  local encoded = framing.encode(message)
+  local header, body = encoded:match("^(.-)\r\n\r\n(.*)$")
+  expect.equality(header, "Content-Length: " .. tostring(#body))
+  expect.equality(#body, #vim.json.encode(message))
+  local messages, errors = decode_all(encoded)
+  expect.equality(#errors, 0)
+  expect.equality(#messages, 1)
+  expect.equality(messages[1].params.text, "中文")
+  expect.equality(messages[1].id, 7)
+end
+
+T["feed buffers partial frames and handles multiple frames per chunk"] = function()
+  local encoded1 = framing.encode({ jsonrpc = "2.0", id = 1, result = { ok = true } })
+  local encoded2 = framing.encode({ jsonrpc = "2.0", id = 2, result = { ok = false } })
+  local combined = encoded1 .. encoded2
+  local decoder = framing.new_decoder()
+  local collected = {}
+  for index = 1, #combined do
+    local messages, errors = decoder:feed(combined:sub(index, index))
+    expect.equality(#errors, 0)
+    for _, message in ipairs(messages) do
+      collected[#collected + 1] = message
+    end
+  end
+  expect.equality(#collected, 2)
+  expect.equality(collected[1].id, 1)
+  expect.equality(collected[2].id, 2)
+  expect.equality(decoder:has_partial(), false)
+end
+
+T["parse errors are reported without crashing"] = function()
+  local messages, errors = decode_all("Content-Length: 7\r\n\r\nnotjson")
+  expect.equality(#messages, 0)
+  expect.equality(#errors, 1)
+  expect.equality(errors[1]:find("invalid JSON", 1, true) ~= nil, true)
+
+  local messages2, errors2 = decode_all("Content-Length: 2\r\n\r\n{}")
+  expect.equality(#messages2, 1)
+  expect.equality(#errors2, 0)
+end
+
+T["framing rejects malformed headers and oversize frames strictly"] = function()
+  local cases = {
+    { "X-Header: 1\r\n\r\n{}", "missing Content-Length" },
+    { "Content-Length: abc\r\n\r\n{}", "invalid Content-Length" },
+    { "Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}", "duplicate Content-Length" },
+    { "bad header\r\n\r\n{}", "malformed header" },
+  }
+  for _, case in ipairs(cases) do
+    local messages, errors = decode_all(case[1])
+    expect.equality(#messages, 0)
+    expect.equality(#errors, 1)
+    expect.equality(errors[1]:find(case[2], 1, true) ~= nil, true)
+  end
+
+  local decoder = framing.new_decoder({ max_frame_bytes = 4 })
+  local messages, errors = decoder:feed("Content-Length: 10\r\n\r\n0123456789")
+  expect.equality(#messages, 0)
+  expect.equality(#errors, 1)
+  expect.equality(errors[1]:find("exceeds max_frame_bytes", 1, true) ~= nil, true)
+  expect.equality(decoder:has_partial(), false)
+end
+
+T["header without terminator over limit is rejected"] = function()
+  local decoder = framing.new_decoder()
+  local messages, errors = decoder:feed(string.rep("A", framing.MAX_HEADER_BYTES + 1))
+  expect.equality(#messages, 0)
+  expect.equality(#errors, 1)
+  expect.equality(errors[1]:find("header exceeds", 1, true) ~= nil, true)
+end
+
+T["invalid arguments raise clear errors"] = function()
+  expect.error(function()
+    framing.encode("not a table")
+  end, "message must be a table")
+  expect.error(function()
+    framing.new_decoder({ max_frame_bytes = 0 })
+  end, "positive integer")
+  expect.error(function()
+    framing.new_decoder():feed(42)
+  end, "chunk must be a string")
+end
+
+return T

@@ -1,0 +1,107 @@
+# {{ project_name }} — Agent Guide
+
+Both `AGENTS.md` (Codex) and `CLAUDE.md` (Claude Code) are generated from the
+same project data and point to the shared rules in `.agents/rules/`. Do not
+assume a client auto-discovers rules or that a global skill is installed.
+
+## Project goal
+
+{{ project_name }} is a Neovim TUI plugin generated from template `{{ template_id }}`.
+It renders a minimal interactive status panel with `morph.nvim` (pinned Git
+dependency `v0.2.4`) inside a floating window, with real keymaps for
+increment/decrement/reset/close, explicit lifecycle cleanup and screen tests.
+Targets Neovim >= {{ min_nvim }} (LuaJIT).
+
+{% include "shared/files/dependency_policy.md.j2" %}
+
+## Module locations
+
+| Path | Responsibility |
+|---|---|
+| `lua/{{ namespace }}/init.lua` | Public API (`setup`, `open`, `close`, `toggle`, `status`, `show`) |
+| `lua/{{ namespace }}/config.lua` | Defaults (`title`, `width`, `height`, `initial_count`) and validation |
+| `lua/{{ namespace }}/panel.lua` | morph component, float window, WinClosed cleanup, teardown |
+| `lua/{{ namespace }}/health.lua` | `:checkhealth {{ namespace }}` |
+| `plugin/{{ namespace }}.lua` | Lightweight `:{{ command_name }}` toggle registration |
+| `tests/unit/test_config.lua` | Config validation unit tests |
+| `tests/integration/test_panel.lua` | Child Neovim lifecycle/key/cleanup tests |
+| `tests/ui/test_panel_ui.lua` | Screen text/key change/reference screenshot |
+| `tests/screenshots/panel_ui.txt` | Committed UI reference baseline |
+| `tests/scenarios/panel.md` | Repeatable terminal scenario for panel keys, resize, focus and cleanup |
+| `scripts/test.lua`, `tests/minimal_init.lua` | mini.test runner + Lux dependency loader |
+| `doc/{{ namespace }}.txt` | Neovim help |
+| `lux.toml`, `lux.lock` | Lux manifest/lockfile |
+
+## Task → rules
+
+| Task | Read first |
+|---|---|
+| Change panel component/keys/state | `.agents/rules/architecture.md`, `.agents/rules/neovim-api.md`, `.agents/rules/lua-style.md` |
+| Change window/keymap/automcd cleanup | `.agents/rules/neovim-api.md`, `.agents/rules/testing.md` |
+| UI screenshots and tests | `.agents/rules/testing.md` |
+| Reproduce or fix panel keys, focus, resize or rendering issues | `.agents/rules/testing.md`, `.agents/rules/debugging.md`, `tests/scenarios/panel.md` |
+| Dependencies (morph.nvim pin) / release | `.agents/rules/dependencies.md` |
+| Reproduce a failure | `.agents/rules/debugging.md` |
+
+## Native commands (no nvim-forge required)
+
+```bash
+lx sync --lua-version 5.1
+nvim --headless -u tests/minimal_init.lua -l tests/smoke.lua
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+nvim -l scripts/dev.lua --headless
+nvim --headless -u tests/minimal_init.lua -c "checkhealth {{ namespace }}" -c "qa!"
+stylua --check .
+selene .
+```
+
+## Documentation, build and delivery rules
+
+- Update help/README for user-visible changes. After help edits run
+  `nvim-forge docs`, review and commit `doc/tags` together with the help
+  change, then run `nvim-forge docs --check` (read-only; missing/stale tags
+  report `helptags_missing` / `helptags_outdated`).
+- `nvim-forge build` writes `<package>-<version>-1.rockspec` to the project
+  root during validation (absent becomes present on success; custom content is
+  preserved byte-for-byte with `existing_rockspec_preserved`; failure
+  restores/removes with no residue; symlinks are refused). Delivery builds use an isolated copy and collect artifacts only
+  from `dist/`; do not commit root generated files by default, batch-delete, or
+  `.gitignore` all `*.rockspec`.
+- Keep build success, `--verify-install`, and publish eligibility distinct.
+  Install verification executes for LuaRocks-capable templates; Git-only `tui`
+  reports `verify_install: skipped` (`verify_install_skipped`,
+  `luarocks_publishable: false`) and is never a passed check. `publish
+  --dry-run` reports `luarocks` `blocked` for Git-only projects; replacing the
+  `OWNER` placeholder (`source_owner_placeholder`) is a separate warning and
+  does not lift that restriction.
+
+## Completion criteria
+
+1. Panel opens a valid floating window with a scratch buffer rendered via
+   morph.nvim; config validation rejects unknown/invalid options; setup is
+   idempotent and re-renders an open panel.
+2. Keymaps (`+`, `<CR>`, `-`, `r`, `q`) perform real state/buffer updates;
+   buffer lines and status snapshot match.
+3. Close path (API, `q`, external `WinClosed`) unmounts morph, restores
+   buffer-local keymaps, clears extmarks, deletes autocmd group/window/buffer;
+   repeated open/close leaves no residual global keymaps or buffers.
+4. Unit/integration/ui suites (including screen text vs reference screenshot)
+   pass via `scripts/test.lua`; intentional screen changes update the baseline
+   only with `NVIM_FORGE_UPDATE_SCREENSHOTS=1`.
+5. `morph.nvim` remains a pinned Git dependency (`v0.2.4`); no vendoring, no
+   nvelope, and no LuaRocks publish claims.
+
+## Debugging and MCP
+
+Native debugging: `.agents/rules/debugging.md`; native tests and
+`scripts/dev.lua` work without MCP or optional tools. If project MCP configs
+and upstream skills are installed, client trust and tool verification are still
+required inside the client. When authorized, use `nvim-pilot` to connect,
+`nvim-plugin-dev` to reproduce a plugin fix in an isolated instance and
+`nvim-debug` for read-only working-instance diagnosis; otherwise follow the
+native rules and the project scenario when present, and report automation as
+unverified. This project never contains the global `nvim-forge` skill.

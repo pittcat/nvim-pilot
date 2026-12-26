@@ -1,0 +1,58 @@
+local config = require("{{ namespace }}.config")
+local framing = require("{{ namespace }}.framing")
+local client = require("{{ namespace }}.client")
+
+local M = {}
+
+M._initialized = false
+M.config = vim.deepcopy(config.defaults)
+M.framing = framing
+M.ERRORS = client.ERRORS
+
+function M.setup(opts)
+  M.config = config.resolve(opts)
+  M._initialized = true
+  return M.config
+end
+
+function M.new_client(opts)
+  if not M._initialized then
+    M.setup(nil)
+  end
+  local merged = vim.tbl_deep_extend(
+    "force",
+    { timeout_ms = M.config.timeout_ms, max_frame_bytes = M.config.max_frame_bytes },
+    opts or {}
+  )
+  return client.new(merged)
+end
+
+function M.status()
+  if not M._initialized then
+    M.setup(nil)
+  end
+  return {
+    name = "{{ project_name }}",
+    version = "{{ version }}",
+    initialized = M._initialized,
+    timeout_ms = M.config.timeout_ms,
+    max_frame_bytes = M.config.max_frame_bytes,
+    lua = (rawget(_G, "jit") and rawget(_G, "jit").version) or _VERSION,
+  }
+end
+
+function M.show()
+  local info = M.status()
+  local lines = {
+    ("{{ project_name }} v%s (local JSON-RPC 2.0 stdio client)"):format(info.version),
+    ("initialized: %s"):format(tostring(info.initialized)),
+    ("timeout_ms: %d"):format(info.timeout_ms),
+    ("max_frame_bytes: %d"):format(info.max_frame_bytes),
+    ("lua: %s"):format(info.lua),
+    "create a client with require('{{ namespace }}').new_client({ argv = { ... } })",
+  }
+  vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  return info
+end
+
+return M

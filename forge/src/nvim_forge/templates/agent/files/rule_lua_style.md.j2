@@ -1,0 +1,15 @@
+# Lua style and compatibility — {{ project_name }}
+
+- Target LuaJIT 2.1 / Lua 5.1 syntax (no `//`, bitwise operators,
+  `table.unpack`, `goto`-dependent flow or Lua 5.2+ stdlib assumptions).
+- Use `vim.uv` (not `vim.loop`), `vim.schedule`, `vim.wait`, `vim.json`; target
+  Neovim >= {{ min_nvim }}.
+- 2-space indentation, double quotes, max width 100 (`stylua.toml`). Optional
+  `stylua --check .` / `selene .`.
+- Modules return tables; declare locals; `snake_case` functions/fields.
+- Validate config/prompt/subscriber arguments early with clear
+  `{{ namespace }}...` errors (`error(msg, 3)`); unknown options are rejected.
+- Treat transport/subscriber failures defensively: emit structured error
+  events and clean up instead of throwing from uv callbacks.
+- Copy tables when crossing API boundaries (`snapshot`, `last_error`, events)
+  so callers cannot mutate internal state.

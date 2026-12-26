@@ -1,0 +1,60 @@
+name: Setup nvim-forge tools
+description: Install pinned Neovim, Lux, StyLua and optional nvim-pilot into RUNNER_TEMP.
+inputs:
+  nvim-version:
+    description: Pinned Neovim release version (without leading v).
+    required: true
+  with-mcp:
+    description: Install or link nvim-pilot at the pinned git revision.
+    required: false
+    default: "false"
+  uv-version:
+    description: Pinned uv version used in cache keys.
+    required: false
+    default: "0.11.7"
+  lux-version:
+    description: Pinned Lux version used in cache keys.
+    required: false
+    default: "0.55.10"
+  stylua-version:
+    description: Pinned StyLua version used in cache keys.
+    required: false
+    default: "2.7.0"
+  nvim-pilot-rev:
+    description: Pinned nvim-pilot git revision.
+    required: false
+    default: "1442a7b50cafbdbaa0bb31f07238ffdfba1756a8"
+runs:
+  using: composite
+  steps:
+    - name: Cache tool binaries and uv cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ runner.temp }}/tools
+          ~/.cache/uv
+          ~/.cargo/registry
+          ~/.cargo/git
+        key: tools-${{ runner.os }}-${{ runner.arch }}-uv-${{ inputs.uv-version }}-nvim-${{ inputs.nvim-version }}-lux-${{ inputs.lux-version }}-stylua-${{ inputs.stylua-version }}-mcp-${{ inputs.with-mcp }}-${{ hashFiles('uv.lock', '**/lux.lock') }}
+
+    - name: Install pinned tools (Linux and macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        NVIM_VERSION: ${{ inputs.nvim-version }}
+        WITH_MCP: ${{ inputs.with-mcp }}
+        LUX_VERSION: ${{ inputs.lux-version }}
+        STYLUA_VERSION: ${{ inputs.stylua-version }}
+        NVIM_PILOT_REV: ${{ inputs.nvim-pilot-rev }}
+      run: bash .github/scripts/install-tools.sh
+
+    - name: Install pinned tools (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        NVIM_VERSION: ${{ inputs.nvim-version }}
+        WITH_MCP: ${{ inputs.with-mcp }}
+        LUX_VERSION: ${{ inputs.lux-version }}
+        STYLUA_VERSION: ${{ inputs.stylua-version }}
+        NVIM_PILOT_REV: ${{ inputs.nvim-pilot-rev }}
+      run: pwsh -NoProfile -File .github/scripts/install-tools.ps1

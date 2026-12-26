@@ -1,0 +1,24 @@
+# Dependency rules — {{ project_name }}
+
+{% include "shared/files/dependency_policy.md.j2" %}
+
+- Runtime Lua dependencies: none by default; uses Neovim built-ins (`vim.uv`,
+  `vim.json`). Do not require Python, uv or nvim-forge at runtime.
+- Lux (`lx`) manages dependencies/test deps and rockspec generation:
+  ```bash
+  lx sync --lua-version 5.1
+  lx add <rock>@<constraint>
+  ```
+- `mini-nvim` v0.18.0 is a pinned Git **test-only** dependency in
+  `[test_dependencies]`; never ship it as a runtime dependency.
+- Commit `lux.toml` and `lux.lock`; never commit `.lux/`.
+- Default transports are local fixture and local `scripts/mock_agent_cli.lua`;
+  no network, model API key or commercial Agent account is required. External
+  Agent integration is an explicit registered transport chosen by the user.
+- Before releasing a rockspec, replace the `OWNER` placeholder in
+  `[source]`, commit, tag `v{{ version }}`, run
+  `lx generate-rockspec --lua-version 5.1 --version {{ version }}` and verify
+  package/modules/runtime dependencies. Git dependencies cannot be published
+  to luarocks.org; do not add them as runtime dependencies for LuaRocks.
+- Consumers install via Git/pack or built rockspec; native C modules must match
+  Lua 5.1/LuaJIT ABI.

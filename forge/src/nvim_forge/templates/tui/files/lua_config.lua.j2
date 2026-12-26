@@ -1,0 +1,59 @@
+local M = {}
+
+M.defaults = {
+  title = "{{ project_name }}",
+  width = 62,
+  height = 8,
+  initial_count = 0,
+}
+
+local function validate_int(value, name, minimum)
+  if type(value) ~= "number" or value ~= math.floor(value) or value < minimum then
+    error(("{{ namespace }}.setup: option %q must be an integer >= %d"):format(name, minimum), 3)
+  end
+end
+
+function M.validate(opts)
+  if opts == nil then
+    return {}
+  end
+  if type(opts) ~= "table" then
+    error(("{{ namespace }}.setup: expected a table, got %s"):format(type(opts)), 3)
+  end
+  for key, value in pairs(opts) do
+    local default = M.defaults[key]
+    if default == nil then
+      error(("{{ namespace }}.setup: unknown option %q"):format(tostring(key)), 3)
+    end
+    if type(value) ~= type(default) then
+      error(
+        ("{{ namespace }}.setup: option %q must be %s, got %s"):format(
+          tostring(key),
+          type(default),
+          type(value)
+        ),
+        3
+      )
+    end
+    if key == "title" and value == "" then
+      error("{{ namespace }}.setup: option 'title' must not be empty", 3)
+    end
+  end
+  if opts.width ~= nil then
+    validate_int(opts.width, "width", 20)
+  end
+  if opts.height ~= nil then
+    validate_int(opts.height, "height", 4)
+  end
+  if opts.initial_count ~= nil then
+    validate_int(opts.initial_count, "initial_count", -1000000)
+  end
+  return opts
+end
+
+function M.resolve(opts)
+  local validated = M.validate(opts)
+  return vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), validated)
+end
+
+return M

@@ -1,0 +1,246 @@
+{
+  "schema_version": "1",
+  "id": "agent",
+  "description": "Replaceable-transport agent session with streaming events, state machine, cancellation and native streaming UI",
+  "min_nvim": "0.10.0",
+  "lua": ">=5.1",
+  "entry_module": "{{ namespace }}",
+  "capabilities": [
+    "streaming",
+    "replaceable-transport",
+    "session-state-machine",
+    "cancellation",
+    "mock-cli-fixture",
+    "streaming-ui",
+    "native-tests",
+    "mini.test"
+  ],
+  "requirements": {
+    "tools": [
+      "nvim",
+      "lx"
+    ],
+    "network": "none (default fixture/mock CLI, no API keys)",
+    "git": "optional",
+    "nvim_pilot": "default",
+    "runtime_lua_dependencies": [],
+    "test_lua_dependencies": [
+      {
+        "name": "mini-nvim",
+        "git": "github:echasnovski/mini.nvim",
+        "version": "v0.18.0"
+      }
+    ]
+  },
+  "features": {
+    "plugin_entry": true,
+    "command": true,
+    "healthcheck": true,
+    "pure_lua": false,
+    "tui": false,
+    "streaming": true,
+    "streaming_ui": true,
+    "transports": [
+      "fixture",
+      "cli"
+    ],
+    "jsonrpc": false,
+    "runtime_dependencies": [],
+    "consumer_install": [
+      "git"
+    ]
+  },
+  "files": [
+    {
+      "source": "files/lux.toml.j2",
+      "output": "lux.toml",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/gitignore.j2",
+      "output": ".gitignore",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/luarc.json.j2",
+      "output": ".luarc.json",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/stylua.toml.j2",
+      "output": "stylua.toml",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/selene.toml.j2",
+      "output": "selene.toml",
+      "role": "config"
+    },
+    {
+      "source": "files/readme.md.j2",
+      "output": "README.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/agents.md.j2",
+      "output": "AGENTS.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/agents.md.j2",
+      "output": "CLAUDE.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_architecture.md.j2",
+      "output": ".agents/rules/architecture.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_lua_style.md.j2",
+      "output": ".agents/rules/lua-style.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_neovim_api.md.j2",
+      "output": ".agents/rules/neovim-api.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_dependencies.md.j2",
+      "output": ".agents/rules/dependencies.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_testing.md.j2",
+      "output": ".agents/rules/testing.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_debugging.md.j2",
+      "output": ".agents/rules/debugging.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/lua_init.lua.j2",
+      "output": "lua/{{ namespace }}/init.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/lua_config.lua.j2",
+      "output": "lua/{{ namespace }}/config.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/lua_transport.lua.j2",
+      "output": "lua/{{ namespace }}/transport.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/lua_session.lua.j2",
+      "output": "lua/{{ namespace }}/session.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/lua_ui.lua.j2",
+      "output": "lua/{{ namespace }}/ui.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/lua_health.lua.j2",
+      "output": "lua/{{ namespace }}/health.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "files/plugin.lua.j2",
+      "output": "plugin/{{ namespace }}.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "shared/files/tests_minimal_init.lua.j2",
+      "output": "tests/minimal_init.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_dependencies.lua.j2",
+      "output": "scripts/lib/dependencies.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_test.lua.j2",
+      "output": "scripts/test.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_dev.lua.j2",
+      "output": "scripts/dev.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/scripts_mock_agent_cli.lua.j2",
+      "output": "scripts/mock_agent_cli.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_unit_config.lua.j2",
+      "output": "tests/unit/test_config.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_unit_session.lua.j2",
+      "output": "tests/unit/test_session.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_integration_stream_ui.lua.j2",
+      "output": "tests/integration/test_stream_ui.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/scenario_stream.md.j2",
+      "output": "tests/scenarios/stream.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_smoke.lua.j2",
+      "output": "tests/smoke.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/doc.txt.j2",
+      "output": "doc/{{ namespace }}.txt",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_verify.lua.j2",
+      "output": "scripts/verify.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_verify_managers.lua.j2",
+      "output": "scripts/verify/managers.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/scripts_verify_feature.lua.j2",
+      "output": "scripts/verify/feature.lua",
+      "role": "engineering"
+    }
+  ],
+  "mcp_files": [
+    ".mcp.json",
+    ".codex/config.toml"
+  ],
+  "mcp_skill_dirs": [
+    ".agents/skills",
+    ".claude/skills"
+  ],
+  "rules": [
+    ".agents/rules/architecture.md",
+    ".agents/rules/lua-style.md",
+    ".agents/rules/neovim-api.md",
+    ".agents/rules/dependencies.md",
+    ".agents/rules/testing.md",
+    ".agents/rules/debugging.md"
+  ]
+}

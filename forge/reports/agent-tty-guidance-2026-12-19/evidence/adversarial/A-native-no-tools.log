@@ -1,0 +1,22 @@
+=== Acme-Tui.nvim
+agent-tty absent
+nvim-mcp absent
+[1mTotal number of cases:[0m 7
+[1mTotal number of groups:[0m 3
+
+tests/unit/test_config.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/integration/test_panel.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/ui/test_panel_ui.lua: [1;32mo[0m
+
+[1mFails (0) and Notes (0)[0m
+=== beta_agent
+agent-tty absent
+nvim-mcp absent
+[1mTotal number of cases:[0m 13
+[1mTotal number of groups:[0m 3
+
+tests/unit/test_config.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/unit/test_session.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m
+tests/integration/test_stream_ui.lua: [1;32mo[0m[1;32mo[0m[1;32mo[0m[1;32mo[0m
+
+[1mFails (0) and Notes (0)[0m

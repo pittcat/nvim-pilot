@@ -1,0 +1,240 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local session_mod = require(namespace .. ".session")
+local transport_mod = require(namespace .. ".transport")
+
+local STATES = session_mod.STATES
+
+local function wait_for(condition, timeout_ms)
+  return vim.wait(timeout_ms or 1000, condition, 5)
+end
+
+local function event_types(session)
+  local types = {}
+  for _, event in ipairs(session.events) do
+    types[#types + 1] = event.type
+  end
+  return types
+end
+
+local T = MiniTest.new_set()
+
+T["fixture stream transitions and completes with state events"] = function()
+  local session = session_mod.new({
+    transport = "fixture",
+    chunks = { "hello", " ", "world" },
+    delay_ms = 1,
+    timeout_ms = 1000,
+  })
+  local seen_states = {}
+  session:subscribe(function(event)
+    if event.type == "state" then
+      seen_states[#seen_states + 1] = event.state
+    end
+  end)
+  session:start("hi")
+  expect.equality(session:state(), STATES.RUNNING)
+  expect.equality(
+    wait_for(function()
+      return session:state() == STATES.COMPLETED
+    end),
+    true
+  )
+  expect.equality(session:response(), "hello world")
+  expect.equality(session:snapshot().prompt, "hi")
+  expect.equality(session:snapshot().message_count, 2)
+  expect.equality(seen_states[1], STATES.RUNNING)
+  expect.equality(seen_states[2], STATES.STREAMING)
+  expect.equality(seen_states[#seen_states], STATES.COMPLETED)
+  local types = event_types(session)
+  local has_chunk, has_done = false, false
+  for _, kind in ipairs(types) do
+    if kind == "chunk" then
+      has_chunk = true
+    elseif kind == "done" then
+      has_done = true
+    end
+  end
+  expect.equality(has_chunk, true)
+  expect.equality(has_done, true)
+  expect.equality(session:close(), true)
+  expect.equality(session:close(), true)
+end
+
+T["cancel stops streaming and ignores later events"] = function()
+  local session = session_mod.new({
+    transport = "fixture",
+    chunks = { "a", "b", "c", "d" },
+    delay_ms = 30,
+    timeout_ms = 2000,
+  })
+  session:start("cancel me")
+  expect.equality(
+    wait_for(function()
+      return session:state() == STATES.STREAMING
+    end),
+    true
+  )
+  expect.equality(session:cancel("user cancel"), true)
+  expect.equality(session:state(), STATES.CANCELLED)
+  local count_after_cancel = #session.events
+  local response_after_cancel = session:response()
+  vim.wait(120, function()
+    return false
+  end)
+  expect.equality(session:state(), STATES.CANCELLED)
+  expect.equality(#session.events, count_after_cancel)
+  expect.equality(session:response(), response_after_cancel)
+  local has_cancelled = false
+  for _, event in ipairs(session.events) do
+    if event.type == "cancelled" then
+      has_cancelled = true
+      expect.equality(event.reason, "user cancel")
+    end
+  end
+  expect.equality(has_cancelled, true)
+  expect.equality(session:cancel("again"), false)
+  session:close()
+end
+
+T["provider failure transitions to failed with error event"] = function()
+  local session = session_mod.new({
+    transport = "fixture",
+    chunks = { "a", "b" },
+    delay_ms = 1,
+    fail_at = 0,
+    fail_message = "simulated provider failure",
+    timeout_ms = 1000,
+  })
+  session:start("will fail")
+  expect.equality(
+    wait_for(function()
+      return session:state() == STATES.FAILED
+    end),
+    true
+  )
+  expect.equality(session:response(), "")
+  local last = session:last_error()
+  expect.equality(last.code, "fixture_error")
+  expect.equality(last.message, "simulated provider failure")
+  local has_error = false
+  for _, event in ipairs(session.events) do
+    if event.type == "error" then
+      has_error = true
+      expect.equality(event.message, "simulated provider failure")
+    end
+  end
+  expect.equality(has_error, true)
+  session:close()
+end
+
+T["timeout fails the session and stops the transport"] = function()
+  local session = session_mod.new({
+    transport = "fixture",
+    chunks = { "late" },
+    delay_ms = 100,
+    timeout_ms = 25,
+  })
+  session:start("too slow")
+  expect.equality(
+    wait_for(function()
+      return session:state() == STATES.FAILED
+    end),
+    true
+  )
+  expect.equality(session:last_error().code, "timeout")
+  expect.equality(session:last_error().message:find("timed out", 1, true) ~= nil, true)
+  local events_after = #session.events
+  vim.wait(150, function()
+    return false
+  end)
+  expect.equality(#session.events, events_after)
+  expect.equality(session:response(), "")
+  session:close()
+end
+
+T["repeated sessions close transports and clear subscribers"] = function()
+  local counts = { started = 0, closed = 0, cancelled = 0 }
+  transport_mod.register("counting_test", function()
+    local transport = {}
+    function transport:start(_prompt, emit)
+      counts.started = counts.started + 1
+      emit({ type = "chunk", text = "x" })
+      emit({ type = "done" })
+    end
+    function transport:cancel()
+      counts.cancelled = counts.cancelled + 1
+    end
+    function transport:close()
+      counts.closed = counts.closed + 1
+    end
+    return transport
+  end)
+  local observed = {}
+  for index = 1, 3 do
+    local session = session_mod.new({ transport = "counting_test" })
+    local unsubscribe = session:subscribe(function(event)
+      observed[#observed + 1] = { index = index, type = event.type }
+    end)
+    session:start("prompt")
+    expect.equality(
+      wait_for(function()
+        return session:state() == STATES.COMPLETED
+      end),
+      true
+    )
+    expect.equality(session:response(), "x")
+    expect.equality(session:close(), true)
+    expect.equality(session:close(), true)
+    expect.equality(#session.subscribers, 0)
+    unsubscribe()
+  end
+  expect.equality(counts.started, 3)
+  expect.equality(counts.closed, 3)
+  expect.equality(counts.cancelled, 0)
+  expect.equality(#observed > 0, true)
+
+  local hanging = {}
+  transport_mod.register("hanging_test", function()
+    local transport = {}
+    function transport:start(_prompt, emit)
+      emit({ type = "chunk", text = "partial" })
+    end
+    function transport:cancel()
+      hanging.cancelled = (hanging.cancelled or 0) + 1
+    end
+    function transport:close()
+      hanging.closed = (hanging.closed or 0) + 1
+    end
+    return transport
+  end)
+  local session = session_mod.new({ transport = "hanging_test" })
+  session:start("hang")
+  expect.equality(session:state(), STATES.STREAMING)
+  session:close()
+  expect.equality(session:state(), STATES.CANCELLED)
+  expect.equality(hanging.cancelled, 1)
+  expect.equality(hanging.closed, 1)
+  session:close()
+  expect.equality(hanging.cancelled, 1)
+  transport_mod.unregister("counting_test")
+  transport_mod.unregister("hanging_test")
+end
+
+T["invalid start inputs are rejected clearly"] = function()
+  local session = session_mod.new({ transport = "fixture", chunks = { "x" }, delay_ms = 50 })
+  expect.error(function()
+    session:start("")
+  end, "prompt must be")
+  session:start("first")
+  expect.error(function()
+    session:start("second")
+  end, "already running")
+  session:close()
+  expect.error(function()
+    session:start("after close")
+  end, "session is closed")
+end
+
+return T

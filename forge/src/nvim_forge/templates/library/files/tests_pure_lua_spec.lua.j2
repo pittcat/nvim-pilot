@@ -1,0 +1,78 @@
+-- Standalone pure-Lua spec (Lua 5.1 / LuaJIT / Neovim -l). Does not use `vim`.
+-- Run: lua tests/pure_lua_spec.lua
+-- Or:  nvim --headless -u NONE -l tests/pure_lua_spec.lua
+local source = debug.getinfo(1, "S").source
+if source:sub(1, 1) == "@" then
+  source = source:sub(2)
+end
+local root = source:gsub("[/\\]tests[/\\][^/\\]+$", "")
+if root == source or root == "" then
+  root = "."
+end
+package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
+
+local library = require("{{ namespace }}")
+
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+local function check_equal(actual, expected, message)
+  if actual ~= expected then
+    failures[#failures + 1] = message
+      .. " (expected "
+      .. tostring(expected)
+      .. ", got "
+      .. tostring(actual)
+      .. ")"
+  end
+end
+local function check_error(fn, fragment, message)
+  local ok, err = pcall(fn)
+  if ok then
+    failures[#failures + 1] = message .. " (expected error)"
+  elseif fragment and not tostring(err):find(fragment, 1, true) then
+    failures[#failures + 1] = message .. " (unexpected error: " .. tostring(err) .. ")"
+  end
+end
+
+check_equal(library.version(), "{{ version }}", "version")
+check_equal(library.normalize_text("  A   B  "), "A   B", "normalize default")
+check_equal(
+  library.normalize_text("  A   B  ", { collapse_whitespace = true, lower = true }),
+  "a b",
+  "normalize collapse+lower"
+)
+check_equal(library.normalize_text(" x ", { trim = false }), " x ", "normalize trim=false")
+check_error(function()
+  library.normalize_text(1)
+end, "text must be a string", "normalize rejects number")
+check_error(function()
+  library.normalize_text("x", { nope = true })
+end, "unknown option", "normalize rejects unknown option")
+
+check_equal(library.clamp(5, 0, 10), 5, "clamp inside")
+check_equal(library.clamp(-3, -2, 2), -2, "clamp min")
+check_equal(library.clamp(7, -2, 2), 2, "clamp max")
+check_error(function()
+  library.clamp(5, 2, 1)
+end, "must not exceed", "clamp invalid range")
+
+local chunks = library.chunk({ "a", "b", "c" }, 2)
+check_equal(#chunks, 2, "chunk count")
+check_equal(#chunks[2], 1, "chunk tail size")
+check_equal(chunks[2][1], "c", "chunk tail value")
+check_error(function()
+  library.chunk({ 1 }, 0)
+end, "positive integer", "chunk rejects size 0")
+
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("pure lua spec failure: " .. message .. "\n")
+  end
+  os.exit(1)
+end
+io.stdout:write("pure lua spec: ok\n")
+io.stdout:flush()

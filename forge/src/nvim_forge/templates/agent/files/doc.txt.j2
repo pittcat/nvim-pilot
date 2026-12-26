@@ -1,0 +1,93 @@
+*{{ namespace }}.txt*                         {{ project_name }} documentation
+
+==============================================================================
+CONTENTS                                             *{{ namespace }}-contents*
+
+1. Overview ......................................... |{{ namespace }}-overview|
+2. Setup ............................................ |{{ namespace }}-setup|
+3. Session API ...................................... |{{ namespace }}-session|
+4. Transports ....................................... |{{ namespace }}-transport|
+5. Commands ......................................... |{{ namespace }}-commands|
+6. Installation and verification ..................... |{{ namespace }}-install|
+
+==============================================================================
+1. Overview                                             *{{ namespace }}-overview*
+
+{{ project_name }} provides replaceable-transport streaming agent sessions with
+a state machine (idle -> running -> streaming -> completed|cancelled|failed),
+timeout, cancellation, deterministic local fixture/mock CLI transports and a
+native streaming floating UI. No commercial Agent, API key or network is
+required. Requires Neovim >= {{ min_nvim }} (LuaJIT).
+
+==============================================================================
+2. Setup                                                 *{{ namespace }}-setup*
+
+`require("{{ namespace }}").setup(opts)`
+
+Options: `transport` (default "fixture"), `chunks` (non-empty array of
+strings), `delay_ms` (integer >= 0), `timeout_ms` (integer >= 1),
+`default_prompt` (non-empty string), `ui_width` (integer >= 20, default 64),
+`ui_height` (integer >= 6, default 12). Unknown keys/wrong types raise errors.
+
+==============================================================================
+3. Session API                                        *{{ namespace }}-session*
+
+`new_session(opts)` -> Session
+`start(prompt?, opts?)` -> Session (also stored as active session)
+`cancel(reason?)` -> boolean
+`open_ui(session?)`, `close_ui()`, `close()`, `status()`, `show()`
+`register_transport(name, factory)`, `transports()`
+
+Session methods: `start(prompt)` returns self, `cancel(reason)` returns bool,
+`close()` idempotent, `state()`, `is_running()`, `response()`,
+`last_error()`, `snapshot()`, `subscribe(fn)` -> unsubscribe function.
+
+Events: `state`, `message`, `chunk`, `done`, `error`, `cancelled`.
+Timeout error code is `timeout`; cancelled error code/event includes reason.
+
+==============================================================================
+4. Transports                                       *{{ namespace }}-transport*
+
+Transport factory returns `{ start(prompt, emit), cancel(), close() }`.
+
+Built-in `fixture` options: `chunks`, `delay_ms`, `fail_at` (number of chunks
+to emit before failing; 0 fails immediately), `fail_message`. Built-in `cli` options: `argv` array spawning a local
+command speaking newline-delimited JSON events; included mock:
+`nvim --headless -u NONE -l scripts/mock_agent_cli.lua [--delay-ms N] [--fail]`.
+
+==============================================================================
+5. Commands                                           *{{ namespace }}-commands*
+
+:{{ command_name }}                                            *:{{ command_name }}*
+  Toggles the streaming UI (starts a default fixture session if needed).
+
+UI keys: `q` closes UI, `c` cancels active session.
+
+==============================================================================
+6. Installation and verification                      *{{ namespace }}-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository (and pinned
+`morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
+vim-plug declarations before `plug#end()`, and configure `setup(...)` after
+`plug#end()` for plugin templates. First use: run the generated user command and configuration. Consumers need
+only Neovim >= {{ min_nvim }} (plus the pinned runtime dependency for tui).
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Release evidence: capture both managers' git reports
+and run `scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:

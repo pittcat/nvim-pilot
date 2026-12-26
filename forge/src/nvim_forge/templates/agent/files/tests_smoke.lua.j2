@@ -1,0 +1,43 @@
+local namespace = "{{ namespace }}"
+local loaded, plugin = pcall(require, namespace)
+if not loaded then
+  io.stderr:write("smoke failure: cannot require " .. namespace .. ": " .. tostring(plugin) .. "\n")
+  os.exit(1)
+end
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+local session = plugin.new_session({
+  transport = "fixture",
+  chunks = { "smoke" },
+  delay_ms = 0,
+  timeout_ms = 500,
+})
+session:start("smoke prompt")
+vim.wait(500, function()
+  return session:state() == "completed"
+end, 10)
+check(session:state() == "completed", "session should complete")
+check(session:response() == "smoke", "response mismatch")
+local ok_ui, ui_state = pcall(plugin.open_ui, session)
+check(ok_ui, "open_ui failed: " .. tostring(ui_state))
+if ok_ui then
+  check(ui_state.open == true, "ui should be open")
+  plugin.close_ui()
+  check(require(namespace .. ".ui").is_open() == false, "ui should close")
+end
+plugin.close()
+local status = plugin.status()
+check(status.name == "{{ project_name }}", "status name")
+check(#status.transports >= 2, "transports missing")
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("smoke failure: " .. message .. "\n")
+  end
+  os.exit(1)
+end
+io.stdout:write("smoke: ok\n")
+io.stdout:flush()

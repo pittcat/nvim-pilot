@@ -1,0 +1,52 @@
+SID=01MAGX34M2YF082HN2JYRZMNY2
+~                 │Deterministic fixture response                                  │
+~                 │--- last event ---                                              │
+~                 │done                                                            │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1           All
+wait_rc=0
+--- current
+~                 │hello agent                                                     │
+~                 │--- response ---                                                │
+~                 │Deterministic fixture response                                  │
+~                 │--- last event ---                                              │
+~                 │done                                                            │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1           All
+PASS state: completed | transport: fixture
+PASS Deterministic
+PASS fixture
+PASS response
+PASS last event
+PASS done
+PASS close: floating UI gone
+~
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All

@@ -1,0 +1,78 @@
+local M = {}
+
+M.defaults = {
+  transport = "fixture",
+  chunks = { "Deterministic", " ", "fixture", " ", "response" },
+  delay_ms = 5,
+  timeout_ms = 5000,
+  default_prompt = "hello agent",
+  ui_width = 64,
+  ui_height = 12,
+}
+
+local function validate_int(value, name, minimum)
+  if type(value) ~= "number" or value ~= math.floor(value) or value < minimum then
+    error(("{{ namespace }}.setup: option %q must be an integer >= %d"):format(name, minimum), 3)
+  end
+end
+
+function M.validate(opts)
+  if opts == nil then
+    return {}
+  end
+  if type(opts) ~= "table" then
+    error(("{{ namespace }}.setup: expected a table, got %s"):format(type(opts)), 3)
+  end
+  for key, value in pairs(opts) do
+    local default = M.defaults[key]
+    if default == nil then
+      error(("{{ namespace }}.setup: unknown option %q"):format(tostring(key)), 3)
+    end
+    if type(value) ~= type(default) then
+      error(
+        ("{{ namespace }}.setup: option %q must be %s, got %s"):format(
+          tostring(key),
+          type(default),
+          type(value)
+        ),
+        3
+      )
+    end
+  end
+  if opts.transport ~= nil and opts.transport == "" then
+    error("{{ namespace }}.setup: option 'transport' must not be empty", 3)
+  end
+  if opts.chunks ~= nil then
+    if #opts.chunks == 0 then
+      error("{{ namespace }}.setup: option 'chunks' must not be empty", 3)
+    end
+    for index, chunk in ipairs(opts.chunks) do
+      if type(chunk) ~= "string" then
+        error(("{{ namespace }}.setup: invalid chunks[%d]"):format(index), 3)
+      end
+    end
+  end
+  if opts.delay_ms ~= nil then
+    validate_int(opts.delay_ms, "delay_ms", 0)
+  end
+  if opts.timeout_ms ~= nil then
+    validate_int(opts.timeout_ms, "timeout_ms", 1)
+  end
+  if opts.default_prompt ~= nil and opts.default_prompt == "" then
+    error("{{ namespace }}.setup: option 'default_prompt' must not be empty", 3)
+  end
+  if opts.ui_width ~= nil then
+    validate_int(opts.ui_width, "ui_width", 20)
+  end
+  if opts.ui_height ~= nil then
+    validate_int(opts.ui_height, "ui_height", 6)
+  end
+  return opts
+end
+
+function M.resolve(opts)
+  local validated = M.validate(opts)
+  return vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), validated)
+end
+
+return M

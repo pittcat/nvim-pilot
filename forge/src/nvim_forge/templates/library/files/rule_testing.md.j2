@@ -1,0 +1,49 @@
+# Testing rules — {{ project_name }}
+
+{% include "shared/files/rule_testing_common.md.j2" %}
+
+## Test stack
+
+- `mini.test` (pinned Lux test dependency, `mini.nvim` v0.18.0) runs the
+  Neovim unit suite. Native entry: `scripts/test.lua`.
+- `tests/pure_lua_spec.lua` is a standalone pure Lua spec that runs without
+  Neovim and without `vim` (Lua 5.1 interpreter) and is also executed by
+  Neovim's LuaJIT via `nvim -l`.
+- `tests/smoke.lua` is a small Neovim smoke check.
+
+## Native commands (project root, no nvim-forge needed)
+
+```bash
+lx sync --lua-version 5.1
+lua tests/pure_lua_spec.lua
+nvim --headless -u NONE -l tests/pure_lua_spec.lua
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit \
+  --report /tmp/{{ namespace }}-report.json
+nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+```
+
+Exit codes from `scripts/test.lua`: `0` pass, `1` failure/empty, `2` bad args,
+`3` missing `mini.test` (run `lx sync --lua-version 5.1`).
+
+## What to cover
+
+- Unit (`tests/unit/test_library.lua`): deterministic outputs, defaults and
+  option combinations, duplicate calls, input immutability, boundary errors
+  (wrong types, unknown options, NaN/infinity, invalid ranges, non-array/list
+  collisions), idempotency.
+- Pure Lua spec: core behavior plus error fragments, executed under a real
+  Lua 5.1 runtime and Neovim LuaJIT.
+- Smoke: module loads via runtimepath and basic API behavior.
+
+## Rules
+
+- Tests must assert real observable results (return values and error
+  fragments), not file existence.
+- No test depends on user config, working directory accidents, network, or
+  global LuaRocks installs; `tests/minimal_init.lua` loads the project and
+  Lux test dependency tree.
+- Failures must produce non-zero exit codes; never treat empty collections or
+  skipped assertions as pass.
+- For Neovim consumer-side UI/input or rendering behavior, reproduce in an
+  isolated development instance with real input and re-observe the current
+  screen; pure Lua logic stays in mini.test and the standalone spec.

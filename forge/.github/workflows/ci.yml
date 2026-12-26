@@ -1,0 +1,401 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_remote_verify:
+        description: "Run explicit remote HTTPS verification fixture tests"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  UV_VERSION: "0.11.7"
+  LUX_VERSION: "0.55.10"
+  STYLUA_VERSION: "2.7.0"
+  NVIM_PILOT_REV: "1442a7b50cafbdbaa0bb31f07238ffdfba1756a8"
+  # Minimum declared by basic/library/agent/rpc templates; tui declares 0.12.0.
+  NVIM_MIN: "0.10.4"
+  NVIM_TUI_MIN: "0.12.7"
+  NVIM_STABLE: "0.13.0"
+  LAZY_NVIM_REV: "306a05526ada86a7b30af95c5cc81ffba93fef97"
+  PLUG_VIM_REV: "4c4e56b5f7384369927a075804b6a17de7644edd"
+  PLUG_VIM_SHA256: "f2e856512c982063d0f4353744a29208e98fc622a474209e3a022969c974654a"
+  MORPH_NVIM_TAG: "v0.2.4"
+  MORPH_NVIM_REV: "3d3d5ca1dfa52f3bad8cb90c18eb1c2c6baca6ba"
+
+jobs:
+  lint:
+    name: Lint, format and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Cache uv download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-lint-${{ runner.os }}-${{ runner.arch }}-uv-${{ env.UV_VERSION }}-lux-${{ env.LUX_VERSION }}-stylua-${{ env.STYLUA_VERSION }}-${{ hashFiles('uv.lock', '**/lux.lock') }}
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run ty check src tests
+      - name: Check platform CI matrix consistency
+        run: uv run python .github/scripts/check_ci_matrix.py
+
+  python-tests:
+    name: Python tests (Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Cache uv download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-tests-${{ runner.os }}-${{ runner.arch }}-uv-${{ env.UV_VERSION }}-lux-${{ env.LUX_VERSION }}-stylua-${{ env.STYLUA_VERSION }}-${{ hashFiles('uv.lock', '**/lux.lock') }}
+      - run: uv sync --locked
+      - name: Run pure Python and installed CLI tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/python.xml" \
+            tests/unit tests/integration/test_installed_cli.py
+      - name: Enforce no skipped required tests
+        shell: bash
+        run: uv run python .github/scripts/check_junit.py "$RUNNER_TEMP/junit/python.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-python-linux
+          path: ${{ runner.temp }}/junit/*.xml
+          if-no-files-found: error
+
+  build-artifacts:
+    name: Build Python distributions and skill zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Cache uv download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-build-${{ runner.os }}-${{ runner.arch }}-uv-${{ env.UV_VERSION }}-lux-${{ env.LUX_VERSION }}-stylua-${{ env.STYLUA_VERSION }}-${{ hashFiles('uv.lock', '**/lux.lock') }}
+      - run: uv sync --locked
+      - name: Build wheel, sdist and standalone skill zip
+        run: |
+          uv build
+          uv run nvim-forge skill export --output dist/nvim-forge-skill-0.1.0.zip --json
+      - name: Verify distribution resources
+        run: |
+          uv run python - <<'PY'
+          import pathlib, tarfile, zipfile
+          dist = pathlib.Path("dist")
+          wheel = next(dist.glob("nvim_forge-*.whl"))
+          sdist = next(dist.glob("nvim_forge-*.tar.gz"))
+          skill_zip = dist / "nvim-forge-skill-0.1.0.zip"
+          with zipfile.ZipFile(wheel) as z:
+              names = z.namelist()
+              assert "nvim_forge/skills/nvim-forge/SKILL.md" in names
+              for t in ("basic", "library", "tui", "agent", "rpc"):
+                  assert f"nvim_forge/templates/{t}/manifest.json" in names
+          with tarfile.open(sdist) as t:
+              assert any(m.name.endswith("/skills/nvim-forge/SKILL.md") for m in t.getmembers())
+          with zipfile.ZipFile(skill_zip) as z:
+              assert "nvim-forge/SKILL.md" in z.namelist()
+              assert "nvim-forge/.nvim-forge-manifest.json" in z.namelist()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/*
+          if-no-files-found: error
+
+  mcp-binary:
+    name: Build pinned nvim-pilot binary (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache cargo and mcp build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/mcp
+          key: mcp-${{ runner.os }}-${{ runner.arch }}-uv-${{ env.UV_VERSION }}-nvim-${{ env.NVIM_STABLE }}-lux-${{ env.LUX_VERSION }}-stylua-${{ env.STYLUA_VERSION }}-rev-${{ env.NVIM_PILOT_REV }}-${{ hashFiles('uv.lock', '**/lux.lock') }}
+      - name: Build nvim-pilot from pinned revision
+        run: |
+          if [ ! -x "$RUNNER_TEMP/mcp/bin/nvim-pilot" ]; then
+            rustup toolchain install 1.88.0 --profile minimal
+            cargo +1.88.0 install --git https://github.com/pittcat/nvim-pilot \
+              --rev "$NVIM_PILOT_REV" --locked --root "$RUNNER_TEMP/mcp" nvim-pilot
+          fi
+          "$RUNNER_TEMP/mcp/bin/nvim-pilot" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvim-pilot-linux
+          path: ${{ runner.temp }}/mcp/bin/nvim-pilot
+          if-no-files-found: error
+
+  platform-smoke:
+    name: Platform smoke (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14
+          - name: windows-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install pinned tools without MCP
+        uses: ./.github/actions/setup-tools
+        with:
+          nvim-version: ${{ env.NVIM_STABLE }}
+          with-mcp: false
+          uv-version: ${{ env.UV_VERSION }}
+          lux-version: ${{ env.LUX_VERSION }}
+          stylua-version: ${{ env.STYLUA_VERSION }}
+          nvim-pilot-rev: ${{ env.NVIM_PILOT_REV }}
+      - name: Sync locked Python environment
+        shell: bash
+        run: uv sync --locked
+      - name: Record platform tool versions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          {
+            echo "job=platform-${{ matrix.name }}"
+            echo "nvim=$(nvim --version | head -n 1)"
+            echo "lx=$(lx --version | head -n 1)"
+            echo "stylua=$(stylua --version | head -n 1)"
+            echo "python=$(python --version)"
+            echo "mcp=disabled (no-MCP platform smoke)"
+          } | tee "$RUNNER_TEMP/versions-platform-${{ matrix.name }}.txt"
+      - name: Exercise no-MCP generation, sync, isolation and smoke
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/platform"
+          uv run --project "$GITHUB_WORKSPACE" nvim-forge new platform-demo.nvim \
+            --template basic --no-mcp --path "$RUNNER_TEMP/platform" --json
+          cd "$RUNNER_TEMP/platform/platform-demo.nvim"
+          uv run --project "$GITHUB_WORKSPACE" nvim-forge sync --lua-version 5.1 --json
+          uv run --project "$GITHUB_WORKSPACE" nvim-forge test --suite smoke --json
+          uv run --project "$GITHUB_WORKSPACE" nvim-forge dev --headless
+      - name: Run portable Python tests on platform
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/platform-${{ matrix.name }}.xml" \
+            tests/integration/test_installed_cli.py
+      - name: Enforce no skipped required tests
+        shell: bash
+        run: |
+          uv run python .github/scripts/check_junit.py \
+            "$RUNNER_TEMP/junit/platform-${{ matrix.name }}.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-platform-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/junit/*.xml
+            ${{ runner.temp }}/versions-platform-${{ matrix.name }}.txt
+          if-no-files-found: error
+
+  smoke:
+    name: Real tool smoke (${{ matrix.name }})
+    needs: mcp-binary
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-min-nvim-0.10
+            os: ubuntu-latest
+            nvim: "0.10.4"
+            with_mcp: false
+            scope: min
+          - name: linux-tui-min-nvim-0.12
+            os: ubuntu-latest
+            nvim: "0.12.7"
+            with_mcp: true
+            scope: tui
+          - name: linux-full-nvim-stable
+            os: ubuntu-latest
+            nvim: "0.13.0"
+            with_mcp: true
+            scope: full
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Download pinned nvim-pilot binary
+        if: matrix.with_mcp
+        uses: actions/download-artifact@v4
+        with:
+          name: nvim-pilot-linux
+          path: ${{ runner.temp }}/tools/nvim-pilot/bin
+      - name: Ensure nvim-pilot is executable
+        if: matrix.with_mcp
+        shell: bash
+        run: chmod +x "$RUNNER_TEMP/tools/nvim-pilot/bin/nvim-pilot"
+      - name: Install pinned tools
+        uses: ./.github/actions/setup-tools
+        with:
+          nvim-version: ${{ matrix.nvim }}
+          with-mcp: ${{ matrix.with_mcp }}
+          uv-version: ${{ env.UV_VERSION }}
+          lux-version: ${{ env.LUX_VERSION }}
+          stylua-version: ${{ env.STYLUA_VERSION }}
+          nvim-pilot-rev: ${{ env.NVIM_PILOT_REV }}
+      - name: Sync locked Python environment
+        shell: bash
+        run: uv sync --locked
+      - name: Cache pinned verification tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/verify-tools
+          key: verify-tools-${{ runner.os }}-${{ runner.arch }}-lazy-${{ env.LAZY_NVIM_REV }}-plug-${{ env.PLUG_VIM_SHA256 }}-morph-${{ env.MORPH_NVIM_REV }}
+      - name: Fetch pinned plugin-manager verification tools
+        shell: bash
+        run: bash .github/scripts/fetch-verify-tools.sh
+      - name: Record tool versions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          {
+            echo "job=${{ matrix.name }}"
+            echo "nvim=$(nvim --version | head -n 1)"
+            echo "lx=$(lx --version | head -n 1)"
+            echo "stylua=$(stylua --version | head -n 1)"
+            echo "python=$(python --version)"
+            if command -v nvim-pilot >/dev/null 2>&1; then
+              echo "nvim-pilot=$(nvim-pilot --version | head -n 1)"
+            fi
+          } | tee "$RUNNER_TEMP/versions-${{ matrix.name }}.txt"
+      - name: Run real tool tests (min)
+        if: matrix.scope == 'min'
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/min.xml" \
+            tests/integration/test_dev_test_workflow.py \
+            tests/integration/test_installed_cli.py \
+            tests/integration/test_offline_workflows.py
+      - name: Run TUI tests at minimum Neovim (tui)
+        if: matrix.scope == 'tui'
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/tui.xml" \
+            tests/integration/test_templates_real.py -k "tui"
+      - name: Run verification matrix at minimum Neovim (min, non-tui)
+        if: matrix.scope == 'min'
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/verify-min.xml" \
+            tests/integration/test_verify_native.py \
+            tests/integration/test_verify_managers.py -k "not tui"
+      - name: Run TUI verification matrix at minimum Neovim (tui)
+        if: matrix.scope == 'tui'
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/verify-tui.xml" \
+            tests/integration/test_verify_managers.py -k "tui"
+      - name: Run full verification suite (full)
+        if: matrix.scope == 'full'
+        shell: bash
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/full.xml" \
+            tests/unit tests/integration tests/e2e
+      - name: Enforce no skipped required tests
+        shell: bash
+        run: |
+          uv run python .github/scripts/check_junit.py "$RUNNER_TEMP/junit/"*.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/junit/*.xml
+            ${{ runner.temp }}/versions-${{ matrix.name }}.txt
+          if-no-files-found: error
+
+  verify-remote:
+    name: Remote HTTPS verification (explicit)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_remote_verify == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install pinned tools
+        uses: ./.github/actions/setup-tools
+        with:
+          nvim-version: ${{ env.NVIM_STABLE }}
+          with-mcp: false
+          uv-version: ${{ env.UV_VERSION }}
+          lux-version: ${{ env.LUX_VERSION }}
+          stylua-version: ${{ env.STYLUA_VERSION }}
+          nvim-pilot-rev: ${{ env.NVIM_PILOT_REV }}
+      - name: Fetch pinned plugin-manager verification tools
+        shell: bash
+        run: bash .github/scripts/fetch-verify-tools.sh
+      - name: Sync locked Python environment
+        shell: bash
+        run: uv sync --locked
+      - name: Run explicit remote HTTPS verification tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          uv run pytest -q --junitxml="$RUNNER_TEMP/junit/verify-remote.xml" \
+            tests/integration/test_verify_managers.py -k "remote"
+      - name: Enforce no skipped required tests
+        shell: bash
+        run: |
+          uv run python .github/scripts/check_junit.py "$RUNNER_TEMP/junit/verify-remote.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-verify-remote
+          path: ${{ runner.temp }}/junit/verify-remote.xml
+          if-no-files-found: error

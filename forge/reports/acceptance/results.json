@@ -1,0 +1,1589 @@
+{
+  "acceptance_root": "/tmp/nvim-forge-acceptance",
+  "scenarios": {
+    "1-CLEAN-INSTALL": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "--version"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "nvim-forge 0.1.0\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "--help"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "                                       │\n│ bootstrap  Report or plan installation of missing tools; never installs      │\n│            silently.                                                         │\n│ dev        Launch an isolated Neovim development instance for the current    │\n│            project.                                                          │\n│ test       Run the selected real test suites for the current project.        │\n│ check      Run static checks and health checks for the current project.      │\n│ fmt        Format project Lua files (or check formatting with --check).      │\n│ docs       Generate or validate Neovim help documentation.                   │\n│ build      Build local plugin artifacts and an artifact manifest into dist/. │\n│ publish    Prepare publishing; defaults to dry-run and never uploads         │\n│            implicitly.                                                       │\n│ skill      Manage the optional global nvim-forge skill (never runs during    │\n│            new/init).                                                        │\n╰──────────────────────────────────────────────────────────────────────────────╯\n                                                                                \n Exit codes: 0 success; 1 general or not-implemented failure; 2 usage error; 3  \n environment/tool error; 4 test failure; 5 build/publish failure.               \n                                                                                \n\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "doctor",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ative, template-first Lua for exec_lua\"}, {\"name\": \"rewrite-unsafe-nvim-lua\", \"description\": \"Rewrite unsafe or deprecated Neovim Lua into safe templates\"}], \"advice\": null}, \"project\": {\"root\": \"/tmp/nvim-forge-acceptance\", \"detected\": false, \"client_configs\": null, \"skills\": null, \"trust\": \"Client trust/approval must be confirmed inside each client; a static config check cannot prove the MCP server is connected or tools callable.\"}, \"required_ok\": true, \"tested_tool_versions\": {\"nvim\": \"0.13.0-dev (local), minimum 0.10.0\", \"lux\": \"0.55.10\", \"nvim-mcp\": \"0.7.2\"}}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"selene_missing\", \"message\": \"optional tool missing: selene (Static linter for Lua.)\"}, {\"level\": \"warning\", \"code\": \"lua-language-server_missing\", \"message\": \"optional tool missing: lua-language-server (LuaLS language server for editor diagnostics.)\"}, {\"level\": \"warning\", \"code\": \"emmylua_ls_missing\", \"message\": \"optional tool missing: emmylua_ls (EmmyLua language server (alternative to LuaLS).)\"}], \"message\": \"nvim: ok (0.13.0-dev) at /usr/local/bin/nvim\\nlx: ok (lux-cli 0.55.10) at $HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx\\ngit: ok\\nnvim-mcp: ok (nvim-mcp 0.7.2 (sha:\\\"54b3df0fa360e2136af2084729ce6b6ede120f66\\\", build_time:\\\"2026-12-17T06:04:12.895538211+00:00\\\")) skills=ok\\noptional: stylua=ok, selene=missing, lua-language-server=missing, emmylua_ls=missing\\nproject: no generated project detected in current directory\\nresult: required toolchain OK\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "doctor",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 3,
+          "stdout_tail": "ostics\": [{\"level\": \"error\", \"code\": \"nvim_missing\", \"message\": \"Install Neovim >= 0.10 and ensure `nvim` is on PATH or set NVIM_FORGE_NVIM.\"}, {\"level\": \"error\", \"code\": \"lx_missing\", \"message\": \"Install Lux (lx >= 0.55.10) and ensure `lx` is on PATH or set NVIM_FORGE_LX.\"}, {\"level\": \"warning\", \"code\": \"git_missing\", \"message\": \"Git is required when fetching dependencies or initializing repositories.\"}, {\"level\": \"warning\", \"code\": \"stylua_missing\", \"message\": \"optional tool missing: stylua (Formatter used by `nvim-forge fmt` and `lx fmt`.)\"}, {\"level\": \"warning\", \"code\": \"selene_missing\", \"message\": \"optional tool missing: selene (Static linter for Lua.)\"}, {\"level\": \"warning\", \"code\": \"lua-language-server_missing\", \"message\": \"optional tool missing: lua-language-server (LuaLS language server for editor diagnostics.)\"}, {\"level\": \"warning\", \"code\": \"emmylua_ls_missing\", \"message\": \"optional tool missing: emmylua_ls (EmmyLua language server (alternative to LuaLS).)\"}, {\"level\": \"warning\", \"code\": \"nvim_mcp_missing\", \"message\": \"Install nvim-mcp >= 0.7.2 for automatic project client config and skills. Plain native checks work without it; new/init require it unless --no-mcp.\"}], \"message\": \"nvim: missing\\nlx: missing\\ngit: missing\\nnvim-mcp: missing skills=unavailable\\noptional: stylua=missing, selene=missing, lua-language-server=missing, emmylua_ls=missing\\nproject: no generated project detected in current directory\\nresult: required tools missing or incompatible (exit 3)\"}\n"
+        }
+      ],
+      "checks": [
+        "--version ok from clean wheel install",
+        "installed CLI lives outside repository",
+        "--help lists commands",
+        "doctor exits 0 with required tools present",
+        "doctor JSON status ok",
+        "doctor exits 3 when required tools are missing",
+        "missing-tool doctor has error envelope",
+        "doctor reports nvim and lx missing with guidance"
+      ],
+      "evidence": [
+        "reports/acceptance/1-clean-install-doctor.json",
+        "reports/acceptance/1-clean-install-doctor-missing.txt"
+      ]
+    },
+    "2-CREATE-BASIC": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "demo.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/accept work 空间/projects",
+            "--dry-run",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "e\": \"config\"}, {\"path\": \"README.md\", \"role\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/demo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/demo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/demo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/demo.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Would create project demo.nvim at /tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim\\nnamespace: demo | command: :DemoStatus | rock: demo | entry: demo\\nfiles: 27\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "demo.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/accept work 空间/projects",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/demo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/demo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/demo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/demo.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project demo.nvim at /tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim\\nnamespace: demo | command: :DemoStatus | rock: demo | entry: demo\\nfiles: 27\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "demo.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/accept work 空间/projects",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 1,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"target_exists\", \"message\": \"target already exists: /tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim\", \"hint\": \"Choose another name or directory; nvim-forge never overwrites existing projects.\"}, \"message\": null}\n",
+          "stderr_tail": "error: target_exists: target already exists: /tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim\nhint: Choose another name or directory; nvim-forge never overwrites existing projects.\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": "+ mini-nvim v0.18.0-1\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": "Already in sync.\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "tests/minimal_init.lua",
+            "-i",
+            "NONE",
+            "-c",
+            "lua local m=require('demo'); assert(type(m.status)=='function'); io.stdout:write('require-ok')",
+            "-c",
+            "qa!"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": "require-ok"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "dev",
+            "--headless"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": "dev: ready (isolated headless instance exited cleanly)\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "test",
+            "--suite",
+            "all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": " \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects wrong value types\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/integration/test_plugin.lua / command lazily requires the module and notifies status\", \"file\": \"tests/integration/test_plugin.lua\", \"suite\": \"integration\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/integration/test_plugin.lua / setup validates options and is idempotent\", \"file\": \"tests/integration/test_plugin.lua\", \"suite\": \"integration\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/integration/test_plugin.lua / checkhealth reports module and runtime status without errors\", \"file\": \"tests/integration/test_plugin.lua\", \"suite\": \"integration\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/ui/test_status_ui.lua / status buffer reacts to keys and matches the reference screen\", \"file\": \"tests/ui/test_status_ui.lua\", \"suite\": \"ui\", \"state\": \"passed\", \"fails\": [], \"notes\": []}], \"suites\": [{\"name\": \"unit\", \"total\": 7, \"files\": [\"tests/unit/test_config.lua\"], \"passed\": 7}, {\"name\": \"integration\", \"total\": 3, \"files\": [\"tests/integration/test_plugin.lua\"], \"passed\": 3}, {\"name\": \"ui\", \"total\": 1, \"files\": [\"tests/ui/test_status_ui.lua\"], \"passed\": 1}], \"report_error\": null, \"artifacts\": {\"kept\": false, \"dir\": null, \"report\": null, \"log\": null}}, \"diagnostics\": [], \"message\": \"test [all]: passed — 11 passed, 0 failed, 0 skipped (71 ms)\"}\n"
+        }
+      ],
+      "checks": [
+        "dry-run succeeds",
+        "dry-run writes nothing",
+        "new succeeds in unicode/space path",
+        "project written and git initialized",
+        "default MCP configs generated",
+        "upstream skills installed in both dirs (33 files each)",
+        "no project-level Forge skill",
+        "Codex/Claude entrypoints identical",
+        "existing target refused without overwrite",
+        "existing project untouched on refusal",
+        "lx sync creates lockfile",
+        "lockfile stable on second sync",
+        "real Neovim require succeeds",
+        "headless dev starts in isolated environment",
+        "all suites pass on basic project",
+        "11 tests passed including UI"
+      ],
+      "evidence": [
+        "reports/acceptance/2-create-basic.json"
+      ]
+    },
+    "3-DEV-TEST": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/integration/test_dev_test_workflow.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/3-DEV-TEST.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": "......                                                                   [100%]\n6 passed in 5.70s\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "test",
+            "--suite",
+            "unit",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 4,
+          "stdout_tail": " rejects non-table options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects unknown options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects wrong value types\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}], \"suites\": [{\"failed\": 1, \"files\": [\"tests/unit/test_accept_fail.lua\", \"tests/unit/test_config.lua\"], \"name\": \"unit\", \"total\": 8, \"passed\": 7}], \"report_error\": null, \"artifacts\": {\"kept\": false, \"dir\": null, \"report\": null, \"log\": null}}, \"diagnostics\": [{\"level\": \"error\", \"code\": \"test_runner_failed\", \"message\": \"\\u001b[1mTotal number of cases:\\u001b[0m 8 \\u001b[1mTotal number of groups:\\u001b[0m 2  tests/unit/test_accept_fail.lua: \\u001b[1;31mx\\u001b[0m tests/unit/test_config.lua: \\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m\\u001b[1;32mo\\u001b[0m  \\u001b[1mFails (1) and Notes (0)\\u001b[0m  \\u001b[1;31mFAIL\\u001b[0m in tests/unit/test_accept_fail.lua | must fail:   \\u001b[1mFailed expectation for equality\\u001b[0m   Cause: different values   Left:...\"}, {\"level\": \"error\", \"code\": \"test_case_failed\", \"message\": \"tests/unit/test_accept_fail.lua / must fail: \"}], \"message\": \"test [unit]: failed — 7 passed, 1 failed, 0 skipped (9 ms)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "test",
+            "--suite",
+            "unit",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+          "returncode": 0,
+          "stdout_tail": "7}, \"cases\": [{\"name\": \"tests/unit/test_config.lua / defaults are complete\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / validate(nil) returns an empty table\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / resolve returns an independent copy of defaults\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / resolve merges overrides\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects non-table options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects unknown options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects wrong value types\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}], \"suites\": [{\"total\": 7, \"files\": [\"tests/unit/test_config.lua\"], \"passed\": 7, \"name\": \"unit\"}], \"report_error\": null, \"artifacts\": {\"kept\": false, \"dir\": null, \"report\": null, \"log\": null}}, \"diagnostics\": [], \"message\": \"test [unit]: passed — 7 passed, 0 failed, 0 skipped (8 ms)\"}\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 6 passed in 5.70s",
+        "injected failure exits 4 with failed case",
+        "failure recovered after removing injected case"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/3-DEV-TEST.log",
+        "reports/acceptance/junit/3-DEV-TEST.xml",
+        "reports/acceptance/3-dev-test.json"
+      ]
+    },
+    "4-DEPENDENCY": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "depdemo.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/dependency",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ng\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/depdemo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/depdemo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/depdemo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/depdemo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/depdemo.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project depdemo.nvim at /tmp/nvim-forge-acceptance/dependency/depdemo.nvim\\nnamespace: depdemo | command: :DepdemoStatus | rock: depdemo | entry: depdemo\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "+ mini-nvim v0.18.0-1\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "add",
+            "inspect@3.1.3",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "Already in sync.\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "Already in sync.\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "lua",
+            "--lua-version",
+            "5.1",
+            "--",
+            "-e",
+            "local inspect=require('inspect'); local s=inspect({a=1}); assert(s:find('a = 1',1,true)); io.stdout:write('inspect-require-ok')"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "Welcome to the lux Lua repl for depdemo.\nRun `lx lua --help` for options.\nTo exit type 'exit()' or <C-d>.\n\ninspect-require-ok",
+          "stderr_tail": "\u001b[2m2026-12-17T10:56:29.324417Z\u001b[0m \u001b[33m WARN\u001b[0m lux-lua library not found.\nCannot use the `lux.loader`.\nTo suppress this warning, set the `--no-loader` option.\n"
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "init",
+            "-q"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "add",
+            "-A"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "-c",
+            "user.name=Acceptance",
+            "-c",
+            "user.email=accept@example.invalid",
+            "commit",
+            "-qm",
+            "dependency snapshot"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "tag",
+            "v0.1.0"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "generate-rockspec",
+            "--lua-version",
+            "5.1",
+            "--version",
+            "0.1.0"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/dependency/depdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "Wrote rockspec to /tmp/nvim-forge-acceptance/dependency/depdemo.nvim/depdemo-0.1.0-1.rockspec\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "install-rockspec",
+            "--lua-version",
+            "5.1",
+            "--tree",
+            "/tmp/nvim-forge-acceptance/without-forge-consumer/tree",
+            "--no-progress",
+            "--no-prompt",
+            "/tmp/nvim-forge-acceptance/without-forge-consumer/depdemo-0.1.0-1.rockspec"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-consumer",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "path",
+            "lua",
+            "--lua-version",
+            "5.1",
+            "--tree",
+            "/tmp/nvim-forge-acceptance/without-forge-consumer/tree"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-consumer",
+          "returncode": 0,
+          "stdout_tail": "/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/1cca4f74a2a8c1dbdddda282fabd9bb88e3af87c346964d3eddaae549f07e444-depdemo@0.1.0-1/src/?.lua;/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/1cca4f74a2a8c1dbdddda282fabd9bb88e3af87c346964d3eddaae549f07e444-depdemo@0.1.0-1/src/?/init.lua;/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/8925c25e69bb2ef4a2007b536827894dfcca7c1ff54572256002997105acb847-inspect@3.1.3-0/src/?.lua;/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/8925c25e69bb2ef4a2007b536827894dfcca7c1ff54572256002997105acb847-inspect@3.1.3-0/src/?/init.lua\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-l",
+            "/tmp/nvim-forge-acceptance/without-forge-consumer/consumer.lua"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-consumer",
+          "returncode": 0,
+          "stdout_tail": "consumer-ok\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-l",
+            "/tmp/nvim-forge-acceptance/without-forge-consumer/consumer.lua"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-consumer",
+          "returncode": 1,
+          "stderr_tail": "E5113: Lua chunk: ...vim-forge-acceptance/without-forge-consumer/consumer.lua:3: module 'depdemo' not found:\n\tno field package.preload['depdemo']\n\tno file '/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/1cca4f74a2a8c1dbdddda282fabd9bb88e3af87c346964d3eddaae549f07e444-depdemo@0.1.0-1/src/depdemo.lua'\n\tno file '/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/1cca4f74a2a8c1dbdddda282fabd9bb88e3af87c346964d3eddaae549f07e444-depdemo@0.1.0-1/src/depdemo/init.lua'\n\tno file '/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/8925c25e69bb2ef4a2007b536827894dfcca7c1ff54572256002997105acb847-inspect@3.1.3-0/src/depdemo.lua'\n\tno file '/tmp/nvim-forge-acceptance/without-forge-consumer/tree/5.1/8925c25e69bb2ef4a2007b536827894dfcca7c1ff54572256002997105acb847-inspect@3.1.3-0/src/depdemo/init.lua'\n\tno file './depdemo.lua'\n\tno file '$HOME/neovim/.deps/usr/share/luajit-2.1/depdemo.lua'\n\tno file '/usr/local/share/lua/5.1/depdemo.lua'\n\tno file '/usr/local/share/lua/5.1/depdemo/init.lua'\n\tno file '$HOME/neovim/.deps/usr/share/lua/5.1/depdemo.lua'\n\tno file '$HOME/neovim/.deps/usr/share/lua/5.1/depdemo/init.lua'\n\tno file './depdemo.so'\n\tno file '/usr/local/lib/lua/5.1/depdemo.so'\n\tno file '$HOME/neovim/.deps/usr/lib/lua/5.1/depdemo.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'\nstack traceback:\n\t[C]: in function 'assert'\n\t...vim-forge-acceptance/without-forge-consumer/consumer.lua:3: in main chunk\n"
+        }
+      ],
+      "checks": [
+        "depdemo generated",
+        "initial sync ok",
+        "lx add inspect@3.1.3 ok",
+        "sync after add ok",
+        "lockfile changed after dependency add",
+        "lux.lock records inspect",
+        "second sync stable",
+        "inspect require works from Lux tree",
+        "git init ok",
+        "git add ok",
+        "git -c ok",
+        "git tag ok",
+        "native rockspec generated",
+        "rockspec includes LuaRocks dependency constraint",
+        "consumer PATH has no nvim-forge",
+        "local rockspec install succeeds in consumer env",
+        "consumer Lua path excludes dev project and includes inspect",
+        "independent Neovim consumer requires plugin and LuaRocks dependency",
+        "rollback: removing consumer tree breaks require"
+      ],
+      "evidence": [
+        "reports/acceptance/4-dependency.json"
+      ]
+    },
+    "5-TEMPLATES": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/integration/test_templates_real.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/5-TEMPLATES.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": ".....                                                                    [100%]\n5 passed in 6.77s\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "library-demo.nvim",
+            "--template",
+            "library",
+            "--path",
+            "/tmp/nvim-forge-acceptance/templates",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ibrary_demo\", \"command_name\": \"LibraryDemoStatus\", \"rock_package\": \"library-demo\", \"files\": [{\"path\": \"lux.toml\", \"role\": \"config\"}, {\"path\": \".gitignore\", \"role\": \"config\"}, {\"path\": \".luarc.json\", \"role\": \"config\"}, {\"path\": \"stylua.toml\", \"role\": \"config\"}, {\"path\": \"selene.toml\", \"role\": \"config\"}, {\"path\": \"README.md\", \"role\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/library_demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_library.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/pure_lua_spec.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/library_demo.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project library-demo.nvim at /tmp/nvim-forge-acceptance/templates/library-demo.nvim\\nnamespace: library_demo | command: :LibraryDemoStatus | rock: library-demo | entry: library_demo\\nfiles: 21\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "tui-demo.nvim",
+            "--template",
+            "tui",
+            "--path",
+            "/tmp/nvim-forge-acceptance/templates",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": ".md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/tui_demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui_demo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui_demo/panel.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui_demo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/tui_demo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_panel.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_panel_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/panel_ui.txt\", \"role\": \"config\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/tui_demo.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project tui-demo.nvim at /tmp/nvim-forge-acceptance/templates/tui-demo.nvim\\nnamespace: tui_demo | command: :TuiDemoStatus | rock: tui-demo | entry: tui_demo\\nfiles: 28\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "agent-demo.nvim",
+            "--template",
+            "agent",
+            "--path",
+            "/tmp/nvim-forge-acceptance/templates",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/agent_demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent_demo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent_demo/transport.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent_demo/session.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent_demo/ui.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent_demo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/agent_demo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/mock_agent_cli.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_session.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_stream_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/agent_demo.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project agent-demo.nvim at /tmp/nvim-forge-acceptance/templates/agent-demo.nvim\\nnamespace: agent_demo | command: :AgentDemoStatus | rock: agent-demo | entry: agent_demo\\nfiles: 30\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "rpc-demo.nvim",
+            "--template",
+            "rpc",
+            "--path",
+            "/tmp/nvim-forge-acceptance/templates",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "le\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/rpc_demo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc_demo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc_demo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc_demo/framing.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc_demo/client.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/rpc_demo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/mock_rpc_server.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_framing.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_client.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_stdio_server.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/rpc_demo.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project rpc-demo.nvim at /tmp/nvim-forge-acceptance/templates/rpc-demo.nvim\\nnamespace: rpc_demo | command: :RpcDemoStatus | rock: rpc-demo | entry: rpc_demo\\nfiles: 29\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 5 passed in 6.77s",
+        "library generated from wheel",
+        "tui generated from wheel",
+        "agent generated from wheel",
+        "rpc generated from wheel",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "agent no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets",
+        "rpc no TCP/listening sockets"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/5-TEMPLATES.log",
+        "reports/acceptance/junit/5-TEMPLATES.xml"
+      ]
+    },
+    "6-EXISTING-PROJECT": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/integration/test_scaffold_basic.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/6-EXISTING-PROJECT.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": "............                                                             [100%]\n12 passed in 2.22s\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "existing.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/existing",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ath\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/existing/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/existing/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/existing/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/existing.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/existing.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project existing.nvim at /tmp/nvim-forge-acceptance/existing/existing.nvim\\nnamespace: existing | command: :ExistingStatus | rock: existing | entry: existing\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "add",
+            "-A"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "-c",
+            "user.name=Acceptance",
+            "-c",
+            "user.email=accept@example.invalid",
+            "commit",
+            "-qm",
+            "initial"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "status",
+            "--porcelain"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+          "returncode": 0,
+          "stdout_tail": " M lua/existing/init.lua\n?? .agents/skills/\n?? .mcp.json\n?? notes.local.md\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+            "--dry-run",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/existing.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"update\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"would_create\"}], \"mcp\": {\"enabled\": true, \"installed\": false, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": {\"path\": \".agents/skills\", \"status\": \"pending_install\", \"missing_files\": 33}, \".claude/skills\": {\"path\": \".claude/skills\", \"status\": \"pending_install\", \"missing_files\": 33}}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\", \"planned\": true}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Dry run for existing project /tmp/nvim-forge-acceptance/existing/existing.nvim: 1 file(s) created, 1 preserved, 26 unchanged.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": " \"status\": \"unchanged\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/existing.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"update\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"create\"}], \"mcp\": {\"enabled\": true, \"installed\": true, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": 33, \".claude/skills\": 33}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\"}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Initialized /tmp/nvim-forge-acceptance/existing/existing.nvim: 1 created, 26 unchanged, 1 preserved\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "status",
+            "--porcelain"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+          "returncode": 0,
+          "stdout_tail": " M lua/existing/init.lua\n?? .agents/skills/\n?? .claude/\n?? .codex/\n?? .mcp.json\n?? notes.local.md\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/existing/existing.nvim",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "us\": \"unchanged\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/existing.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"unchanged\"}], \"mcp\": {\"enabled\": true, \"installed\": true, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": 33, \".claude/skills\": 33}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\"}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Initialized /tmp/nvim-forge-acceptance/existing/existing.nvim: 0 created, 28 unchanged, 1 preserved\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/existing/conflict.nvim",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 1,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"init\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"scaffold_conflict\", \"message\": \"init stopped: 1 conflict(s); no files were written\", \"hint\": \"Resolve or remove the conflicting entries, or inspect with --dry-run, then retry.\", \"details\": {\"conflicts\": [{\"path\": \"AGENTS.md\", \"kind\": \"file_conflict\", \"message\": \"existing engineering file differs; nvim-forge never overwrites it\"}], \"project_root\": \"/tmp/nvim-forge-acceptance/existing/conflict.nvim\", \"dry_run\": false}}, \"message\": null}\n",
+          "stderr_tail": "error: scaffold_conflict: init stopped: 1 conflict(s); no files were written\nhint: Resolve or remove the conflicting entries, or inspect with --dry-run, then retry.\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 12 passed in 2.22s",
+        "existing fixture generated",
+        "init --dry-run writes nothing",
+        "init fills missing engineering/MCP files",
+        "uncommitted business edit preserved",
+        "manual extra file preserved",
+        "third-party skill preserved",
+        "MCP config merged preserving other server",
+        "Codex config and skills installed",
+        "uncommitted state remains visible to git",
+        "repeat init is idempotent",
+        "conflict stops without writing"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/6-EXISTING-PROJECT.log",
+        "reports/acceptance/junit/6-EXISTING-PROJECT.xml",
+        "reports/acceptance/6-existing-project.json"
+      ]
+    },
+    "7-SKILL": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/integration/test_skill_real.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/7-SKILL.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": "..                                                                       [100%]\n2 passed in 3.15s\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "skill",
+            "install",
+            "--target-dir",
+            "/tmp/nvim-forge-acceptance/skill-target",
+            "--dry-run",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"skill install\", \"status\": \"ok\", \"error\": null, \"data\": {\"status\": \"planned\", \"dry_run\": true, \"installed\": false, \"version\": \"0.1.0\", \"bundle_hash\": \"e676c1a2f131c49e537d1ec9a58127900ec516f2f1e4bcba44e9f9e634693fbd\", \"plan\": {\"target_dir\": \"/tmp/nvim-forge-acceptance/skill-target\", \"skill_dir\": \"/tmp/nvim-forge-acceptance/skill-target/nvim-forge\", \"actions\": [{\"path\": \"SKILL.md\", \"status\": \"create\"}, {\"path\": \"references/cli.md\", \"status\": \"create\"}, {\"path\": \"references/dependencies.md\", \"status\": \"create\"}, {\"path\": \"references/development.md\", \"status\": \"create\"}, {\"path\": \"references/mcp-integration.md\", \"status\": \"create\"}, {\"path\": \"references/project-layout.md\", \"status\": \"create\"}, {\"path\": \"references/release.md\", \"status\": \"create\"}, {\"path\": \"references/templates.md\", \"status\": \"create\"}, {\"path\": \"references/testing.md\", \"status\": \"create\"}], \"counts\": {\"create\": 9, \"update\": 0, \"unchanged\": 0}, \"manifest_action\": \"create\", \"conflicts\": [], \"preserved_extra_files\": [], \"has_changes\": true}, \"global_skills_modified\": false}, \"diagnostics\": [], \"message\": \"skill install dry-run for nvim-forge: 9 create, 0 update, 0 unchanged (no files written)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "skill",
+            "install",
+            "--target-dir",
+            "/tmp/nvim-forge-acceptance/skill-target",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"skill install\", \"status\": \"ok\", \"error\": null, \"data\": {\"status\": \"installed\", \"dry_run\": false, \"installed\": true, \"version\": \"0.1.0\", \"bundle_hash\": \"e676c1a2f131c49e537d1ec9a58127900ec516f2f1e4bcba44e9f9e634693fbd\", \"plan\": {\"target_dir\": \"/tmp/nvim-forge-acceptance/skill-target\", \"skill_dir\": \"/tmp/nvim-forge-acceptance/skill-target/nvim-forge\", \"actions\": [{\"path\": \"SKILL.md\", \"status\": \"create\"}, {\"path\": \"references/cli.md\", \"status\": \"create\"}, {\"path\": \"references/dependencies.md\", \"status\": \"create\"}, {\"path\": \"references/development.md\", \"status\": \"create\"}, {\"path\": \"references/mcp-integration.md\", \"status\": \"create\"}, {\"path\": \"references/project-layout.md\", \"status\": \"create\"}, {\"path\": \"references/release.md\", \"status\": \"create\"}, {\"path\": \"references/templates.md\", \"status\": \"create\"}, {\"path\": \"references/testing.md\", \"status\": \"create\"}], \"counts\": {\"create\": 9, \"update\": 0, \"unchanged\": 0}, \"manifest_action\": \"create\", \"conflicts\": [], \"preserved_extra_files\": [], \"has_changes\": true}, \"skill_dir\": \"/tmp/nvim-forge-acceptance/skill-target/nvim-forge\", \"manifest\": \"/tmp/nvim-forge-acceptance/skill-target/nvim-forge/.nvim-forge-manifest.json\", \"global_skills_modified\": false}, \"diagnostics\": [], \"message\": \"skill nvim-forge 0.1.0 installed to /tmp/nvim-forge-acceptance/skill-target/nvim-forge (9 created, 0 updated)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "templates",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": ".agents/rules/debugging.md\"], \"features\": {\"plugin_entry\": true, \"command\": true, \"healthcheck\": true, \"pure_lua\": false, \"tui\": true, \"ui_framework\": \"morph.nvim\", \"streaming\": false, \"jsonrpc\": false, \"runtime_dependencies\": [\"morph-nvim\"], \"consumer_install\": [\"git-only\"], \"luarocks_publishable\": false}}]}, \"diagnostics\": [], \"message\": \"agent: Replaceable-transport agent session with streaming events, state machine, cancellation and native streaming UI (nvim >= 0.10.0, capabilities: streaming, replaceable-transport, session-state-machine, cancellation, mock-cli-fixture, streaming-ui, native-tests, mini.test)\\nbasic: Neovim plugin with setup, one user command, status API, checkhealth and mini.test unit/integration/UI tests (nvim >= 0.10.0, capabilities: command, healthcheck, lux, native-tests, mini.test, ui-tests)\\nlibrary: Pure Lua library with deterministic functions, validation, Lua 5.1 compatibility and rockspec support (nvim >= 0.10.0, capabilities: pure-lua, lua-5.1, validation, rockspec, native-tests, mini.test)\\nrpc: Local JSON-RPC 2.0 over stdio with strict Content-Length framing, timeouts, cancellation and shutdown (nvim >= 0.10.0, capabilities: jsonrpc-2.0, stdio-framing, timeouts, cancellation, shutdown, native-tests, mini.test)\\ntui: Interactive TUI status panel built on morph.nvim (pinned Git dependency) with key-driven state updates and cleanup (nvim >= 0.12.0, capabilities: tui, morph.nvim, floating-window, keymaps, screen-tests, native-tests, mini.test)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "guided.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/guided",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "le\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/guided/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/guided/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/guided/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/guided.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/guided.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project guided.nvim at /tmp/nvim-forge-acceptance/guided/guided.nvim\\nnamespace: guided | command: :GuidedStatus | rock: guided | entry: guided\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "doctor",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/guided/guided.nvim",
+          "returncode": 0,
+          "stdout_tail": "skills\", \"status\": \"missing\", \"complete\": false, \"method\": \"none\"}, \"claude_code\": {\"path\": \".claude/skills\", \"status\": \"missing\", \"complete\": false, \"method\": \"none\"}}, \"trust\": \"Client trust/approval must be confirmed inside each client; a static config check cannot prove the MCP server is connected or tools callable.\"}, \"required_ok\": true, \"tested_tool_versions\": {\"nvim\": \"0.13.0-dev (local), minimum 0.10.0\", \"lux\": \"0.55.10\", \"nvim-mcp\": \"0.7.2\"}}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"selene_missing\", \"message\": \"optional tool missing: selene (Static linter for Lua.)\"}, {\"level\": \"warning\", \"code\": \"lua-language-server_missing\", \"message\": \"optional tool missing: lua-language-server (LuaLS language server for editor diagnostics.)\"}, {\"level\": \"warning\", \"code\": \"emmylua_ls_missing\", \"message\": \"optional tool missing: emmylua_ls (EmmyLua language server (alternative to LuaLS).)\"}], \"message\": \"nvim: ok (0.13.0-dev) at /usr/local/bin/nvim\\nlx: ok (lux-cli 0.55.10) at $HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx\\ngit: ok\\nnvim-mcp: ok (nvim-mcp 0.7.2 (sha:\\\"54b3df0fa360e2136af2084729ce6b6ede120f66\\\", build_time:\\\"2026-12-17T06:04:12.895538211+00:00\\\")) skills=ok\\noptional: stylua=ok, selene=missing, lua-language-server=missing, emmylua_ls=missing\\nproject: claude=missing, codex=missing, .agents/skills=missing, .claude/skills=missing\\ntrust: client approval is still required; static checks cannot prove MCP connectivity\\nresult: required toolchain OK\"}\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/guided/guided.nvim",
+          "returncode": 0,
+          "stdout_tail": "+ mini-nvim v0.18.0-1\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "test",
+            "--suite",
+            "unit",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/guided/guided.nvim",
+          "returncode": 0,
+          "stdout_tail": "7}, \"cases\": [{\"name\": \"tests/unit/test_config.lua / defaults are complete\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / validate(nil) returns an empty table\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / resolve returns an independent copy of defaults\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / resolve merges overrides\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects non-table options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects unknown options\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}, {\"name\": \"tests/unit/test_config.lua / rejects wrong value types\", \"file\": \"tests/unit/test_config.lua\", \"suite\": \"unit\", \"state\": \"passed\", \"fails\": [], \"notes\": []}], \"suites\": [{\"passed\": 7, \"total\": 7, \"name\": \"unit\", \"files\": [\"tests/unit/test_config.lua\"]}], \"report_error\": null, \"artifacts\": {\"kept\": false, \"dir\": null, \"report\": null, \"log\": null}}, \"diagnostics\": [], \"message\": \"test [unit]: passed — 7 passed, 0 failed, 0 skipped (9 ms)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/guided/guided.nvim",
+            "--dry-run",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/guided.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"would_create\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"would_create\"}], \"mcp\": {\"enabled\": true, \"installed\": false, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": {\"path\": \".agents/skills\", \"status\": \"pending_install\", \"missing_files\": 33}, \".claude/skills\": {\"path\": \".claude/skills\", \"status\": \"pending_install\", \"missing_files\": 33}}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\", \"planned\": true}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Dry run for existing project /tmp/nvim-forge-acceptance/guided/guided.nvim: 2 file(s) created, 1 preserved, 26 unchanged.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "skill",
+            "uninstall",
+            "--target-dir",
+            "/tmp/nvim-forge-acceptance/skill-target",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"skill uninstall\", \"status\": \"ok\", \"error\": null, \"data\": {\"status\": \"partially_removed\", \"removed_files\": [\"SKILL.md\", \"references/cli.md\", \"references/dependencies.md\", \"references/development.md\", \"references/mcp-integration.md\", \"references/project-layout.md\", \"references/release.md\", \"references/templates.md\", \"references/testing.md\"], \"kept_modified\": [], \"kept_untracked\": [\"notes.txt\"], \"manifest_removed\": true, \"skill_dir\": \"/tmp/nvim-forge-acceptance/skill-target/nvim-forge\"}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"skill_untracked_kept\", \"message\": \"kept untracked files: notes.txt\"}], \"message\": \"skill nvim-forge uninstalled from /tmp/nvim-forge-acceptance/skill-target: 9 file(s) removed, 0 modified kept, 1 untracked kept\"}\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 2 passed in 3.15s",
+        "skill install dry-run writes nothing",
+        "skill installed to explicit target",
+        "skill manifest lists 9 files",
+        "skill references present",
+        "SKILL.md frontmatter and guidance present",
+        "guided templates command",
+        "guided new command",
+        "guided doctor command",
+        "guided sync",
+        "guided test",
+        "guided init preview keeps files",
+        "skill uninstall removes owned files",
+        "skill uninstall keeps untracked user file"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/7-SKILL.log",
+        "reports/acceptance/junit/7-SKILL.xml",
+        "reports/acceptance/7-skill.json"
+      ]
+    },
+    "8-BUILD-RELEASE": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "pubdemo.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/publish",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/pubdemo/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/pubdemo/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/pubdemo/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/pubdemo.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/pubdemo.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project pubdemo.nvim at /tmp/nvim-forge-acceptance/publish/pubdemo.nvim\\nnamespace: pubdemo | command: :PubdemoStatus | rock: pubdemo | entry: pubdemo\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "+ mini-nvim v0.18.0-1\n"
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "init",
+            "-q"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "add",
+            "-A"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "-c",
+            "user.name=Acceptance",
+            "-c",
+            "user.email=accept@example.invalid",
+            "commit",
+            "-qm",
+            "release snapshot"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "tag",
+            "v0.1.0"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "build",
+            "--verify-install",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "n\": \"not requested (use --check)\"}, {\"name\": \"source_tag\", \"status\": \"passed\", \"tag\": \"v0.1.0\"}, {\"name\": \"rockspec\", \"status\": \"passed\", \"file\": \"pubdemo-0.1.0-1.rockspec\"}, {\"name\": \"source_archive\", \"status\": \"passed\", \"files\": 6}, {\"name\": \"verify_install\", \"status\": \"passed\", \"module\": \"pubdemo\"}, {\"name\": \"artifacts\", \"status\": \"passed\", \"count\": 2}], \"problems\": [], \"warnings\": [{\"code\": \"source_owner_placeholder\", \"message\": \"rockspec source URL still contains the OWNER placeholder; replace it before publishing to LuaRocks\"}], \"artifacts\": [{\"name\": \"pubdemo-0.1.0-1.rockspec\", \"version\": \"0.1.0\", \"sha256\": \"8c89616f4b86da66e9595e183702ab9a99c92492d56e5127e5dfc02c353c1daa\", \"size\": 597, \"purpose\": \"luarocks-rockspec\", \"path\": \"dist/pubdemo-0.1.0-1.rockspec\", \"publishable\": true}, {\"name\": \"pubdemo-0.1.0.tar.gz\", \"version\": \"0.1.0\", \"sha256\": \"1fc4cbf3f09d866647fc86458c5e54e749b92bfba26e6595844b99a9e4e8ff5a\", \"size\": 4697, \"purpose\": \"source-archive\", \"path\": \"dist/pubdemo-0.1.0.tar.gz\", \"publishable\": true}], \"restrictions\": [], \"luarocks_publishable\": true, \"manifest_path\": \"dist/manifest.json\", \"manifest_sha256\": \"b73ba08323149f76ef992a9e0b0956ef2d44fcddde58d046a9b53330bd265b5a\"}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"source_owner_placeholder\", \"message\": \"rockspec source URL still contains the OWNER placeholder; replace it before publishing to LuaRocks\"}], \"message\": \"build: produced 2 artifact(s) for pubdemo 0.1.0 in dist/ (manifest sha256 b73ba0832314…)\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "publish",
+            "--dry-run",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 0,
+          "stdout_tail": "step; never run by dry-run)\"}, {\"target\": \"luarocks\", \"argv\": [\"luarocks\", \"upload\", \"dist/pubdemo-0.1.0-1.rockspec\", \"--api-key\", \"$LUAROCKS_API_KEY\"], \"description\": \"upload the rockspec to luarocks.org (requires LUAROCKS_API_KEY)\", \"requires_env\": [\"LUAROCKS_API_KEY\"]}], \"artifacts\": [{\"name\": \"pubdemo-0.1.0-1.rockspec\", \"version\": \"0.1.0\", \"sha256\": \"8c89616f4b86da66e9595e183702ab9a99c92492d56e5127e5dfc02c353c1daa\", \"size\": 597, \"purpose\": \"luarocks-rockspec\", \"path\": \"dist/pubdemo-0.1.0-1.rockspec\", \"publishable\": true}, {\"name\": \"pubdemo-0.1.0.tar.gz\", \"version\": \"0.1.0\", \"sha256\": \"1fc4cbf3f09d866647fc86458c5e54e749b92bfba26e6595844b99a9e4e8ff5a\", \"size\": 4697, \"purpose\": \"source-archive\", \"path\": \"dist/pubdemo-0.1.0.tar.gz\", \"publishable\": true}], \"artifact_manifest_path\": \"dist/manifest.json\", \"artifact_manifest_schema\": \"nvim-forge-artifacts/v1\", \"restrictions\": [], \"luarocks_publishable\": true, \"executed\": false, \"side_effects\": [], \"publish_performed\": false, \"requires_confirmation\": true, \"credentials_required\": [\"LUAROCKS_API_KEY\"], \"warnings\": [{\"code\": \"source_owner_placeholder\", \"message\": \"lux.toml source URL still contains the OWNER placeholder; replace it before publishing\"}]}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"source_owner_placeholder\", \"message\": \"lux.toml source URL still contains the OWNER placeholder; replace it before publishing\"}], \"message\": \"publish dry-run for pubdemo 0.1.0: 3 planned command(s), 2 artifact(s); no commands executed\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "publish",
+            "--execute",
+            "--confirm",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/publish/pubdemo.nvim",
+          "returncode": 5,
+          "stdout_tail": "CKS_API_KEY)\", \"requires_env\": [\"LUAROCKS_API_KEY\"]}], \"artifacts\": [{\"name\": \"pubdemo-0.1.0-1.rockspec\", \"version\": \"0.1.0\", \"sha256\": \"8c89616f4b86da66e9595e183702ab9a99c92492d56e5127e5dfc02c353c1daa\", \"size\": 597, \"purpose\": \"luarocks-rockspec\", \"path\": \"dist/pubdemo-0.1.0-1.rockspec\", \"publishable\": true}, {\"name\": \"pubdemo-0.1.0.tar.gz\", \"version\": \"0.1.0\", \"sha256\": \"1fc4cbf3f09d866647fc86458c5e54e749b92bfba26e6595844b99a9e4e8ff5a\", \"size\": 4697, \"purpose\": \"source-archive\", \"path\": \"dist/pubdemo-0.1.0.tar.gz\", \"publishable\": true}], \"artifact_manifest_path\": \"dist/manifest.json\", \"artifact_manifest_schema\": \"nvim-forge-artifacts/v1\", \"restrictions\": [], \"luarocks_publishable\": true, \"executed\": false, \"side_effects\": [], \"publish_performed\": false, \"requires_confirmation\": true, \"credentials_required\": [\"LUAROCKS_API_KEY\"], \"warnings\": [{\"code\": \"source_owner_placeholder\", \"message\": \"lux.toml source URL still contains the OWNER placeholder; replace it before publishing\"}]}, \"diagnostics\": [{\"level\": \"error\", \"code\": \"publish_not_performed\", \"message\": \"real publishing is disabled in this build; no side effects occurred\"}, {\"level\": \"warning\", \"code\": \"source_owner_placeholder\", \"message\": \"lux.toml source URL still contains the OWNER placeholder; replace it before publishing\"}], \"message\": \"publish: real uploads are intentionally disabled in this release; no network request, tag or upload was performed. Follow the publish runbook manually with the planned commands.\"}\n"
+        }
+      ],
+      "checks": [
+        "Python wheel/sdist/skill zip present with hashes",
+        "plugin sample artifact matches manifest: sample-0.1.0-1.rockspec",
+        "plugin sample artifact matches manifest: sample-0.1.0.tar.gz",
+        "wheel contains skill tree",
+        "sdist contains skill tree",
+        "skill zip contains SKILL.md",
+        "publish demo synced",
+        "plugin build + verify-install ok",
+        "publish dry-run plan ok",
+        "publish dry-run has no side effects",
+        "publish execute disabled without side effects"
+      ],
+      "evidence": [
+        "reports/acceptance/8-build-release.json"
+      ]
+    },
+    "9-PLATFORM": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/unit/test_paths.py",
+            "tests/unit/test_adapters.py",
+            "tests/unit/test_isolated_env.py",
+            "tests/integration/test_offline_workflows.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/9-PLATFORM.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": "........................................................................ [ 87%]\n..........                                                               [100%]\n82 passed in 2.35s\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 82 passed in 2.35s"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/9-PLATFORM.log",
+        "reports/acceptance/junit/9-PLATFORM.xml",
+        "reports/acceptance/9-platform.json"
+      ]
+    },
+    "10-SECURITY-REGRESSION": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "blocked.nvim",
+            "--path",
+            "/tmp/nvim-forge-acceptance/readonly",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 2,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"target_not_writable\", \"message\": \"target parent directory is not writable: /tmp/nvim-forge-acceptance/readonly\", \"hint\": \"Check directory permissions or choose another --path directory.\"}, \"message\": null}\n",
+          "stderr_tail": "error: target_not_writable: target parent directory is not writable: /tmp/nvim-forge-acceptance/readonly\nhint: Check directory permissions or choose another --path directory.\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "notool.nvim",
+            "--path",
+            "/tmp/nvim-forge-acceptance",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 3,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"nvim_missing\", \"message\": \"nvim is required to validate generated Lua templates\", \"hint\": \"Install Neovim >= 0.10 or set NVIM_FORGE_NVIM, then retry.\"}, \"message\": null}\n",
+          "stderr_tail": "error: nvim_missing: nvim is required to validate generated Lua templates\nhint: Install Neovim >= 0.10 or set NVIM_FORGE_NVIM, then retry.\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "evil/../name",
+            "--path",
+            "/tmp/nvim-forge-acceptance",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 2,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"path_safety_error\", \"message\": \"project name must not contain path separators\", \"hint\": \"Pass the parent directory with --path instead.\"}, \"message\": null}\n",
+          "stderr_tail": "error: path_safety_error: project name must not contain path separators\nhint: Pass the parent directory with --path instead.\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "demo;echo hacked",
+            "--path",
+            "/tmp/nvim-forge-acceptance",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 2,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"path_safety_error\", \"message\": \"project name contains unsupported character: ';'\", \"hint\": \"Use letters, digits, '.', '_' or '-'.\"}, \"message\": null}\n",
+          "stderr_tail": "error: path_safety_error: project name contains unsupported character: ';'\nhint: Use letters, digits, '.', '_' or '-'.\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "publish",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 2,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"publish\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"usage_error\", \"message\": \"not a Neovim plugin project directory: /tmp/nvim-forge-acceptance\", \"hint\": \"Run this command from the plugin project root.\"}, \"message\": null}\n",
+          "stderr_tail": "error: usage_error: not a Neovim plugin project directory: /tmp/nvim-forge-acceptance\nhint: Run this command from the plugin project root.\n"
+        }
+      ],
+      "checks": [
+        "permission-denied target yields structured exit 2 and no writes",
+        "missing nvim exits 3 with structured error and no writes",
+        "path traversal rejected",
+        "shell metacharacters rejected literally",
+        "secret env not leaked"
+      ],
+      "evidence": [
+        "reports/acceptance/10-security.json"
+      ]
+    },
+    "11-PROJECT-AGENT": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "basic.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/agent-all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": ": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/basic/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/basic/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/basic/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/basic.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/basic.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project basic.nvim at /tmp/nvim-forge-acceptance/agent-all/basic.nvim\\nnamespace: basic | command: :BasicStatus | rock: basic | entry: basic\\nfiles: 27\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "library.nvim",
+            "--template",
+            "library",
+            "--path",
+            "/tmp/nvim-forge-acceptance/agent-all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "entry_module\": \"library\", \"command_name\": \"LibraryStatus\", \"rock_package\": \"library\", \"files\": [{\"path\": \"lux.toml\", \"role\": \"config\"}, {\"path\": \".gitignore\", \"role\": \"config\"}, {\"path\": \".luarc.json\", \"role\": \"config\"}, {\"path\": \"stylua.toml\", \"role\": \"config\"}, {\"path\": \"selene.toml\", \"role\": \"config\"}, {\"path\": \"README.md\", \"role\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/library/init.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_library.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/pure_lua_spec.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/library.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project library.nvim at /tmp/nvim-forge-acceptance/agent-all/library.nvim\\nnamespace: library | command: :LibraryStatus | rock: library | entry: library\\nfiles: 21\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "tui.nvim",
+            "--template",
+            "tui",
+            "--path",
+            "/tmp/nvim-forge-acceptance/agent-all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "ing\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/tui/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui/panel.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/tui/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/tui.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_panel.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_panel_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/panel_ui.txt\", \"role\": \"config\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/tui.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project tui.nvim at /tmp/nvim-forge-acceptance/agent-all/tui.nvim\\nnamespace: tui | command: :TuiStatus | rock: tui | entry: tui\\nfiles: 28\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "agent.nvim",
+            "--template",
+            "agent",
+            "--path",
+            "/tmp/nvim-forge-acceptance/agent-all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "e.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/agent/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent/transport.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent/session.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent/ui.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/agent/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/agent.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/mock_agent_cli.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_session.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_stream_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/agent.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project agent.nvim at /tmp/nvim-forge-acceptance/agent-all/agent.nvim\\nnamespace: agent | command: :AgentStatus | rock: agent | entry: agent\\nfiles: 30\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "rpc.nvim",
+            "--template",
+            "rpc",
+            "--path",
+            "/tmp/nvim-forge-acceptance/agent-all",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/rpc/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc/health.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc/framing.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/rpc/client.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/rpc.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/mock_rpc_server.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_framing.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_client.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_stdio_server.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/rpc.txt\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project rpc.nvim at /tmp/nvim-forge-acceptance/agent-all/rpc.nvim\\nnamespace: rpc | command: :RpcStatus | rock: rpc | entry: rpc\\nfiles: 29\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "nomcp.nvim",
+            "--path",
+            "/tmp/nvim-forge-acceptance/missing-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 3,
+          "stdout_tail": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"new\", \"status\": \"error\", \"data\": null, \"diagnostics\": [], \"error\": {\"code\": \"nvim_mcp_unavailable\", \"message\": \"nvim-mcp is required for default new/init\", \"hint\": \"Install a compatible nvim-mcp >= 0.7.2 so `nvim-mcp skills list` works, then retry; or pass --no-mcp to skip MCP configs/skills and run `nvim-forge init` later without --no-mcp to add them.\"}, \"message\": null}\n",
+          "stderr_tail": "error: nvim_mcp_unavailable: nvim-mcp is required for default new/init\nhint: Install a compatible nvim-mcp >= 0.7.2 so `nvim-mcp skills list` works, then retry; or pass --no-mcp to skip MCP configs/skills and run `nvim-forge init` later without --no-mcp to add them.\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "nomcp.nvim",
+            "--path",
+            "/tmp/nvim-forge-acceptance/missing-mcp",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "\", \"role\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/nomcp/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/nomcp/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/nomcp/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/nomcp.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/nomcp.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project nomcp.nvim at /tmp/nvim-forge-acceptance/missing-mcp/nomcp.nvim\\nnamespace: nomcp | command: :NomcpStatus | rock: nomcp | entry: nomcp\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/missing-mcp/nomcp.nvim",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "n\", \"status\": \"unchanged\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/nomcp.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"create\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"create\"}], \"mcp\": {\"enabled\": true, \"installed\": true, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": 33, \".claude/skills\": 33}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\"}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Initialized /tmp/nvim-forge-acceptance/missing-mcp/nomcp.nvim: 2 created, 26 unchanged, 1 preserved\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        },
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "init",
+            "--path",
+            "/tmp/nvim-forge-acceptance/missing-mcp/nomcp.nvim",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": "tatus\": \"unchanged\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"doc/nomcp.txt\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\", \"status\": \"unchanged\"}, {\"path\": \".mcp.json\", \"role\": \"config\", \"status\": \"unchanged\"}, {\"path\": \".codex/config.toml\", \"role\": \"config\", \"status\": \"unchanged\"}], \"mcp\": {\"enabled\": true, \"installed\": true, \"configs\": [\".mcp.json\", \".codex/config.toml\"], \"skill_dirs\": [\".agents/skills\", \".claude/skills\"], \"skills\": {\".agents/skills\": 33, \".claude/skills\": 33}, \"pending_client_confirmation\": \"Client trust/approval is still required in Claude Code and Codex; static file checks cannot prove the MCP server is connected or tools callable.\"}, \"conflicts\": []}, \"diagnostics\": [], \"message\": \"Initialized /tmp/nvim-forge-acceptance/missing-mcp/nomcp.nvim: 0 created, 28 unchanged, 1 preserved\\nMCP configs/skills installed; client trust confirmation is still required.\"}\n"
+        }
+      ],
+      "checks": [
+        "basic default MCP generation ok",
+        "basic entrypoints identical",
+        "basic rules present",
+        "basic both client configs present",
+        "basic Claude config points to nvim-mcp",
+        "basic skills 33 files in skills",
+        "basic skills 33 files in skills",
+        "basic no project Forge skill",
+        "library default MCP generation ok",
+        "library entrypoints identical",
+        "library rules present",
+        "library both client configs present",
+        "library Claude config points to nvim-mcp",
+        "library skills 33 files in skills",
+        "library skills 33 files in skills",
+        "library no project Forge skill",
+        "tui default MCP generation ok",
+        "tui entrypoints identical",
+        "tui rules present",
+        "tui both client configs present",
+        "tui Claude config points to nvim-mcp",
+        "tui skills 33 files in skills",
+        "tui skills 33 files in skills",
+        "tui no project Forge skill",
+        "agent default MCP generation ok",
+        "agent entrypoints identical",
+        "agent rules present",
+        "agent both client configs present",
+        "agent Claude config points to nvim-mcp",
+        "agent skills 33 files in skills",
+        "agent skills 33 files in skills",
+        "agent no project Forge skill",
+        "rpc default MCP generation ok",
+        "rpc entrypoints identical",
+        "rpc rules present",
+        "rpc both client configs present",
+        "rpc Claude config points to nvim-mcp",
+        "rpc skills 33 files in skills",
+        "rpc skills 33 files in skills",
+        "rpc no project Forge skill",
+        "missing nvim-mcp blocks default new with exit 3",
+        "--no-mcp succeeds without nvim-mcp",
+        "later init fills MCP/skills",
+        "init preserves existing business file",
+        "repeat init after fill ok"
+      ],
+      "evidence": [
+        "reports/acceptance/11-project-agent.json"
+      ]
+    },
+    "12-MCP-DEBUG": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/e2e/test_tui_mcp_debug.py",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/12-MCP-DEBUG.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": ".                                                                        [100%]\n1 passed in 7.83s\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 1 passed in 7.83s"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/12-MCP-DEBUG.log",
+        "reports/acceptance/junit/12-MCP-DEBUG.xml"
+      ]
+    },
+    "13-WITHOUT-FORGE": {
+      "commands": [
+        {
+          "argv": [
+            "/tmp/nvim-forge-acceptance/uv-bin/nvim-forge",
+            "new",
+            "plain.nvim",
+            "--template",
+            "basic",
+            "--path",
+            "/tmp/nvim-forge-acceptance/without-forge",
+            "--no-mcp",
+            "--json"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance",
+          "returncode": 0,
+          "stdout_tail": " \"role\": \"engineering\"}, {\"path\": \"AGENTS.md\", \"role\": \"engineering\"}, {\"path\": \"CLAUDE.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/architecture.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/lua-style.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/neovim-api.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/dependencies.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/testing.md\", \"role\": \"engineering\"}, {\"path\": \".agents/rules/debugging.md\", \"role\": \"engineering\"}, {\"path\": \"lua/plain/init.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/plain/config.lua\", \"role\": \"implementation\"}, {\"path\": \"lua/plain/health.lua\", \"role\": \"implementation\"}, {\"path\": \"plugin/plain.lua\", \"role\": \"implementation\"}, {\"path\": \"tests/minimal_init.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/smoke.lua\", \"role\": \"engineering\"}, {\"path\": \"scripts/dev.lua\", \"role\": \"engineering\"}, {\"path\": \"doc/plain.txt\", \"role\": \"engineering\"}, {\"path\": \"tests/unit/test_config.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/integration/test_plugin.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/ui/test_status_ui.lua\", \"role\": \"engineering\"}, {\"path\": \"tests/screenshots/status_ui.txt\", \"role\": \"config\"}, {\"path\": \"scripts/test.lua\", \"role\": \"engineering\"}]}}, \"diagnostics\": [], \"message\": \"Created project plain.nvim at /tmp/nvim-forge-acceptance/without-forge/plain.nvim\\nnamespace: plain | command: :PlainStatus | rock: plain | entry: plain\\nfiles: 27\\nMCP configs/skills skipped (--no-mcp).\"}\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "sync",
+            "--lua-version",
+            "5.1",
+            "--no-progress"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0,
+          "stdout_tail": "+ mini-nvim v0.18.0-1\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "tests/minimal_init.lua",
+            "-l",
+            "scripts/test.lua",
+            "--suite",
+            "all"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 1,
+          "stdout_tail": "\u001b[1mTotal number of cases:\u001b[0m 12\n\u001b[1mTotal number of groups:\u001b[0m 4\n\ntests/unit/test_config.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/unit/test_describe.lua: \u001b[1;31mx\u001b[0m\ntests/integration/test_plugin.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/ui/test_status_ui.lua: \u001b[1;32mo\u001b[0m\n\n\u001b[1mFails (1) and Notes (0)\u001b[0m\n\n\u001b[1;31mFAIL\u001b[0m in tests/unit/test_describe.lua | describe returns name and version:\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"buggy\"\n  Right: \"plain.nvim v0.1.0\"\n  Traceback:\n    tests/unit/test_describe.lua:6\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "tests/minimal_init.lua",
+            "-l",
+            "scripts/test.lua",
+            "--suite",
+            "all"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0,
+          "stdout_tail": "\u001b[1mTotal number of cases:\u001b[0m 12\n\u001b[1mTotal number of groups:\u001b[0m 4\n\ntests/unit/test_config.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/unit/test_describe.lua: \u001b[1;32mo\u001b[0m\ntests/integration/test_plugin.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/ui/test_status_ui.lua: \u001b[1;32mo\u001b[0m\n\n\u001b[1mFails (0) and Notes (0)\u001b[0m\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "tests/minimal_init.lua",
+            "-c",
+            "luafile tests/smoke.lua",
+            "-c",
+            "qa!"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0,
+          "stdout_tail": "smoke: ok\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/stylua-2.7.0/stylua",
+            "--check",
+            "."
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "tests/minimal_init.lua",
+            "-c",
+            "lua for _,f in ipairs(vim.fn.glob('lua/**/*.lua', false, true)) do assert(loadfile(f), f) end; io.stdout:write('syntax-ok')",
+            "-c",
+            "qa!"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0,
+          "stdout_tail": "syntax-ok"
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "init",
+            "-q"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "add",
+            "-A"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "-c",
+            "user.name=Acceptance",
+            "-c",
+            "user.email=accept@example.invalid",
+            "commit",
+            "-qm",
+            "native release"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "/usr/bin/git",
+            "tag",
+            "v0.1.0"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "generate-rockspec",
+            "--lua-version",
+            "5.1",
+            "--version",
+            "0.1.0"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge/plain.nvim",
+          "returncode": 0,
+          "stdout_tail": "Wrote rockspec to /tmp/nvim-forge-acceptance/without-forge/plain.nvim/plain-0.1.0-1.rockspec\n"
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "install-rockspec",
+            "--lua-version",
+            "5.1",
+            "--tree",
+            "/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree",
+            "--no-progress",
+            "--no-prompt",
+            "/tmp/nvim-forge-acceptance/without-forge-native-consumer/plain-0.1.0-1.rockspec"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-native-consumer",
+          "returncode": 0
+        },
+        {
+          "argv": [
+            "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+            "path",
+            "lua",
+            "--lua-version",
+            "5.1",
+            "--tree",
+            "/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-native-consumer",
+          "returncode": 0,
+          "stdout_tail": "/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree/5.1/447bcbfc9a91b00bfe7b13b52d9b1675c5f7991596027fc791946195e492524f-plain@0.1.0-1/src/?.lua;/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree/5.1/447bcbfc9a91b00bfe7b13b52d9b1675c5f7991596027fc791946195e492524f-plain@0.1.0-1/src/?/init.lua\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-l",
+            "/tmp/nvim-forge-acceptance/without-forge-native-consumer/consumer.lua"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-native-consumer",
+          "returncode": 0,
+          "stdout_tail": "without-forge-consumer-ok\n"
+        },
+        {
+          "argv": [
+            "/usr/local/bin/nvim",
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-l",
+            "/tmp/nvim-forge-acceptance/without-forge-native-consumer/consumer.lua"
+          ],
+          "cwd": "/tmp/nvim-forge-acceptance/without-forge-native-consumer",
+          "returncode": 1,
+          "stderr_tail": "E5113: Lua chunk: ...ge-acceptance/without-forge-native-consumer/consumer.lua:2: module 'plain' not found:\n\tno field package.preload['plain']\n\tno file '/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree/5.1/447bcbfc9a91b00bfe7b13b52d9b1675c5f7991596027fc791946195e492524f-plain@0.1.0-1/src/plain.lua'\n\tno file '/tmp/nvim-forge-acceptance/without-forge-native-consumer/tree/5.1/447bcbfc9a91b00bfe7b13b52d9b1675c5f7991596027fc791946195e492524f-plain@0.1.0-1/src/plain/init.lua'\n\tno file './plain.lua'\n\tno file '$HOME/neovim/.deps/usr/share/luajit-2.1/plain.lua'\n\tno file '/usr/local/share/lua/5.1/plain.lua'\n\tno file '/usr/local/share/lua/5.1/plain/init.lua'\n\tno file '$HOME/neovim/.deps/usr/share/lua/5.1/plain.lua'\n\tno file '$HOME/neovim/.deps/usr/share/lua/5.1/plain/init.lua'\n\tno file './plain.so'\n\tno file '/usr/local/lib/lua/5.1/plain.so'\n\tno file '$HOME/neovim/.deps/usr/lib/lua/5.1/plain.so'\n\tno file '/usr/local/lib/lua/5.1/loadall.so'\nstack traceback:\n\t[C]: in function 'require'\n\t...ge-acceptance/without-forge-native-consumer/consumer.lua:2: in main chunk\n"
+        }
+      ],
+      "checks": [
+        "project generated before clean-room run",
+        "clean PATH has no nvim-forge",
+        "clean PATH has no nvim-mcp",
+        "no global skills in clean HOME",
+        "project instructions available without Forge",
+        "native lx sync succeeds without Forge/mirror",
+        "native test reproduces injected feature failure (non-zero)",
+        "native test passes after feature fix",
+        "native smoke passes",
+        "native stylua --check passes",
+        "native Lua syntax check passes",
+        "native git init ok",
+        "native git add ok",
+        "native git -c ok",
+        "native git tag ok",
+        "native rockspec generated from tagged README steps",
+        "native rockspec install succeeds",
+        "native consumer path excludes dev project",
+        "native consumer require succeeds",
+        "native consumer rollback works"
+      ],
+      "evidence": [
+        "reports/acceptance/13-without-forge.json"
+      ]
+    },
+    "FINAL-REGRESSION": {
+      "commands": [
+        {
+          "argv": [
+            "$HOME/.local/bin/uv",
+            "run",
+            "pytest",
+            "-q",
+            "tests/unit",
+            "tests/integration",
+            "tests/e2e",
+            "--junitxml=$HOME/Dev/agent_tools/nvim-force/reports/acceptance/junit/FINAL-REGRESSION.xml"
+          ],
+          "cwd": "$HOME/Dev/agent_tools/nvim-force",
+          "returncode": 0,
+          "stdout_tail": "........................................................................ [ 28%]\n........................................................................ [ 57%]\n........................................................................ [ 86%]\n.................................                                        [100%]\n249 passed in 57.81s\n"
+        }
+      ],
+      "checks": [
+        "pytest passed: 249 passed in 57.81s"
+      ],
+      "evidence": [
+        "reports/acceptance/logs/FINAL-REGRESSION.log",
+        "reports/acceptance/junit/FINAL-REGRESSION.xml"
+      ]
+    }
+  },
+  "success": true
+}

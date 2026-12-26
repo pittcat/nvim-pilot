@@ -1,0 +1,18 @@
+{
+  "cancelled_snapshot": {
+    "state_line": "state: cancelled | transport: fixture",
+    "response": [
+      "Deterministic"
+    ],
+    "last_event": "cancelled: cancelled from UI"
+  },
+  "after_cancel_snapshot": {
+    "state_line": "state: cancelled | transport: fixture",
+    "response": [
+      "Deterministic"
+    ],
+    "last_event": "cancelled: cancelled from UI"
+  },
+  "response_unchanged": true,
+  "state_still_cancelled": true
+}

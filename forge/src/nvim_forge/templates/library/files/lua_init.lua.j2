@@ -1,0 +1,128 @@
+-- {{ project_name }} — pure Lua library.
+-- This module intentionally does not reference `vim` or any Neovim global so
+-- it can run in plain Lua 5.1/LuaJIT as well as inside Neovim.
+local M = {}
+
+local function fail(message)
+  error("{{ namespace }}: " .. message, 3)
+end
+
+local function is_finite_number(value)
+  return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+function M.version()
+  return "{{ version }}"
+end
+
+--- Normalize a string deterministically.
+---@param value string
+---@param opts table|nil { trim = boolean, lower = boolean, collapse_whitespace = boolean }
+---@return string
+function M.normalize_text(value, opts)
+  if type(value) ~= "string" then
+    fail("normalize_text: text must be a string, got " .. type(value))
+  end
+  if opts ~= nil and type(opts) ~= "table" then
+    fail("normalize_text: options must be a table, got " .. type(opts))
+  end
+  opts = opts or {}
+  for key in pairs(opts) do
+    if key ~= "trim" and key ~= "lower" and key ~= "collapse_whitespace" then
+      fail("normalize_text: unknown option " .. tostring(key))
+    end
+  end
+  local trim = opts.trim
+  if trim == nil then
+    trim = true
+  end
+  local lower = opts.lower
+  if lower == nil then
+    lower = false
+  end
+  local collapse = opts.collapse_whitespace
+  if collapse == nil then
+    collapse = false
+  end
+  if type(trim) ~= "boolean" then
+    fail("normalize_text: option 'trim' must be boolean")
+  end
+  if type(lower) ~= "boolean" then
+    fail("normalize_text: option 'lower' must be boolean")
+  end
+  if type(collapse) ~= "boolean" then
+    fail("normalize_text: option 'collapse_whitespace' must be boolean")
+  end
+  local result = value
+  if collapse then
+    result = result:gsub("%s+", " ")
+  end
+  if trim then
+    result = result:gsub("^%s+", ""):gsub("%s+$", "")
+  end
+  if lower then
+    result = result:lower()
+  end
+  return result
+end
+
+--- Clamp a finite number to [minimum, maximum].
+function M.clamp(value, minimum, maximum)
+  if not is_finite_number(value) then
+    fail("clamp: value must be a finite number")
+  end
+  if not is_finite_number(minimum) then
+    fail("clamp: minimum must be a finite number")
+  end
+  if not is_finite_number(maximum) then
+    fail("clamp: maximum must be a finite number")
+  end
+  if minimum > maximum then
+    fail("clamp: minimum must not exceed maximum")
+  end
+  if value < minimum then
+    return minimum
+  end
+  if value > maximum then
+    return maximum
+  end
+  return value
+end
+
+--- Split an array into chunks of at most `size` elements (returns new tables).
+function M.chunk(list, size)
+  if type(list) ~= "table" then
+    fail("chunk: list must be a table")
+  end
+  if type(size) ~= "number" or size ~= math.floor(size) or size < 1 then
+    fail("chunk: size must be a positive integer")
+  end
+  local count = 0
+  for key in pairs(list) do
+    if type(key) ~= "number" or key ~= math.floor(key) or key < 1 then
+      fail("chunk: list must be an array")
+    end
+    count = count + 1
+  end
+  local length = #list
+  if count ~= length then
+    fail("chunk: list must be a contiguous array")
+  end
+  local chunks = {}
+  local index = 1
+  while index <= length do
+    local chunk = {}
+    for offset = 0, size - 1 do
+      local item = list[index + offset]
+      if item == nil then
+        break
+      end
+      chunk[#chunk + 1] = item
+    end
+    chunks[#chunks + 1] = chunk
+    index = index + size
+  end
+  return chunks
+end
+
+return M

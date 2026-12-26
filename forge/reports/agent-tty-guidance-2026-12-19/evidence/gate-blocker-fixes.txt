@@ -1,0 +1,18 @@
+=== result
+All checks passed!
+All checks passed!
+================== 411 passed, 2 skipped in 266.43s (0:04:26) ==================
+pytest exit=0 (411 passed, 2 skipped; skips are Linux x86_64-only existing fixture tests)
+8 passed, 2 skipped in 13.96s
+=== changed files for gate blockers
+ docs/compatibility/tools.md                        |  6 ++---
+ .../_shared/files/scripts_verify_managers.lua.j2   | 13 ++++++-----
+ src/nvim_forge/workflows/bootstrap.py              | 26 ++++++++++++++--------
+ tests/unit/test_bootstrap.py                       |  5 ++++-
+ 4 files changed, 31 insertions(+), 19 deletions(-)
+=== macOS arm64 Lux asset verification
+6be3e0c050d8531b7122dbf5e098a3c863b73c3570ca884caf6d2269e8d30d0b  /tmp/lx-aarch64-apple-darwin.tar.gz
+=== skip reasons
+SKIPPED [1] tests/unit/test_bootstrap.py:127: pinned checksum fixture targets linux x86_64 lx asset
+SKIPPED [1] tests/unit/test_bootstrap.py:161: pinned checksum fixture targets linux x86_64 lx asset
+7 passed, 2 skipped in 0.02s

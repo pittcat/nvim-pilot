@@ -1,0 +1,30 @@
+
+~
+~
+~
+~
+~
+~
+~
+~                 ╭───────────────────────final_agent agent────────────────────────╮
+~                 │final_agent agent session                                       │
+~                 │state: failed | transport: fixture                              │
+~                 │--- prompt ---                                                  │
+~                 │hello agent                                                     │
+~                 │--- response ---                                                │
+~                 │(waiting for chunks...)                                         │
+~                 │--- last event ---                                              │
+~                 │error: [timeout] session timed out after 500ms                  │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1            All

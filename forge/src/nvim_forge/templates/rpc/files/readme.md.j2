@@ -1,0 +1,423 @@
+# {{ project_name }}
+
+{% include "shared/files/readme_common.md.j2" %}
+
+{{ template_description }}. Lua namespace: `{{ namespace }}`, user command: `:{{ command_name }}`.
+
+This project is self-contained: it can be developed, tested, debugged and
+consumed with native Neovim commands only. `nvim-forge` is a one-time
+generator, not a dependency. The plugin has **no runtime Lua dependencies by default**.
+
+## Runtime environment and capabilities
+
+- **Neovim >= {{ min_nvim }}** with LuaJIT (Lua 5.1 ABI).
+- **Runtime Lua dependencies:** No runtime Lua dependencies by default; no network port or external service is used.
+- **What you can do:** Show client status with `:{{ command_name }}`, then create a local JSON-RPC 2.0 stdio client with `new_client`, send requests, cancel/timeout and shut down cleanly. It opens no TCP/UDP ports and is not an MCP implementation.
+- **Distribution:** Git/pack and LuaRocks-style rockspec installation are supported (no runtime dependencies by default).
+
+Consumers never need Python, uv, nvim-forge or `mini.test`. Code, config and
+starter verification are self-contained in the repository; Forge is only a
+one-time generator.
+
+## Installation with lazy.nvim and vim-plug
+
+These examples install the same repository. Before publishing or sharing a
+remote install, **replace `OWNER`** with your GitHub user/organization and
+**replace `{{ version }}`/version references and tags** with your chosen
+release tag or full commit everywhere (repository URL, `git tag`, rockspec and
+CI). Paths like `/absolute/path/to/...` are literal local checkout paths.
+
+### lazy.nvim
+
+Remote repository (Git):
+
+<!-- install-config:lazy-remote -->
+```lua
+require("lazy").setup({
+  {
+    "OWNER/{{ project_name }}",
+    main = "{{ namespace }}",
+    cmd = "{{ command_name }}",
+    opts = { timeout_ms = 2000, max_frame_bytes = 1048576 },
+  },
+})
+```
+
+Local checkout:
+
+<!-- install-config:lazy-local -->
+```lua
+require("lazy").setup({
+  {
+    dir = "/absolute/path/to/{{ project_name }}",
+    main = "{{ namespace }}",
+    cmd = "{{ command_name }}",
+    opts = { timeout_ms = 2000, max_frame_bytes = 1048576 },
+  },
+})
+```
+
+Run `:Lazy install` (or `:Lazy sync`) in Neovim, wait for the install task to
+finish, then restart Neovim. For `lazy.nvim` the spec explicitly sets `main`
+and the triggering `cmd`; do not call `require` or `:checkhealth` before the
+first command when diagnosing lazy-loading failures, because that can hide a
+delayed-load error. For a release pin `"OWNER/{{ project_name }}"` with a
+tag/commit (for example `version` or `commit` in the lazy spec) or use the
+`lazy-lock.json` lockfile.
+
+### vim-plug
+
+Remote repository (Git):
+
+<!-- install-config:vim-plug-remote -->
+```lua
+vim.fn["plug#begin"](vim.fn.stdpath("data") .. "/plugged")
+vim.fn["plug#"]("https://github.com/OWNER/{{ project_name }}.git")
+vim.fn["plug#end"]()
+require("{{ namespace }}").setup({ timeout_ms = 2000, max_frame_bytes = 1048576 })
+```
+
+Local checkout:
+
+<!-- install-config:vim-plug-local -->
+```lua
+vim.fn["plug#begin"](vim.fn.stdpath("data") .. "/plugged")
+vim.fn["plug#"]("/absolute/path/to/{{ project_name }}")
+vim.fn["plug#end"]()
+require("{{ namespace }}").setup({ timeout_ms = 2000, max_frame_bytes = 1048576 })
+```
+
+Place `plug.vim` at a standard runtime path (for example
+`stdpath("data") .. "/site/autoload/plug.vim"`), then run `:PlugInstall --sync`
+(or `:PlugInstall`), wait for completion, and **restart Neovim**. Keep `Plug`
+declarations before `plug#end()` and configuration after `plug#end()` as shown.
+Pin a release with the full repository URL and a tag/commit when publishing.
+
+### Configuration
+
+```lua
+require("{{ namespace }}").setup({ timeout_ms = 2000, max_frame_bytes = 1048576 })
+```
+
+Replace the example values with your settings; see the API and options
+sections below. Unknown keys and invalid types must produce clear errors.
+
+### First operation and expected result
+
+Run `:{{ command_name }}` to show status and send a local stdio request with a client.
+
+Then send a local request through the bundled deterministic mock server (resolved from the installed plugin runtimepath, so it works for both managers):
+
+```lua
+local rpc = require("{{ namespace }}")
+rpc.show() -- or run :{{ command_name }}
+local server = vim.api.nvim_get_runtime_file("scripts/mock_rpc_server.lua", false)[1]
+local client = rpc.new_client({
+  argv = { vim.v.progpath, "--headless", "-u", "NONE", "-l", server },
+  timeout_ms = 1000,
+})
+local echoed, err = client:request_sync("echo", { value = 42 }, 1000)
+assert(err == nil and echoed.value == 42)
+local _, shutdown_err = client:shutdown()
+assert(shutdown_err == nil)
+vim.wait(1000, function() return client:is_exited() end, 10)
+```
+
+Expected result: Status reports `{{ project_name }}` and configured timeouts; an `echo` request returns matching JSON-RPC payload, `shutdown()` closes the client and the child server process exits (no leftover process).
+
+### Diagnosis
+
+- `mock_rpc_server.lua` not found: the installed plugin copy must include `scripts/mock_rpc_server.lua`; use `vim.api.nvim_get_runtime_file` or the repository checkout copy.
+- Timeout error `-32001`: the server exceeded the request timeout; increase `timeout_ms` or inspect slow server methods.
+- Framing errors: headers require CRLF and exact `Content-Length`; use `framing.encode`/`new_decoder`.
+- Use `:checkhealth {{ namespace }}` for module and framing checks; there are no network ports or MCP features.
+- Installation failures, missing files, startup errors and wrong commits are
+  classified by the author verification stages below (`prepare`, `install`,
+  `startup`, `first_use`, `config`, `feature`, `health`, `uninstall`,
+  `post_uninstall`, `cleanup`; libraries omit command-specific stages).
+- A missing manager path is reported as `blocked` with preparation steps; no
+  tool or plugin manager is installed silently.
+
+### Safe uninstall
+
+1. Remove the plugin entry from your configuration: delete the lazy.nvim spec
+   (and the `morph.nvim` dependency for `tui`), or delete the `Plug` line for
+   this repository (and the pinned `morph.nvim` line for `tui`).
+2. Run the manager's reviewed cleanup: `:Lazy clean` (removes only plugins not
+   present in your config under the configured lazy root) or `:PlugClean`
+   (review the directories it lists; avoid unconditional forced deletion).
+3. Restart Neovim in a fresh instance and verify the command is gone and that
+   `pcall(require, "{{ namespace }}")` fails (for a plugin; for `library`
+   verify `require` fails and remove the dependency/path entry). Never batch
+   delete user directories, shared plugin roots or configuration files.
+
+## Author verification without nvim-forge
+
+Run from the project root; no Python, uv, Forge, Lux or `mini.test` is required:
+
+```bash
+# Verify the working tree (local reference only) with both managers.
+nvim -l scripts/verify.lua --manager all --source local \
+  --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+  --json
+
+# Verify the committed HEAD through a temporary read-only local Git mirror.
+nvim -l scripts/verify.lua --manager all --source git \
+  --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+  --json
+
+# Remote verification requires a trusted HTTPS repository and full 40-hex commit.
+nvim -l scripts/verify.lua --manager lazy --source remote \
+  --repo https://github.com/OWNER/{{ project_name }} --commit <40-hex-sha> \
+  --lazy-path /path/to/lazy.nvim --json
+```
+
+- Manager files are passed explicitly (`--lazy-path` points to the lazy.nvim
+  checkout containing `lua/lazy/init.lua`; `--plug-path` points to `plug.vim`).
+  Missing files are **blocked** with preparation steps and are never installed
+  silently. Pin manager versions in CI and record the reported
+  `manager_version`.
+- `local` references the working tree without copying it. `git` installs the
+  committed `HEAD` through a temporary read-only `file://` mirror using the
+  real manager; uncommitted changes are ignored and reported. `remote` requires
+  `--repo` (credential-free HTTPS) and `--commit` and checks the actual
+  installed HEAD. Do not reuse a `git` result for a remote claim; if remote is
+  not executed it remains unverified.
+- Every combination uses a fresh temporary HOME/XDG/manager root,
+  lockfile and cache, fails closed on path traversal/symlink escapes, rejects
+  credential-bearing URLs, disables auto-update and starts from outside the
+  project. Plugin code still runs with system permissions: only run trusted
+  commits. Temporary cleanup rechecks ownership/real paths and never deletes
+  user directories.
+- Results are JSON when `--json` is used: exactly one object on stdout, logs on
+  stderr. Statuses are `passed`, `failed`, `blocked`, `skipped`; stages include
+  `prepare`, `install`, `startup`, `first_use`, `config`, `feature`, `health`,
+  `uninstall`, `post_uninstall`, `cleanup` (`library` omits command stages).
+  Exit codes: `0` all required stages passed; `1` internal/report error; `2`
+  usage error; `3` environment blocked; `4` feature, uninstall or cleanup
+  failure. Any skipped required stage without a reason is invalid evidence.
+- Feature assertions live in `scripts/verify/feature.lua`. Update them together
+  with core user-visible behavior and keep this document in sync; the checks
+  also verify module source path and health output (`:checkhealth` success with
+  no errors, retaining warning text).
+
+## Release checklist (no nvim-forge required)
+
+1. Run the native tests (`scripts/test.lua --suite all`), smoke checks and
+   static formatting (`stylua --check .`, `selene .`).
+2. Commit the candidate and record its full commit SHA
+   (`git rev-parse HEAD`); create the release tag when ready.
+3. Re-run verification on the candidate commit and archive both manager
+   results, then gate them against the candidate commit:
+
+   ```bash
+   nvim -l scripts/verify.lua --manager all --source git \
+     --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+     --json > verify-git.json
+   nvim -l scripts/verify.lua --gate --report verify-git.json \
+     --expected-commit "$(git rev-parse HEAD)" --json
+   ```
+
+   The gate requires both `lazy` and `vim-plug` results, `source: git`, each
+   manager's actual `commit` equal to the candidate SHA, every required stage
+   `passed`, and `cleanup.status: passed`. Stale reports, a missing manager,
+   local-only results, skipped required stages or cleanup failures are **not**
+   release evidence. Archive report files with manager versions and Neovim
+   versions; do not rely on historical reports or file presence alone.
+4. When a trusted remote repository and commit are available, run
+   `--source remote --manager lazy` and `--manager vim-plug` separately and
+   archive them as remote availability evidence. If not executed, state
+   "remote unverified"; never reuse the `git` result.
+5. Build and package per the existing sections below (rockspec/source archive,
+   `OWNER` replacement, Git-only restrictions, preserved root rockspecs and
+   isolated copy rules). Keep build, install verification and publish
+   eligibility distinct.
+
+CI example (generated project, no Forge):
+
+```yaml
+- name: Verify candidate commit
+  run: |
+    nvim -l scripts/verify.lua --manager all --source git \
+      --lazy-path "$LAZY_NVIM_PATH" --plug-path "$PLUG_VIM_PATH" \
+      --json > verify-git.json
+    nvim -l scripts/verify.lua --gate --report verify-git.json \
+      --expected-commit "$(git rev-parse HEAD)" --json
+```
+
+## Scope and non-goals
+
+- Local **JSON-RPC 2.0 over stdio** using strict `Content-Length` framing
+  (LSP-style headers), matching the included local mock server.
+- Only a local subprocess stdio transport is implemented (and a transport table
+  can be injected for tests). **No TCP/UDP listener or network port is opened.**
+- This is **not** an MCP implementation and does not claim MCP compatibility;
+  plain JSON-RPC 2.0 must not be presented as MCP.
+- No commercial Agent/account/API key is required.
+
+## Requirements
+
+- Neovim >= {{ min_nvim }} with LuaJIT (uses `vim.uv`, `vim.json`).
+- Lux (`lx`) for developer/test dependency management.
+- `mini.nvim` v0.18.0 is a pinned **test-only** Git dependency installed by
+  `lx sync --lua-version 5.1`; not shipped to consumers.
+- Optional: `stylua`, `selene`.
+
+## Native workflow (no nvim-forge required)
+
+```bash
+lx sync --lua-version 5.1
+
+nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all --report /tmp/{{ namespace }}-report.json
+nvim -l scripts/dev.lua --headless
+nvim --headless -u tests/minimal_init.lua -c "checkhealth {{ namespace }}" -c "qa!"
+stylua --check .
+selene .
+```
+
+## Usage
+
+```lua
+local rpc = require("{{ namespace }}")
+rpc.setup({ timeout_ms = 2000, max_frame_bytes = 1024 * 1024 })
+
+local client = rpc.new_client({
+  argv = { "nvim", "--headless", "-u", "NONE", "-l", "scripts/mock_rpc_server.lua" },
+  timeout_ms = 1000,
+})
+
+-- Synchronous request (returns result, err)
+local echoed, err = client:request_sync("echo", { text = "hi" })
+local sum, add_err = client:request_sync("add", { 1, 2, 3 })
+local _, fail_err = client:request_sync("fail", nil) -- { code = -32099, message = "mock failure" }
+
+-- Asynchronous / concurrent requests (callback(err, result))
+local id1 = client:request("echo", { v = 1 }, function(request_err, result) end)
+local id2 = client:request("add", { 4, 5 }, function(request_err, result) end)
+
+-- Cancellation sends $/cancelRequest and resolves locally with ERRORS.CANCELLED
+client:cancel(id1, "no longer needed")
+
+-- Shutdown sends shutdown request + exit notification and closes transport
+local _, shutdown_err = client:shutdown()
+```
+
+### Public modules
+
+| Module | Purpose |
+|---|---|
+| `{{ namespace }}` | `setup`, `new_client`, `status`, `show`, `framing`, `ERRORS` |
+| `{{ namespace }}.framing` | `encode`, `new_decoder`, strict Content-Length framing (max header/frame size) |
+| `{{ namespace }}.client` | `new`/`new_client`, stdio transport, request IDs, timeout, cancel, shutdown, protocol errors |
+| `{{ namespace }}.config` | Defaults and validation |
+| `{{ namespace }}.health` | `:checkhealth {{ namespace }}` |
+
+### Behavioral guarantees
+
+- **Strict framing**: header lines must be `Name: value` CRLF-terminated, exactly
+  one numeric `Content-Length`, header limit 8 KiB, frame limit configurable
+  (default 1 MiB). Framing errors discard the buffer instead of guessing;
+  invalid JSON bodies are reported without desynchronizing subsequent frames.
+- **Request IDs**: monotonically increasing per client; responses are matched by
+  id; late/unknown-id responses are tracked (`client:late_responses()`) without
+  crashing.
+- **Errors**: JSON-RPC error objects `{ code, message, data? }` plus client
+  codes: timeout `-32001`, cancelled `-32800`, transport `-32000`.
+- **Timeout**: per-client default and per-request override; a timer resolves the
+  pending request with timeout code.
+- **Cancel**: removes pending request, closes its timer, sends
+  `$/cancelRequest` notification with `{ id, reason }`, resolves with cancelled.
+- **Shutdown/cleanup**: sends `shutdown`, waits for result, sends `exit`, closes
+  stdin/stdout/stderr pipes, kills the process if it did not exit, and fails
+  remaining pending requests with transport error. `close()` is idempotent.
+
+## Mock server and tests
+
+`scripts/mock_rpc_server.lua` is a deterministic stdio JSON-RPC 2.0 server
+(`nvim --headless -u NONE -l scripts/mock_rpc_server.lua --delay-ms 0`) with
+methods `echo`, `add`, `slow {ms}`, `fail`, `malformed`, `shutdown` and `exit`
+notification.
+
+```bash
+# Unit: framing + client state machine with injected transport
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+
+# Integration: real stdio subprocess roundtrip, concurrent ids,
+# malformed frame handling, timeout, cancel and shutdown
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+```
+
+Available mini.test suites: `unit`, `integration` (no `ui` suite). Exit codes
+from `scripts/test.lua`: `0` pass, `1` failure/empty, `2` usage, `3` missing
+mini.test.
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `lua/{{ namespace }}/init.lua` | Public API |
+| `lua/{{ namespace }}/framing.lua` | Content-Length framing codec/decoder |
+| `lua/{{ namespace }}/client.lua` | JSON-RPC client + uv stdio transport |
+| `lua/{{ namespace }}/config.lua` | Defaults/validation |
+| `lua/{{ namespace }}/health.lua` | health check |
+| `plugin/{{ namespace }}.lua` | Lightweight `:{{ command_name }}` command |
+| `scripts/mock_rpc_server.lua` | Deterministic local stdio test server |
+| `scripts/test.lua`, `tests/` | mini.test runner and unit/integration tests |
+| `scripts/verify.lua`, `scripts/verify/managers.lua`, `scripts/verify/feature.lua` | Native manager/feature verification entry, shared manager logic and stdio request assertions |
+| `doc/{{ namespace }}.txt` | Neovim help |
+| `lux.toml`, `lux.lock` | Lux manifest/lockfile (commit `lux.lock`) |
+| `.agents/rules/` | Shared project rules for humans and AI agents |
+
+## Dependencies and release
+
+`lx sync --lua-version 5.1` installs test dependencies into `.lux/`; commit
+`lux.lock`, never `.lux/`. Replace `OWNER` in the `lux.toml` `[source]`
+placeholder, commit and run `git tag v{{ version }}`, then run
+`lx generate-rockspec --lua-version 5.1 --version {{ version }}` and inspect
+package/modules/dependencies. Local consumption can be verified without Forge
+with `lx install-rockspec --lua-version 5.1 --tree <tree> <rockspec>` (using a
+reachable source URL or local `file://` archive) and loading modules from
+`lx path lua --tree <tree>`. Consumer installation is via Git/pack or a built
+rockspec (no runtime Lua dependencies by default); consumers need neither Python/uv nor
+nvim-forge.
+
+## Help tags, build outputs and delivery
+
+- **`doc/tags`:** generated, not shipped initially. After changing
+  `doc/{{ namespace }}.txt` or other help, run `nvim-forge docs`, review the
+  generated `doc/tags`, commit it together with the help change, then run
+  `nvim-forge docs --check` (read-only). A clean checkout without tags reports
+  `helptags_missing`; stale tags report `helptags_outdated`. Native equivalent:
+  `nvim --headless -u NONE -c "helptags doc" -c "qa!"`.
+- **Root rockspec:** `nvim-forge build` runs `lx generate-rockspec`, which
+  writes `<package>-<version>-1.rockspec` in the project root during
+  validation. If absent it appears after a successful build; a customized file
+  is preserved byte-for-byte (`existing_rockspec_preserved`) while `dist/`
+  receives the fresh rockspec; on failure the previous state is restored with
+  no new residue (symlinks are refused). For delivery, build in an isolated
+  copy, record pre-build file state and collect artifacts only from `dist/`.
+  Do not commit root generated files by default and never batch-delete or
+  `.gitignore` all `*.rockspec`.
+- **Build vs install verification vs publish eligibility:** a successful build
+  only means `dist/` artifacts were produced. `--verify-install` executes a
+  real local rockspec install check for LuaRocks-capable templates; for
+  Git-only projects it is `skipped` (`verify_install_skipped`) with
+  `luarocks_publishable: false`. `nvim-forge publish --dry-run` reports
+  eligibility and plans commands without side effects.
+  `source_owner_placeholder` is an independent warning about `OWNER` in
+  `lux.toml`; replacing `OWNER` does not lift a Git-only restriction.
+
+## Development rules
+
+- `.agents/rules/architecture.md`
+- `.agents/rules/lua-style.md`
+- `.agents/rules/neovim-api.md`
+- `.agents/rules/dependencies.md`
+- `.agents/rules/testing.md`
+- `.agents/rules/debugging.md`
+
+`AGENTS.md` and `CLAUDE.md` point to the same shared rule set.

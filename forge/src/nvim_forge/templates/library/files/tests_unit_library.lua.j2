@@ -1,0 +1,78 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local library = require(namespace)
+
+local T = MiniTest.new_set()
+
+T["exports deterministic API"] = function()
+  expect.equality(type(library.normalize_text), "function")
+  expect.equality(type(library.clamp), "function")
+  expect.equality(type(library.chunk), "function")
+  expect.equality(library.version(), "{{ version }}")
+end
+
+T["normalize_text handles options deterministically"] = function()
+  expect.equality(library.normalize_text("  Hello   World  "), "Hello   World")
+  expect.equality(
+    library.normalize_text("  Hello   World  ", { collapse_whitespace = true, lower = true }),
+    "hello world"
+  )
+  expect.equality(library.normalize_text("  keep  ", { trim = false }), "  keep  ")
+  expect.equality(
+    library.normalize_text("  Hello   World  "),
+    library.normalize_text("  Hello   World  ")
+  )
+end
+
+T["normalize_text rejects invalid input"] = function()
+  expect.error(function()
+    library.normalize_text(42)
+  end, "text must be a string")
+  expect.error(function()
+    library.normalize_text("x", "bad")
+  end, "options must be a table")
+  expect.error(function()
+    library.normalize_text("x", { unknown = true })
+  end, "unknown option")
+  expect.error(function()
+    library.normalize_text("x", { trim = "yes" })
+  end, "must be boolean")
+end
+
+T["clamp validates boundaries"] = function()
+  expect.equality(library.clamp(5, 0, 10), 5)
+  expect.equality(library.clamp(-1, 0, 10), 0)
+  expect.equality(library.clamp(11, 0, 10), 10)
+  expect.error(function()
+    library.clamp("5", 0, 10)
+  end, "finite number")
+  expect.error(function()
+    library.clamp(0 / 0, 0, 10)
+  end, "finite number")
+  expect.error(function()
+    library.clamp(1 / 0, 0, 10)
+  end, "finite number")
+  expect.error(function()
+    library.clamp(5, 10, 0)
+  end, "must not exceed")
+end
+
+T["chunk returns independent tables and validates input"] = function()
+  expect.equality(library.chunk({ 1, 2, 3, 4, 5 }, 2), { { 1, 2 }, { 3, 4 }, { 5 } })
+  expect.equality(library.chunk({}, 3), {})
+  expect.error(function()
+    library.chunk("bad", 2)
+  end, "list must be a table")
+  expect.error(function()
+    library.chunk({ 1, 2 }, 0)
+  end, "positive integer")
+  expect.error(function()
+    library.chunk({ 1, 2 }, 1.5)
+  end, "positive integer")
+  expect.error(function()
+    library.chunk({ a = 1 }, 1)
+  end, "must be an array")
+end
+
+return T

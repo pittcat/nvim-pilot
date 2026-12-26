@@ -1,0 +1,30 @@
+
+~
+~
+~
+~
+~
+~
+~
+~                 ╭───────────────────────final_agent agent────────────────────────╮
+~                 │final_agent agent session                                       │
+~                 │state: failed | transport: cli                                  │
+~                 │--- prompt ---                                                  │
+~                 │hello agent                                                     │
+~                 │--- response ---                                                │
+~                 │(waiting for chunks...)                                         │
+~                 │--- last event ---                                              │
+~                 │error: [transport_start] failed to start transport: final_agent.│
+~                 │transport: cli transport requires opts.argv                     │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1            All

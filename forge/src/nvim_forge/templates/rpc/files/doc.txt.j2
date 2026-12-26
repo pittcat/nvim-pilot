@@ -1,0 +1,84 @@
+*{{ namespace }}.txt*                         {{ project_name }} documentation
+
+==============================================================================
+CONTENTS                                             *{{ namespace }}-contents*
+
+1. Overview ......................................... |{{ namespace }}-overview|
+2. Setup ............................................ |{{ namespace }}-setup|
+3. Client API ....................................... |{{ namespace }}-client|
+4. Commands ......................................... |{{ namespace }}-commands|
+5. Installation and verification ..................... |{{ namespace }}-install|
+
+==============================================================================
+1. Overview                                             *{{ namespace }}-overview*
+
+{{ project_name }} provides a minimal local JSON-RPC 2.0 client over stdio
+using strict Content-Length framing. It opens no network ports and is not an
+MCP implementation. Requires Neovim >= {{ min_nvim }} (LuaJIT).
+
+==============================================================================
+2. Setup                                                 *{{ namespace }}-setup*
+
+`require("{{ namespace }}").setup(opts)`
+
+Options: `timeout_ms` (positive integer, default 2000), `max_frame_bytes`
+(positive integer, default 1048576). Unknown keys/wrong types raise errors.
+
+==============================================================================
+3. Client API                                       *{{ namespace }}-client*
+
+`require("{{ namespace }}").new_client(opts)` -> Client
+  opts.argv: { executable, arg1, ... } to spawn a local stdio server, or
+  opts.transport for an injected transport. Supports timeout_ms and
+  max_frame_bytes overrides.
+
+Client methods:
+  `request(method, params, opts?)` -> id, err
+    opts may be a callback(err, result) or table { callback=, timeout_ms= }.
+  `request_sync(method, params, timeout_ms?)` -> result, err
+  `notify(method, params?)` -> ok, err
+  `cancel(id, reason?)` -> ok, err
+    Sends `$/cancelRequest` and resolves locally with error code -32800.
+  `shutdown()` -> result, err
+    Sends `shutdown` request and `exit` notification then closes transport.
+  `close()` -> nil (idempotent)
+  `is_closed()`, `is_exited()`, `protocol_errors()`, `late_responses()`,
+  `stderr()`
+
+Error codes: JSON-RPC standard codes plus timeout -32001, cancelled -32800,
+transport -32000.
+
+==============================================================================
+4. Commands                                           *{{ namespace }}-commands*
+
+:{{ command_name }}                                            *:{{ command_name }}*
+  Lazily requires the module and reports client status/usage via `vim.notify`.
+
+==============================================================================
+5. Installation and verification                      *{{ namespace }}-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository (and pinned
+`morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
+vim-plug declarations before `plug#end()`, and configure `setup(...)` after
+`plug#end()` for plugin templates. First use: run the generated user command and configuration. Consumers need
+only Neovim >= {{ min_nvim }} (plus the pinned runtime dependency for tui).
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Release evidence: capture both managers' git reports
+and run `scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:

@@ -1,0 +1,30 @@
+package = "{{ rock_package }}"
+version = "{{ version }}"
+lua = "{{ lua_constraint }}"
+
+[description]
+summary = "{{ project_name }} — {{ template_description }}"
+maintainer = "{{ project_name }} contributors"
+license = "MIT"
+
+# Git-only dependency: morph.nvim is not published on LuaRocks.
+[dependencies.morph-nvim]
+git = "github:jrop/morph.nvim"
+version = "v0.2.4"
+
+# Replace OWNER with your repository owner before publishing a rockspec.
+[source]
+url = "https://github.com/OWNER/{{ rock_package }}/archive/refs/tags/$(REF).tar.gz"
+dev = "git+https://github.com/OWNER/{{ rock_package }}.git"
+
+[build]
+type = "builtin"
+
+[build.modules]
+"{{ namespace }}" = "lua/{{ namespace }}/init.lua"
+"{{ namespace }}.config" = "lua/{{ namespace }}/config.lua"
+"{{ namespace }}.panel" = "lua/{{ namespace }}/panel.lua"
+"{{ namespace }}.health" = "lua/{{ namespace }}/health.lua"
+
+[test_dependencies]
+mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }

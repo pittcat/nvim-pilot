@@ -1,0 +1,38 @@
+# Dependency rules — {{ project_name }}
+
+{% include "shared/files/dependency_policy.md.j2" %}
+
+## Runtime dependency: morph.nvim (Git only)
+
+- `morph-nvim` is pinned in `lux.toml`:
+  ```toml
+  [dependencies.morph-nvim]
+  git = "github:jrop/morph.nvim"
+  version = "v0.2.4"
+  ```
+  It is installed into `.lux/5.1/<hash>-morph-nvim@v0.2.4-1/src` by
+  `lx sync --lua-version 5.1` and recorded with tag/integrity in `lux.lock`.
+- morph.nvim is **not available on LuaRocks**, and Lux help states projects
+  with Git dependencies cannot be published to luarocks.org. This template is
+  Git-only distribution: do not claim LuaRocks support.
+- Do not vendor morph.nvim into this repo and do not use nvelope/nvl or
+  `mise`. Consumers install `jrop/morph.nvim` pinned to the same tag (`v0.2.4`)
+  alongside this plugin (see README declarations for lazy.nvim/vim.pack/pack).
+- Updating morph: change version in `lux.toml` only after checking upstream
+  release notes/API, run `lx sync --lua-version 5.1`, run all tests, review UI
+  screenshots explicitly with `NVIM_FORGE_UPDATE_SCREENSHOTS=1`, and update
+  README consumer declarations to the same tag.
+
+## Test dependency
+
+- `mini-nvim` v0.18.0 is a pinned Git **test-only** dependency under
+  `[test_dependencies]`; never ship it as a runtime dependency.
+
+## Lockfile and rockspec
+
+- Commit `lux.toml` and `lux.lock`; never commit `.lux/`.
+- `lx sync --lua-version 5.1` uses the Lua 5.1 profile (Neovim LuaJIT ABI).
+- `lx generate-rockspec` requires replacing the `OWNER` placeholder and tagging
+  after committing; inspect `build.modules`/dependencies, but remember the
+  runtime Git dependency prevents LuaRocks publishing.
+- Never require Python, uv or nvim-forge at plugin runtime.

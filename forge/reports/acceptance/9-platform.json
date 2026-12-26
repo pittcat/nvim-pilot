@@ -1,0 +1,23 @@
+{
+  "tool_versions": {
+    "uname": "Linux chaowen-D80 7.0.0-43-generic #43~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Sat Oct 31 06:52:47 UTC 2 x86_64 x86_64 x86_64 GNU/Linux",
+    "nvim": "NVIM v0.13.0-dev-ac8459a",
+    "lx": "lux-cli 0.55.10",
+    "stylua": "stylua 2.7.0",
+    "git": "git version 2.43.0",
+    "uv": "uv 0.11.7 (x86_64-unknown-linux-gnu)"
+  },
+  "matrix": {
+    "Linux": "PASS (local execution)",
+    "macOS": "BLOCKED/unverified (no local runner; CI YAML only)",
+    "Windows": "BLOCKED/unverified (no local runner; CI YAML only)"
+  },
+  "verified_boundaries": [
+    "paths/Unicode",
+    "HOME/XDG isolation",
+    "symlink protection",
+    "process timeout cleanup",
+    "offline precached/local fixture",
+    "C module load classification/probe"
+  ]
+}

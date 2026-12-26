@@ -1,0 +1,175 @@
+{
+  "exit_code": 0,
+  "payload": {
+    "schema_version": "nvim-forge/v1",
+    "command": "doctor",
+    "status": "ok",
+    "error": null,
+    "data": {
+      "schema": "nvim-forge.doctor/v1",
+      "platform": {
+        "system": "Linux",
+        "release": "7.0.0-43-generic",
+        "machine": "x86_64",
+        "python": "3.13.13"
+      },
+      "native_tools": {
+        "nvim": {
+          "name": "nvim",
+          "required": true,
+          "status": "ok",
+          "path": "/usr/local/bin/nvim",
+          "version": "0.13.0-dev",
+          "lua_version": "LuaJIT 2.1.1774896198",
+          "lua_implementation": "luajit",
+          "lua_abi": "5.1",
+          "api_level": null,
+          "features": {
+            "uv": true,
+            "nvim-0.10": true,
+            "nvim-0.9": true,
+            "unix": true,
+            "win32": false
+          },
+          "compatible": true,
+          "issues": [],
+          "advice": null
+        },
+        "lx": {
+          "name": "lx",
+          "required": true,
+          "status": "ok",
+          "path": "$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx",
+          "version": "lux-cli 0.55.10",
+          "compatible": true,
+          "advice": null
+        },
+        "git": {
+          "name": "git",
+          "required": false,
+          "conditional_required": true,
+          "status": "ok",
+          "path": "/usr/bin/git",
+          "version": "git version 2.43.0",
+          "advice": null
+        }
+      },
+      "optional_tools": {
+        "stylua": {
+          "name": "stylua",
+          "required": false,
+          "status": "ok",
+          "path": "$HOME/.local/share/nvim-forge-tools/stylua-2.7.0/stylua",
+          "version": "stylua 2.7.0",
+          "advice": null,
+          "returncode": 0
+        },
+        "selene": {
+          "name": "selene",
+          "required": false,
+          "status": "missing",
+          "path": null,
+          "version": null,
+          "advice": "Static linter for Lua."
+        },
+        "lua-language-server": {
+          "name": "lua-language-server",
+          "required": false,
+          "status": "missing",
+          "path": null,
+          "version": null,
+          "advice": "LuaLS language server for editor diagnostics."
+        },
+        "emmylua_ls": {
+          "name": "emmylua_ls",
+          "required": false,
+          "status": "missing",
+          "path": null,
+          "version": null,
+          "advice": "EmmyLua language server (alternative to LuaLS)."
+        }
+      },
+      "nvim_mcp": {
+        "name": "nvim-mcp",
+        "required": false,
+        "status": "ok",
+        "available": true,
+        "path": "$HOME/.cargo/bin/nvim-mcp",
+        "version": "nvim-mcp 0.7.2 (sha:\"54b3df0fa360e2136af2084729ce6b6ede120f66\", build_time:\"2026-12-17T06:04:12.895538211+00:00\")",
+        "compatible": true,
+        "skills_subcommand": true,
+        "skills": [
+          {
+            "name": "nvim-mcp",
+            "description": "Connect to verified Neovim instances, read/subscribe to resources and configure opt-in edit hooks"
+          },
+          {
+            "name": "nvim-context",
+            "description": "Read live cursor, selection and unsaved context, show locations without stealing focus and manage review marks"
+          },
+          {
+            "name": "nvim-debug",
+            "description": "Diagnose editor behavior, Quickfix lists, review findings and review marks"
+          },
+          {
+            "name": "nvim-plugin-dev",
+            "description": "Reproduce and verify a plugin fix in an isolated instance"
+          },
+          {
+            "name": "nvim-config-fix",
+            "description": "Diagnose a configuration read-only, verify a fix in a sandbox copy and output a diff suggestion"
+          },
+          {
+            "name": "nvim-lsp-debug",
+            "description": "Explain LSP attachment, jump, diagnostics, formatter state and review publication"
+          },
+          {
+            "name": "nvim-performance",
+            "description": "Measure startup, callback and Lua cost and narrow plugin conflicts"
+          },
+          {
+            "name": "generate-safe-nvim-lua",
+            "description": "Generate conservative, template-first Lua for exec_lua"
+          },
+          {
+            "name": "rewrite-unsafe-nvim-lua",
+            "description": "Rewrite unsafe or deprecated Neovim Lua into safe templates"
+          }
+        ],
+        "advice": null
+      },
+      "project": {
+        "root": "/tmp/nvim-forge-acceptance",
+        "detected": false,
+        "client_configs": null,
+        "skills": null,
+        "trust": "Client trust/approval must be confirmed inside each client; a static config check cannot prove the MCP server is connected or tools callable."
+      },
+      "required_ok": true,
+      "tested_tool_versions": {
+        "nvim": "0.13.0-dev (local), minimum 0.10.0",
+        "lux": "0.55.10",
+        "nvim-mcp": "0.7.2"
+      }
+    },
+    "diagnostics": [
+      {
+        "level": "warning",
+        "code": "selene_missing",
+        "message": "optional tool missing: selene (Static linter for Lua.)"
+      },
+      {
+        "level": "warning",
+        "code": "lua-language-server_missing",
+        "message": "optional tool missing: lua-language-server (LuaLS language server for editor diagnostics.)"
+      },
+      {
+        "level": "warning",
+        "code": "emmylua_ls_missing",
+        "message": "optional tool missing: emmylua_ls (EmmyLua language server (alternative to LuaLS).)"
+      }
+    ],
+    "message": "nvim: ok (0.13.0-dev) at /usr/local/bin/nvim\nlx: ok (lux-cli 0.55.10) at $HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx\ngit: ok\nnvim-mcp: ok (nvim-mcp 0.7.2 (sha:\"54b3df0fa360e2136af2084729ce6b6ede120f66\", build_time:\"2026-12-17T06:04:12.895538211+00:00\")) skills=ok\noptional: stylua=ok, selene=missing, lua-language-server=missing, emmylua_ls=missing\nproject: no generated project detected in current directory\nresult: required toolchain OK"
+  },
+  "version": "{\"schema_version\": \"nvim-forge/v1\", \"command\": \"doctor\", \"status\": \"ok\", \"error\": null, \"data\": {\"schema\": \"nvim-forge.doctor/v1\", \"platform\": {\"system\": \"Linux\", \"release\": \"7.0.0-43-generic\", \"machine\": \"x86_64\", \"python\": \"3.13.13\"}, \"native_tools\": {\"nvim\": {\"name\": \"nvim\", \"required\": true, \"status\": \"ok\", \"path\": \"/usr/local/bin/nvim\", \"version\": \"0.13.0-dev\", \"lua_version\": \"LuaJIT 2.1.1774896198\", \"lua_implementation\": \"luajit\", \"lua_abi\": \"5.1\", \"api_level\": null, \"features\": {\"uv\": true, \"nvim-0.10\": true, \"nvim-0.9\": true, \"unix\": true, \"win32\": false}, \"compatible\": true, \"issues\": [], \"advice\": null}, \"lx\": {\"name\": \"lx\", \"required\": true, \"status\": \"ok\", \"path\": \"$HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx\", \"version\": \"lux-cli 0.55.10\", \"compatible\": true, \"advice\": null}, \"git\": {\"name\": \"git\", \"required\": false, \"conditional_required\": true, \"status\": \"ok\", \"path\": \"/usr/bin/git\", \"version\": \"git version 2.43.0\", \"advice\": null}}, \"optional_tools\": {\"stylua\": {\"name\": \"stylua\", \"required\": false, \"status\": \"ok\", \"path\": \"$HOME/.local/share/nvim-forge-tools/stylua-2.7.0/stylua\", \"version\": \"stylua 2.7.0\", \"advice\": null, \"returncode\": 0}, \"selene\": {\"name\": \"selene\", \"required\": false, \"status\": \"missing\", \"path\": null, \"version\": null, \"advice\": \"Static linter for Lua.\"}, \"lua-language-server\": {\"name\": \"lua-language-server\", \"required\": false, \"status\": \"missing\", \"path\": null, \"version\": null, \"advice\": \"LuaLS language server for editor diagnostics.\"}, \"emmylua_ls\": {\"name\": \"emmylua_ls\", \"required\": false, \"status\": \"missing\", \"path\": null, \"version\": null, \"advice\": \"EmmyLua language server (alternative to LuaLS).\"}}, \"nvim_mcp\": {\"name\": \"nvim-mcp\", \"required\": false, \"status\": \"ok\", \"available\": true, \"path\": \"$HOME/.cargo/bin/nvim-mcp\", \"version\": \"nvim-mcp 0.7.2 (sha:\\\"54b3df0fa360e2136af2084729ce6b6ede120f66\\\", build_time:\\\"2026-12-17T06:04:12.895538211+00:00\\\")\", \"compatible\": true, \"skills_subcommand\": true, \"skills\": [{\"name\": \"nvim-mcp\", \"description\": \"Connect to verified Neovim instances, read/subscribe to resources and configure opt-in edit hooks\"}, {\"name\": \"nvim-context\", \"description\": \"Read live cursor, selection and unsaved context, show locations without stealing focus and manage review marks\"}, {\"name\": \"nvim-debug\", \"description\": \"Diagnose editor behavior, Quickfix lists, review findings and review marks\"}, {\"name\": \"nvim-plugin-dev\", \"description\": \"Reproduce and verify a plugin fix in an isolated instance\"}, {\"name\": \"nvim-config-fix\", \"description\": \"Diagnose a configuration read-only, verify a fix in a sandbox copy and output a diff suggestion\"}, {\"name\": \"nvim-lsp-debug\", \"description\": \"Explain LSP attachment, jump, diagnostics, formatter state and review publication\"}, {\"name\": \"nvim-performance\", \"description\": \"Measure startup, callback and Lua cost and narrow plugin conflicts\"}, {\"name\": \"generate-safe-nvim-lua\", \"description\": \"Generate conservative, template-first Lua for exec_lua\"}, {\"name\": \"rewrite-unsafe-nvim-lua\", \"description\": \"Rewrite unsafe or deprecated Neovim Lua into safe templates\"}], \"advice\": null}, \"project\": {\"root\": \"/tmp/nvim-forge-acceptance\", \"detected\": false, \"client_configs\": null, \"skills\": null, \"trust\": \"Client trust/approval must be confirmed inside each client; a static config check cannot prove the MCP server is connected or tools callable.\"}, \"required_ok\": true, \"tested_tool_versions\": {\"nvim\": \"0.13.0-dev (local), minimum 0.10.0\", \"lux\": \"0.55.10\", \"nvim-mcp\": \"0.7.2\"}}, \"diagnostics\": [{\"level\": \"warning\", \"code\": \"selene_missing\", \"message\": \"optional tool missing: selene (Static linter for Lua.)\"}, {\"level\": \"warning\", \"code\": \"lua-language-server_missing\", \"message\": \"optional tool missing: lua-language-server (LuaLS language server for editor diagnostics.)\"}, {\"level\": \"warning\", \"code\": \"emmylua_ls_missing\", \"message\": \"optional tool missing: emmylua_ls (EmmyLua language server (alternative to LuaLS).)\"}], \"message\": \"nvim: ok (0.13.0-dev) at /usr/local/bin/nvim\\nlx: ok (lux-cli 0.55.10) at $HOME/.local/share/nvim-forge-tools/lux-0.55.10/lx\\ngit: ok\\nnvim-mcp: ok (nvim-mcp 0.7.2 (sha:\\\"54b3df0fa360e2136af2084729ce6b6ede120f66\\\", build_time:\\\"2026-12-17T06:04:12.895538211+00:00\\\")) skills=ok\\noptional: stylua=ok, selene=missing, lua-language-server=missing, emmylua_ls=missing\\nproject: no generated project detected in current directory\\nresult: required toolchain OK\"}\n"
+}

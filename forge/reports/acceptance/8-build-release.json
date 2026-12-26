@@ -1,0 +1,33 @@
+{
+  "dist": {
+    "local-plugin-basic/manifest.json": {
+      "size": 867,
+      "sha256": "a4f7b75fef829f15b3462debb61bb8b021d251eafd463a1685dc6f9b07d7894a"
+    },
+    "local-plugin-basic/sample-0.1.0-1.rockspec": {
+      "size": 587,
+      "sha256": "4585edd7f4b502169a36ac7279374101d568918b98a0580f4258eef653298d01"
+    },
+    "local-plugin-basic/sample-0.1.0.tar.gz": {
+      "size": 4691,
+      "sha256": "5be34aab952bd0f77d8f3aff311bcb78a3dc0f003225ae8b5b6c752330c63aa1"
+    },
+    "nvim-forge-skill-0.1.0.zip": {
+      "size": 13822,
+      "sha256": "4626866f274f63887875481f0d8ca6567c5350483559503c06546f6acf60e64b"
+    },
+    "nvim_forge-0.1.0-py3-none-any.whl": {
+      "size": 242146,
+      "sha256": "a34eee891827f49d0434d1f097c8f724b8d80ec89bdc2d97799bcd7917715ed8"
+    },
+    "nvim_forge-0.1.0.tar.gz": {
+      "size": 277286,
+      "sha256": "db7a35ac6d1c19bbadf1ec5656934543b6a8593120b0be95f65a18a320a7aa6b"
+    }
+  },
+  "publish_dry_run_artifacts": [
+    "pubdemo-0.1.0-1.rockspec",
+    "pubdemo-0.1.0.tar.gz"
+  ],
+  "execute_exit": 5
+}

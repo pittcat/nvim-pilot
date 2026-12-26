@@ -1,0 +1,57 @@
+-- Deterministic local mock agent CLI speaking newline-delimited JSON events.
+-- No network, model API or credentials are used.
+-- Usage: nvim --headless -u NONE -l scripts/mock_agent_cli.lua [--delay-ms N] [--fail]
+-- Protocol:
+--   stdin:  {"type":"prompt","text":"..."} (one line)
+--   stdout: {"type":"chunk","text":"..."} ... {"type":"done"}
+--        or {"type":"error","message":"...","code":"..."}
+local delay_ms = 0
+local fail = false
+local argv = arg or {}
+local index = 1
+while index <= #argv do
+  if argv[index] == "--delay-ms" then
+    delay_ms = tonumber(argv[index + 1]) or 0
+    index = index + 2
+  elseif argv[index] == "--fail" then
+    fail = true
+    index = index + 1
+  else
+    index = index + 1
+  end
+end
+
+local function write_event(event)
+  io.stdout:write(vim.json.encode(event) .. "\n")
+  io.stdout:flush()
+end
+
+local function sleep(ms)
+  if ms > 0 then
+    vim.wait(ms, function()
+      return false
+    end)
+  end
+end
+
+local prompt_line = io.stdin:read("*l")
+if not prompt_line then
+  os.exit(0)
+end
+local ok, prompt = pcall(vim.json.decode, prompt_line)
+if not ok or type(prompt) ~= "table" or type(prompt.text) ~= "string" then
+  write_event({ type = "error", message = "invalid prompt line", code = "protocol" })
+  os.exit(2)
+end
+
+local chunks = { "mock-cli", " ", "stream", " ", "ok" }
+for _, chunk in ipairs(chunks) do
+  sleep(delay_ms)
+  write_event({ type = "chunk", text = chunk })
+end
+if fail then
+  write_event({ type = "error", message = "mock cli failure", code = "mock_failure" })
+  os.exit(1)
+end
+write_event({ type = "done" })
+os.exit(0)

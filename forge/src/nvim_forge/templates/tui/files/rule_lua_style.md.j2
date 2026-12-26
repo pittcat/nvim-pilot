@@ -1,0 +1,15 @@
+# Lua style and compatibility — {{ project_name }}
+
+- Target LuaJIT 2.1 / Lua 5.1 syntax (no `//`, bitwise operators,
+  `table.unpack`, `goto`-dependent flow or Lua 5.2+ stdlib assumptions).
+- Use `vim.uv` (not `vim.loop`) and `vim.api.*`; target Neovim >= {{ min_nvim }}.
+- 2-space indentation, double quotes, max width 100 (`stylua.toml`); optional
+  `stylua --check .` / `selene .`.
+- Declare locals; modules return a table. Use `snake_case`.
+- Validate config early and raise clear `{{ namespace }}.setup: ...` errors via
+  `error(message, 3)`; failed setup must not mutate previous config.
+- Box errors from external dependencies (morph.nvim) with `pcall` where it
+  improves user messages, and never leave a half-created window/buffer if
+  mounting fails (teardown before re-raising).
+- Keep morph-specific types/attributes isolated in `panel.lua`; other modules
+  must not depend on `Morph` internals.

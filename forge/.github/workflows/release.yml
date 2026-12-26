@@ -1,0 +1,50 @@
+name: Release preparation (manual)
+
+# Manual, protected-environment release dry-run/preparation job.
+# It builds and verifies artifacts only; it never uploads to PyPI/LuaRocks
+# and uses read-only repository permissions with no publish tokens.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to prepare (must match pyproject.toml)"
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare release artifacts
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.7"
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv sync --locked
+      - name: Verify requested version matches pyproject
+        run: |
+          uv run python - "${{ inputs.version }}" <<'PY'
+          import pathlib, sys, tomllib
+          version = sys.argv[1]
+          data = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          assert data["project"]["version"] == version, (
+              f"pyproject version {data['project']['version']} != requested {version}"
+          )
+          PY
+      - name: Build wheel, sdist and standalone skill zip
+        run: |
+          uv build
+          uv run nvim-forge skill export --output "dist/nvim-forge-skill-${{ inputs.version }}.zip" --json
+      - name: Run release packaging tests
+        run: uv run pytest -q tests/integration/test_release_packaging.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts-${{ inputs.version }}
+          path: dist/*
+          if-no-files-found: error

@@ -1,0 +1,20 @@
+{
+  "completed_response": true,
+  "closed_no_ui": true,
+  "streaming_seen": true,
+  "cancelled_seen": true,
+  "timeout_failed": true,
+  "transport_failed": true,
+  "prompt_entries": {
+    "open": "1",
+    "slow-setup": "0",
+    "slow-open": "1",
+    "close-cancelled": "0",
+    "timeout-setup": "0",
+    "timeout-open": "1",
+    "close-timeout": "0",
+    "fail-setup": "0",
+    "fail-open": "1",
+    "close-fail": "0"
+  }
+}

@@ -1,0 +1,27 @@
+# Lua style and compatibility — {{ project_name }}
+
+## Pure Lua 5.1 / LuaJIT compatibility
+
+- Target Lua 5.1 and LuaJIT 2.1: avoid Lua 5.2+ syntax/stdlib (`//`, bitwise
+  operators, `table.unpack`, `utf8` patterns, `goto`-dependent flow).
+- Never reference `vim` or Neovim globals in `lua/{{ namespace }}/**`.
+- No network, filesystem or environment access in library functions unless a
+  future feature explicitly accepts injected dependencies.
+
+## Formatting and structure
+
+- 2-space indentation, double quotes preferred, max line width 100
+  (`stylua.toml`); `stylua --check .` / `selene .` when installed.
+- Declare locals with `local`; return a module table (`return M`) at the end.
+- Use `snake_case` for functions/variables; keep public API documented in
+  README and help.
+
+## Validation and errors
+
+- Raise with `error(message, 2/3)` and a stable, readable prefix so callers and
+  tests can assert fragments (e.g. `unknown option`, `must be boolean`).
+- Reject unknown options instead of silently ignoring them; validate option
+  types as well as main arguments.
+- Check finite numbers explicitly (`value == value` for NaN and `math.huge`
+  bounds) because Lua 5.1 lacks `math.type`.
+- Return fresh tables/strings; never expose internal mutable defaults.

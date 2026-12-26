@@ -1,0 +1,11 @@
+{
+  "sessionId": "01MA55YXYZEDMKFEZ8F96E9ZAV",
+  "hit_enter_prompt_seen": "1",
+  "reopen_prompt_seen": "1",
+  "exit_code": "0",
+  "destroy": {
+    "sessionId": "01MA55YXYZEDMKFEZ8F96E9ZAV",
+    "destroyed": true
+  },
+  "sessions_after": []
+}

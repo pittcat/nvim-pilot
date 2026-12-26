@@ -1,0 +1,114 @@
+-- Strict Content-Length framed JSON-RPC 2.0 message framing (stdio/LSP style).
+local M = {}
+
+M.DEFAULT_MAX_FRAME_BYTES = 1024 * 1024
+M.MAX_HEADER_BYTES = 8192
+
+local function fail(message)
+  error("{{ namespace }}.framing: " .. message, 3)
+end
+
+function M.encode(message)
+  if type(message) ~= "table" then
+    fail("message must be a table, got " .. type(message))
+  end
+  local ok, body = pcall(vim.json.encode, message)
+  if not ok or type(body) ~= "string" then
+    fail("cannot encode message: " .. tostring(body))
+  end
+  return "Content-Length: " .. tostring(#body) .. "\r\n\r\n" .. body
+end
+
+local Decoder = {}
+Decoder.__index = Decoder
+
+function M.new_decoder(opts)
+  opts = opts or {}
+  local max = opts.max_frame_bytes or M.DEFAULT_MAX_FRAME_BYTES
+  if type(max) ~= "number" or max < 1 or max ~= math.floor(max) then
+    fail("max_frame_bytes must be a positive integer")
+  end
+  return setmetatable({ buffer = "", max_frame_bytes = max }, Decoder)
+end
+
+-- Feed bytes. Returns (messages, errors). Framing errors discard the buffer
+-- rather than guessing frame boundaries (strict desynchronization handling).
+function Decoder:feed(chunk)
+  if type(chunk) ~= "string" then
+    fail("chunk must be a string, got " .. type(chunk))
+  end
+  self.buffer = self.buffer .. chunk
+  local messages = {}
+  local errors = {}
+  while true do
+    local header_end = self.buffer:find("\r\n\r\n", 1, true)
+    if not header_end then
+      if #self.buffer > M.MAX_HEADER_BYTES then
+        errors[#errors + 1] = "header exceeds " .. tostring(M.MAX_HEADER_BYTES) .. " bytes"
+        self.buffer = ""
+      end
+      break
+    end
+    local header = self.buffer:sub(1, header_end - 1)
+    local length = nil
+    local header_error = nil
+    for line in (header .. "\r\n"):gmatch("(.-)\r\n") do
+      if line ~= "" then
+        local name, value = line:match("^([^:]+):%s*(.+)$")
+        if not name then
+          header_error = "malformed header line: " .. tostring(line)
+          break
+        end
+        if name:lower() == "content-length" then
+          if length ~= nil then
+            header_error = "duplicate Content-Length header"
+            break
+          end
+          if not value:match("^%d+$") then
+            header_error = "invalid Content-Length value: " .. tostring(value)
+            break
+          end
+          length = tonumber(value)
+        end
+      end
+    end
+    if header_error then
+      errors[#errors + 1] = header_error
+      self.buffer = ""
+      break
+    end
+    if length == nil then
+      errors[#errors + 1] = "missing Content-Length header"
+      self.buffer = ""
+      break
+    end
+    if length > self.max_frame_bytes then
+      errors[#errors + 1] = "frame exceeds max_frame_bytes (" .. tostring(length) .. ")"
+      self.buffer = ""
+      break
+    end
+    local body_start = header_end + 4
+    if #self.buffer < body_start + length - 1 then
+      break
+    end
+    local body = self.buffer:sub(body_start, body_start + length - 1)
+    self.buffer = self.buffer:sub(body_start + length)
+    local ok, decoded = pcall(vim.json.decode, body)
+    if not ok or type(decoded) ~= "table" then
+      errors[#errors + 1] = "invalid JSON body: " .. tostring(decoded)
+    else
+      messages[#messages + 1] = decoded
+    end
+  end
+  return messages, errors
+end
+
+function Decoder:has_partial()
+  return self.buffer ~= ""
+end
+
+M.Decoder = {
+  new = M.new_decoder,
+}
+
+return M

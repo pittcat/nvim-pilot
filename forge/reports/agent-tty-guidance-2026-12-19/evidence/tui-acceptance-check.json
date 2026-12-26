@@ -1,0 +1,26 @@
+{
+  "open_before_enter_prompt": true,
+  "count0_even": true,
+  "plus_count1_odd": true,
+  "enter_count2_even": true,
+  "resize_90x26_kept_count2": true,
+  "minus_count1_odd": true,
+  "reset_count0_even": true,
+  "closed_no_panel": true,
+  "focus_restored_text": true,
+  "reopen_count0_even": true,
+  "sizes": {
+    "01-count0": [
+      100,
+      30
+    ],
+    "04-resize-90x26": [
+      90,
+      26
+    ],
+    "10-reopened-count0": [
+      90,
+      26
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+# Architecture rules — {{ project_name }}
+
+## Protocol scope
+
+- Implement JSON-RPC 2.0 over a **local stdio subprocess** only. Never open a
+  TCP/UDP listening port; never claim MCP compatibility.
+- Framing is strict `Content-Length` headers separated from the JSON body by
+  `\r\n\r\n`. Header lines must match `Name: value`; require exactly one
+  numeric `Content-Length`; enforce header and frame size limits; on framing
+  errors discard the buffer instead of guessing.
+- Invalid JSON bodies inside a valid frame are reported as protocol errors and
+  do not desynchronize later frames.
+
+## Client state machine
+
+- `request(method, params, opts)` assigns a monotonically increasing id; stores
+  a pending entry with optional callback/timer; returns `(id, err)`.
+- Responses match pending entries by id. Errors become `{ code, message, data? }`.
+- Timeout resolves pending with code `-32001` and closes its timer.
+- `cancel(id)` removes pending, closes timer, sends `$/cancelRequest` with
+  `{ id, reason }` and resolves locally with `-32800`.
+- Late/unknown-id responses are recorded in `late_responses()` and ignored.
+- `shutdown()` sends `shutdown` (sync with timeout), then `exit`, then closes
+  transport. `close()` fails pending requests with transport code `-32000`,
+  closes stdin/stdout/stderr uv handles, and kills the process if still alive.
+- Transport is injectable (`client.new({ transport = ... })`) for deterministic
+  unit tests; the stdio transport lives in `client.lua`.
+
+## Adding behavior (worked example)
+
+1. Add/extend framing behavior in `lua/{{ namespace }}/framing.lua` and its unit
+   tests in `tests/unit/test_framing.lua`.
+2. Add client logic in `lua/{{ namespace }}/client.lua` and tests in
+   `tests/unit/test_client.lua` (fake transport) or
+   `tests/integration/test_stdio_server.lua` (real subprocess).
+3. Extend `scripts/mock_rpc_server.lua` only with deterministic local methods.
+4. Run `scripts/test.lua --suite unit` and `--suite integration`.

@@ -1,0 +1,31 @@
+local M = {}
+
+function M.check()
+  vim.health.start("{{ project_name }} ({{ namespace }})")
+  local ok, plugin = pcall(require, "{{ namespace }}")
+  if ok and type(plugin) == "table" then
+    vim.health.ok("module '{{ namespace }}' loads")
+    if plugin._initialized then
+      vim.health.ok("setup has been called")
+    else
+      vim.health.info("setup has not been called yet (defaults apply on demand)")
+    end
+    local transports = plugin.transports()
+    if #transports >= 2 then
+      vim.health.ok("transports available: " .. table.concat(transports, ", "))
+    else
+      vim.health.warn("expected fixture and cli transports")
+    end
+  else
+    vim.health.error("module '{{ namespace }}' failed to load: " .. tostring(plugin))
+  end
+  if vim.uv ~= nil then
+    vim.health.ok("vim.uv is available")
+  else
+    vim.health.error("vim.uv is not available (requires Neovim >= 0.10)")
+  end
+  local jit = rawget(_G, "jit")
+  vim.health.info("Lua runtime: " .. (jit and jit.version or _VERSION))
+end
+
+return M

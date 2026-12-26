@@ -1,0 +1,192 @@
+-- Generated feature assertions for {{ project_name }}.
+-- Update these assertions when changing session behavior, transports or UI.
+local namespace = "{{ namespace }}"
+local project_name = "{{ project_name }}"
+local command_name = "{{ command_name }}"
+
+local function check(condition, message)
+  if not condition then
+    error(message, 0)
+  end
+end
+
+local function buffer_text(bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return ""
+  end
+  return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
+end
+
+local function feed(key)
+  local encoded = vim.api.nvim_replace_termcodes(key, true, true, true)
+  vim.api.nvim_feedkeys(encoded, "x", false)
+end
+
+local M = {}
+
+M.stages = {
+  {
+    name = "first_use",
+    run = function(ctx)
+      local original_notify = vim.notify
+      local ok, err = pcall(function()
+        vim.notify = function() end
+        vim.cmd(command_name)
+      end)
+      vim.notify = original_notify
+      check(ok, "first-use command :" .. command_name .. " failed: " .. tostring(err))
+      local plugin = require(namespace)
+      local session = plugin.active_session()
+      check(type(session) == "table", "command did not start an active streaming session")
+      local terminal = vim.wait(5000, function()
+        local state = session:state()
+        return state == "completed" or state == "failed" or state == "cancelled"
+      end, 10)
+      check(terminal, "session did not reach a terminal state")
+      check(
+        session:state() == "completed",
+        "streaming session failed: state="
+          .. tostring(session:state())
+          .. " error="
+          .. vim.inspect(session:last_error())
+      )
+      local ui_state = require(namespace .. ".ui").state()
+      check(ui_state.open == true, "streaming UI did not open")
+      check(
+        type(ui_state.winid) == "number" and vim.api.nvim_win_is_valid(ui_state.winid),
+        "streaming UI window is invalid"
+      )
+      check(
+        type(ui_state.bufnr) == "number" and vim.api.nvim_buf_is_valid(ui_state.bufnr),
+        "streaming UI buffer is invalid"
+      )
+      local response = session:response()
+      local rendered = vim.wait(2000, function()
+        local text = buffer_text(ui_state.bufnr)
+        return text:find("state: completed", 1, true) ~= nil and text:find(response, 1, true) ~= nil
+      end, 10)
+      check(rendered, "streaming UI did not render completed response")
+      ctx.state.session = session
+      ctx.state.ui_state = ui_state
+      return {
+        command = command_name,
+        session_state = session:state(),
+        response = response,
+        ui_open = true,
+      }
+    end,
+  },
+  {
+    name = "config",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local status = plugin.status()
+      check(status.initialized == true, "plugin setup was not applied")
+      local has_fixture = false
+      local has_cli = false
+      for _, name in ipairs(status.transports or {}) do
+        if name == "fixture" then
+          has_fixture = true
+        elseif name == "cli" then
+          has_cli = true
+        end
+      end
+      check(has_fixture and has_cli, "built-in fixture/cli transports are unavailable")
+      local session = ctx.state.session
+      check(type(session) == "table", "first-use session was not retained")
+      local snapshot = session:snapshot()
+      local expected_response = table.concat(ctx.options.chunks)
+      check(
+        snapshot.transport == "fixture",
+        "configured transport was not applied: " .. tostring(snapshot.transport)
+      )
+      check(
+        snapshot.prompt == ctx.options.default_prompt,
+        "configured default_prompt was not applied: " .. tostring(snapshot.prompt)
+      )
+      check(
+        snapshot.response == expected_response,
+        "configured chunks were not applied: expected "
+          .. expected_response
+          .. ", got "
+          .. tostring(snapshot.response)
+      )
+      local actual, expected = ctx.helpers.module_source(ctx.target_root, namespace, plugin.setup)
+      check(
+        actual == expected,
+        "module source mismatch (same-name file shadowed the plugin?): expected "
+          .. expected
+          .. ", got "
+          .. actual
+      )
+      return {
+        transport = snapshot.transport,
+        prompt = snapshot.prompt,
+        response = snapshot.response,
+        module_source = actual,
+      }
+    end,
+  },
+  {
+    name = "feature",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local session = ctx.state.session
+      local ui_state = ctx.state.ui_state or {}
+      check(type(session) == "table", "no session to verify")
+      local snapshot = session:snapshot()
+      check(snapshot.state == "completed", "session is not in terminal completed state")
+      check(
+        snapshot.response == table.concat(ctx.options.chunks),
+        "response does not match streamed chunks"
+      )
+      check(snapshot.running == false, "session still reports running after completion")
+      local winid, bufnr = ui_state.winid, ui_state.bufnr
+      check(winid and vim.api.nvim_win_is_valid(winid), "UI window is invalid before close")
+      vim.api.nvim_set_current_win(winid)
+      feed("q")
+      local ui_closed = vim.wait(2000, function()
+        return require(namespace .. ".ui").is_open() == false
+      end, 10)
+      check(ui_closed, "UI did not close after q")
+      check(not vim.api.nvim_win_is_valid(winid), "UI window was not cleaned up")
+      check(not vim.api.nvim_buf_is_valid(bufnr), "UI buffer was not cleaned up")
+      plugin.close()
+      check(plugin.active_session() == nil, "active session was not cleared after close")
+      check(plugin.status().ui_open == false, "plugin still reports UI open after close")
+      check(session:snapshot().closed == true, "session was not closed")
+      return {
+        terminal_state = snapshot.state,
+        response = snapshot.response,
+        ui_closed = true,
+        window_cleaned = true,
+        buffer_cleaned = true,
+        no_active_task = true,
+      }
+    end,
+  },
+  {
+    name = "health",
+    run = function(ctx)
+      local health = ctx.helpers.checkhealth(namespace)
+      check(health.module_ok, "checkhealth did not report module success: " .. vim.inspect(health))
+      check(
+        #health.errors == 0,
+        "checkhealth reported errors: " .. table.concat(health.errors, " | ")
+      )
+      return {
+        module_ok = true,
+        warnings = health.warnings,
+        errors = health.errors,
+      }
+    end,
+  },
+}
+
+function M.cleanup(ctx)
+  pcall(function()
+    require(namespace).close()
+  end)
+end
+
+return M

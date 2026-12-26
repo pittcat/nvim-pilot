@@ -1,0 +1,79 @@
+[project]
+name = "nvim-forge"
+version = "0.1.0"
+description = "Scaffolding and workflow CLI for maintainable Neovim plugins powered by Lux."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+authors = [{ name = "nvim-forge contributors" }]
+keywords = ["neovim", "plugin", "scaffolding", "lua", "lux"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Build Tools",
+]
+dependencies = [
+  "jinja2>=3.1,<4",
+  "rich>=13,<15",
+  "tomlkit>=0.13,<1",
+  "typer>=0.15,<1",
+]
+
+[project.scripts]
+nvim-forge = "nvim_forge.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8,<10",
+  "ruff>=0.9",
+  "ty>=0.0.1a1",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nvim_forge"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "nvim_forge/skills"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/skills",
+  "/docs",
+  "/README.md",
+  "/LICENSE",
+  "/THIRD_PARTY_NOTICES.md",
+  "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+  "network: tests that require network access",
+  "real_tools: tests that execute real external tools (nvim, lx, nvim-pilot)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S108", "S603", "S607"]
+
+[tool.ty.environment]
+python-version = "3.12"

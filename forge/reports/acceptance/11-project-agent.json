@@ -1,0 +1,11 @@
+{
+  "templates": [
+    "basic",
+    "library",
+    "tui",
+    "agent",
+    "rpc"
+  ],
+  "skills_per_dir": 33,
+  "project_forge_skill": false
+}

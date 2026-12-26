@@ -1,0 +1,18 @@
+## Choosing Lua dependencies
+
+Prefer a maintained Lua 5.1/LuaJIT-compatible library when it fits the task
+and avoids reimplementing substantial functionality. Projects that start
+without runtime dependencies can add them as they evolve.
+
+Prefer rocks available on LuaRocks when they meet the project's needs.
+Use Lux (`lx`) to manage third-party libraries in `lux.toml`. Declare runtime
+libraries in `[dependencies]` and test helpers in `[test_dependencies]`.
+Keep this project's own modules in `lua/{{ namespace }}/`. Do not copy
+third-party source into `lua/` or rely on globally installed packages.
+
+{% if template_id == "tui" %}The pinned Git dependency on morph.nvim requires Git distribution.
+{% else %}For LuaRocks distribution, generate the rockspec from `lux.toml` and verify
+its runtime dependencies in an isolated installation.
+{% endif %}For Git/pack installs, document how consumers install each runtime dependency
+and make it available to `require`. Installing the repository alone does
+not run `lx sync`.

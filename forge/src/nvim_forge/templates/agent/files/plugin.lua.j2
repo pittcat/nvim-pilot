@@ -1,0 +1,10 @@
+if vim.g.loaded_{{ namespace }} == 1 then
+  return
+end
+vim.g.loaded_{{ namespace }} = 1
+
+vim.api.nvim_create_user_command("{{ command_name }}", function()
+  require("{{ namespace }}").show()
+end, {
+  desc = "Toggle {{ project_name }} streaming agent UI",
+})

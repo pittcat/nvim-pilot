@@ -1,0 +1,72 @@
+*{{ namespace }}.txt*                         {{ project_name }} documentation
+
+==============================================================================
+CONTENTS                                             *{{ namespace }}-contents*
+
+1. Overview ......................................... |{{ namespace }}-overview|
+2. API .............................................. |{{ namespace }}-api|
+3. Compatibility .................................... |{{ namespace }}-compat|
+4. Installation and verification ..................... |{{ namespace }}-install|
+
+==============================================================================
+1. Overview                                             *{{ namespace }}-overview*
+
+{{ project_name }} is a pure Lua library generated with template `{{ template_id }}`.
+It is require-able with `require("{{ namespace }}")` in Lua 5.1, LuaJIT and
+Neovim, and does not reference `vim`.
+
+==============================================================================
+2. API                                                     *{{ namespace }}-api*
+
+`require("{{ namespace }}").version()`
+  Returns `"{{ version }}"`.
+
+`require("{{ namespace }}").normalize_text(value, opts?)`
+  Deterministic string normalization. `opts` supports boolean `trim`
+  (default true), `lower` (default false), `collapse_whitespace` (default
+  false). Rejects non-string values, non-table options, unknown options and
+  wrong option types.
+
+`require("{{ namespace }}").clamp(value, minimum, maximum)`
+  Clamp finite numbers to `[minimum, maximum]`. Rejects non-finite values and
+  `minimum > maximum`.
+
+`require("{{ namespace }}").chunk(list, size)`
+  Split a contiguous array into fresh tables of at most `size` elements.
+  Rejects non-array tables and non-positive/non-integer sizes.
+
+==============================================================================
+3. Compatibility                                       *{{ namespace }}-compat*
+
+Lua >= 5.1 / LuaJIT ABI; Neovim >= {{ min_nvim }} for mini.test development.
+Standalone checks: `lua tests/pure_lua_spec.lua` and
+`nvim --headless -u NONE -l tests/pure_lua_spec.lua`.
+
+==============================================================================
+4. Installation and verification                      *{{ namespace }}-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository (and pinned
+`morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
+vim-plug declarations before `plug#end()`, and configure `setup(...)` after
+`plug#end()` for plugin templates. First use: require and call the public module API. Consumers need
+only Neovim >= {{ min_nvim }} (plus the pinned runtime dependency for tui).
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Release evidence: capture both managers' git reports
+and run `scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:

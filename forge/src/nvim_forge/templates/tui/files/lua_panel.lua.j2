@@ -1,0 +1,203 @@
+-- Interactive status panel rendered with morph.nvim into a scratch buffer
+-- inside a floating window. All keymaps/extmarks belong to morph and are
+-- released by renderer:unmount() during close.
+local M = {}
+
+local state = {
+  winid = nil,
+  bufnr = nil,
+  renderer = nil,
+  augroup = nil,
+  title = "{{ project_name }}",
+  count = 0,
+  open = false,
+}
+
+local function load_morph()
+  local ok, morph = pcall(require, "morph")
+  if not ok or type(morph) ~= "table" then
+    error(
+      "{{ namespace }}: morph.nvim is required (run `lx sync --lua-version 5.1` or install morph.nvim v0.2.4)",
+      3
+    )
+  end
+  return morph
+end
+
+local function build_component(morph, props)
+  local h = morph.h
+  local function Panel(ctx)
+    if ctx.phase == "mount" then
+      ctx.state = { count = props.initial_count or 0 }
+      props.on_change(ctx.state.count)
+    end
+    local function set_count(value)
+      ctx:update({ count = value })
+      props.on_change(value)
+    end
+    local function close_panel()
+      vim.schedule(function()
+        require("{{ namespace }}").close()
+      end)
+      return ""
+    end
+    local count = ctx.state.count
+    local keymaps = {
+      ["+"] = function()
+        set_count(count + 1)
+        return ""
+      end,
+      ["<CR>"] = function()
+        set_count(count + 1)
+        return ""
+      end,
+      ["-"] = function()
+        set_count(count - 1)
+        return ""
+      end,
+      ["r"] = function()
+        set_count(0)
+        return ""
+      end,
+      ["q"] = close_panel,
+    }
+    return {
+      h("text", { id = "{{ namespace }}_panel", nmap = keymaps }, {
+        h.Title({}, (props.title or "Panel") .. "\n"),
+        "Count: ",
+        h.Number({}, tostring(count)),
+        "\n",
+        h.Comment({}, ("Parity: %s\n"):format(count % 2 == 0 and "even" or "odd")),
+        h.Keyword({}, "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"),
+      }),
+    }
+  end
+  return Panel
+end
+
+local function teardown()
+  local winid = state.winid
+  local bufnr = state.bufnr
+  local renderer = state.renderer
+  local augroup = state.augroup
+  state.winid = nil
+  state.bufnr = nil
+  state.renderer = nil
+  state.augroup = nil
+  state.open = false
+  state.count = 0
+  if renderer then
+    pcall(function()
+      renderer:unmount()
+    end)
+  end
+  if augroup then
+    pcall(vim.api.nvim_del_augroup_by_id, augroup)
+  end
+  if winid and vim.api.nvim_win_is_valid(winid) then
+    pcall(vim.api.nvim_win_close, winid, true)
+  end
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+  end
+end
+
+function M.open(config)
+  if state.open and state.winid and vim.api.nvim_win_is_valid(state.winid) then
+    vim.api.nvim_set_current_win(state.winid)
+    return M.state()
+  end
+  if state.open then
+    teardown()
+  end
+  local morph = load_morph()
+  local width = config.width
+  local height = config.height
+  local columns = vim.o.columns
+  local lines = vim.o.lines
+  local row = math.max(0, math.floor((lines - height - 2) / 2))
+  local col = math.max(0, math.floor((columns - width) / 2))
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.bo[bufnr].buftype = "nofile"
+  vim.bo[bufnr].bufhidden = "wipe"
+  vim.bo[bufnr].swapfile = false
+  vim.bo[bufnr].filetype = "{{ namespace }}_panel"
+  local winid = vim.api.nvim_open_win(bufnr, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = row,
+    col = col,
+    style = "minimal",
+    border = "rounded",
+    title = config.title,
+    title_pos = "center",
+  })
+  vim.wo[winid].number = false
+  vim.wo[winid].relativenumber = false
+  vim.wo[winid].wrap = false
+  vim.wo[winid].cursorline = false
+  vim.wo[winid].signcolumn = "no"
+  vim.wo[winid].foldcolumn = "0"
+  vim.wo[winid].spell = false
+  local augroup = vim.api.nvim_create_augroup("{{ namespace }}_tui", { clear = true })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = augroup,
+    pattern = tostring(winid),
+    callback = function()
+      vim.schedule(function()
+        if state.winid == winid then
+          teardown()
+        end
+      end)
+    end,
+  })
+  local renderer = morph.new(bufnr, { readonly = true })
+  local Component = build_component(morph, {
+    title = config.title,
+    initial_count = config.initial_count,
+    on_change = function(count)
+      state.count = count
+    end,
+  })
+  state.winid = winid
+  state.bufnr = bufnr
+  state.renderer = renderer
+  state.augroup = augroup
+  state.title = config.title
+  state.count = config.initial_count
+  state.open = true
+  local ok, mount_err = pcall(function()
+    renderer:mount(morph.h(Component, {}, {}))
+  end)
+  if not ok then
+    teardown()
+    error("{{ namespace }}: failed to mount panel: " .. tostring(mount_err), 3)
+  end
+  return M.state()
+end
+
+function M.close()
+  if not state.open and state.winid == nil and state.bufnr == nil then
+    return true
+  end
+  teardown()
+  return true
+end
+
+function M.is_open()
+  return state.open == true
+end
+
+function M.state()
+  return {
+    open = state.open,
+    count = state.count,
+    title = state.title,
+    winid = state.winid and vim.api.nvim_win_is_valid(state.winid) and state.winid or nil,
+    bufnr = state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) and state.bufnr or nil,
+    morph_available = pcall(require, "morph"),
+  }
+end
+
+return M

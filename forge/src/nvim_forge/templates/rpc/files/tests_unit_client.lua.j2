@@ -1,0 +1,286 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local framing = require(namespace .. ".framing")
+local client_mod = require(namespace .. ".client")
+local ERRORS = client_mod.ERRORS
+
+local function new_fake()
+  local fake = { sent = {}, closed = false, send_fail = false, on_send = nil }
+  function fake:send(data)
+    if self.send_fail then
+      return false, "simulated send failure"
+    end
+    self.sent[#self.sent + 1] = data
+    local messages = framing.new_decoder():feed(data)
+    if self.on_send then
+      self.on_send(self, messages[1])
+    end
+    return true
+  end
+  function fake:close()
+    self.closed = true
+  end
+  function fake:stderr()
+    return "fake stderr"
+  end
+  return fake
+end
+
+local function decode_frame(frame)
+  local messages = framing.new_decoder():feed(frame)
+  return messages[1]
+end
+
+local function push(client, message)
+  client:_on_data(framing.encode(message))
+end
+
+local function wait_for(condition, timeout_ms)
+  return vim.wait(timeout_ms or 1000, condition, 5)
+end
+
+local T = MiniTest.new_set()
+
+T["request sends JSON-RPC frame and resolves matching response"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 300 })
+  local done, got_err, got_result = false, nil, nil
+  local id = client:request("echo", { text = "hi" }, function(err, result)
+    done = true
+    got_err = err
+    got_result = result
+  end)
+  expect.equality(type(id), "number")
+  local sent = decode_frame(fake.sent[1])
+  expect.equality(sent.jsonrpc, "2.0")
+  expect.equality(sent.id, id)
+  expect.equality(sent.method, "echo")
+  expect.equality(sent.params.text, "hi")
+  push(client, { jsonrpc = "2.0", id = id, result = { ok = true } })
+  expect.equality(
+    wait_for(function()
+      return done
+    end),
+    true
+  )
+  expect.equality(got_err, nil)
+  expect.equality(got_result.ok, true)
+end
+
+T["concurrent requests match ids out of order"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 500 })
+  local results = {}
+  local id1
+  local id2
+  id1 = client:request("add", { 1, 2 }, function(err, result)
+    results[id1] = { err = err, result = result }
+  end)
+  id2 = client:request("echo", { n = 2 }, function(err, result)
+    results[id2] = { err = err, result = result }
+  end)
+  expect.equality(id1 ~= id2, true)
+  push(client, { jsonrpc = "2.0", id = id2, result = 22 })
+  push(client, { jsonrpc = "2.0", id = id1, result = 11 })
+  expect.equality(
+    wait_for(function()
+      return results[id1] ~= nil and results[id2] ~= nil
+    end),
+    true
+  )
+  expect.equality(results[id1].result, 11)
+  expect.equality(results[id2].result, 22)
+end
+
+T["error responses and null results are handled"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 300 })
+  local got_err, done = nil, false
+  local id = client:request("fail", nil, function(err)
+    got_err = err
+    done = true
+  end)
+  push(client, {
+    jsonrpc = "2.0",
+    id = id,
+    error = { code = -32602, message = "bad params", data = { x = 1 } },
+  })
+  expect.equality(
+    wait_for(function()
+      return done
+    end),
+    true
+  )
+  expect.equality(got_err.code, -32602)
+  expect.equality(got_err.message, "bad params")
+  expect.equality(got_err.data.x, 1)
+
+  local null_done, null_err, null_result = false, "unset", "unset"
+  local id2 = client:request("shutdown", nil, function(err, result)
+    null_done = true
+    null_err = err
+    null_result = result
+  end)
+  push(client, { jsonrpc = "2.0", id = id2, result = vim.NIL })
+  expect.equality(
+    wait_for(function()
+      return null_done
+    end),
+    true
+  )
+  expect.equality(null_err, nil)
+  expect.equality(null_result, nil)
+end
+
+T["timeout and cancellation resolve pending requests with error codes"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 50 })
+  local got_err, done = nil, false
+  client:request("slow", nil, function(err)
+    got_err = err
+    done = true
+  end)
+  expect.equality(
+    wait_for(function()
+      return done
+    end, 500),
+    true
+  )
+  expect.equality(got_err.code, ERRORS.TIMEOUT)
+
+  local cancel_err, cancelled = nil, false
+  local id = client:request("slow", nil, {
+    timeout_ms = 1000,
+    callback = function(err)
+      cancel_err = err
+      cancelled = true
+    end,
+  })
+  expect.equality(client:cancel(id, "user cancelled"), true)
+  expect.equality(
+    wait_for(function()
+      return cancelled
+    end, 300),
+    true
+  )
+  expect.equality(cancel_err.code, ERRORS.CANCELLED)
+  local last = decode_frame(fake.sent[#fake.sent])
+  expect.equality(last.method, "$/cancelRequest")
+  expect.equality(last.params.id, id)
+  expect.equality(last.params.reason, "user cancelled")
+end
+
+T["notifications, protocol errors and late responses are tracked safely"] = function()
+  local fake = new_fake()
+  local notifications = {}
+  local errors = {}
+  local client = client_mod.new({
+    transport = fake,
+    timeout_ms = 200,
+    on_notification = function(method, params)
+      notifications[#notifications + 1] = { method = method, params = params }
+    end,
+    on_protocol_error = function(message)
+      errors[#errors + 1] = message
+    end,
+  })
+  expect.equality(client:notify("ping", { v = 1 }), true)
+  local note = decode_frame(fake.sent[1])
+  expect.equality(note.id, nil)
+  expect.equality(note.method, "ping")
+
+  push(client, { jsonrpc = "2.0", method = "server/note", params = { x = 1 } })
+  expect.equality(
+    wait_for(function()
+      return #notifications == 1
+    end),
+    true
+  )
+  expect.equality(notifications[1].method, "server/note")
+
+  push(client, { jsonrpc = "2.0", id = 999, result = 1 })
+  expect.equality(#client:late_responses(), 1)
+
+  client:_on_data("Content-Length: 7\r\n\r\nnotjson")
+  push(client, { id = 1, result = 2 })
+  expect.equality(
+    wait_for(function()
+      return #client:protocol_errors() >= 2 and #errors >= 2
+    end),
+    true
+  )
+  expect.equality(#errors >= 2, true)
+  expect.equality(client:is_closed(), false)
+end
+
+T["close fails pending requests, closes transport and is idempotent"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 1000 })
+  local got_err, done = nil, false
+  client:request("slow", nil, function(err)
+    got_err = err
+    done = true
+  end)
+  client:close()
+  expect.equality(
+    wait_for(function()
+      return done
+    end, 300),
+    true
+  )
+  expect.equality(got_err.code, ERRORS.TRANSPORT)
+  expect.equality(fake.closed, true)
+  expect.equality(client:is_closed(), true)
+  local id, err = client:request("echo", nil, function() end)
+  expect.equality(id, nil)
+  expect.equality(err.code, ERRORS.TRANSPORT)
+  client:close()
+end
+
+T["send failures and invalid arguments return structured errors"] = function()
+  local fake = new_fake()
+  fake.send_fail = true
+  local client = client_mod.new({ transport = fake, timeout_ms = 200 })
+  local callback_err, done = nil, false
+  local id, send_err = client:request("echo", nil, function(err)
+    callback_err = err
+    done = true
+  end)
+  expect.equality(type(id), "number")
+  expect.equality(send_err.code, ERRORS.TRANSPORT)
+  expect.equality(
+    wait_for(function()
+      return done
+    end),
+    true
+  )
+  expect.equality(callback_err.code, ERRORS.TRANSPORT)
+
+  local invalid_id, invalid_err = client:request("", nil)
+  expect.equality(invalid_id, nil)
+  expect.equality(invalid_err.code, ERRORS.INVALID_REQUEST)
+  local bad_opts_id, bad_opts_err = client:request("echo", nil, "bad")
+  expect.equality(bad_opts_id, nil)
+  expect.equality(bad_opts_err.code, ERRORS.INVALID_REQUEST)
+end
+
+T["request_sync waits for asynchronous response and timeout"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 120 })
+  fake.on_send = function(_, message)
+    if message.method == "echo" then
+      vim.defer_fn(function()
+        push(client, { jsonrpc = "2.0", id = message.id, result = "pong" })
+      end, 5)
+    end
+  end
+  local result, err = client:request_sync("echo", nil, 300)
+  expect.equality(err, nil)
+  expect.equality(result, "pong")
+  local timeout_result, timeout_err = client:request_sync("slow", nil, 40)
+  expect.equality(timeout_result, nil)
+  expect.equality(timeout_err.code, ERRORS.TIMEOUT)
+end
+
+return T

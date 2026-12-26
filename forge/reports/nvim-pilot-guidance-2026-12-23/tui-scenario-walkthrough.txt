@@ -1,0 +1,48 @@
+=== increment +
+PASS
+=== enter
+PASS
+=== resize 90x26
+PASS
+=== decrement -
+PASS
+=== reset r
+PASS
+=== close q
+PASS
+--- current
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+[No Name]                                                               0,0-1          All
+=== focus restore
+PASS
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+~
+[No Name] [+]                                                           1,14           All
+=== reopen
+PASS
+=== exit cleanup
+destroy_rc=0
+{"ok":true,"sessions":[]}

@@ -1,0 +1,189 @@
+{
+  "schema_version": "1",
+  "id": "library",
+  "description": "Pure Lua library with deterministic functions, validation, Lua 5.1 compatibility and rockspec support",
+  "min_nvim": "0.10.0",
+  "lua": ">=5.1",
+  "entry_module": "{{ namespace }}",
+  "capabilities": [
+    "pure-lua",
+    "lua-5.1",
+    "validation",
+    "rockspec",
+    "native-tests",
+    "mini.test"
+  ],
+  "requirements": {
+    "tools": [
+      "nvim",
+      "lx"
+    ],
+    "lua_interpreter": "optional (lua 5.1 or LuaJIT for standalone pure-Lua checks)",
+    "git": "optional",
+    "nvim_pilot": "default",
+    "runtime_lua_dependencies": [],
+    "test_lua_dependencies": [
+      {
+        "name": "mini-nvim",
+        "git": "github:echasnovski/mini.nvim",
+        "version": "v0.18.0"
+      }
+    ]
+  },
+  "features": {
+    "plugin_entry": false,
+    "command": false,
+    "healthcheck": false,
+    "pure_lua": true,
+    "tui": false,
+    "streaming": false,
+    "jsonrpc": false,
+    "runtime_dependencies": [],
+    "consumer_install": [
+      "git",
+      "rockspec"
+    ]
+  },
+  "files": [
+    {
+      "source": "files/lux.toml.j2",
+      "output": "lux.toml",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/gitignore.j2",
+      "output": ".gitignore",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/luarc.json.j2",
+      "output": ".luarc.json",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/stylua.toml.j2",
+      "output": "stylua.toml",
+      "role": "config"
+    },
+    {
+      "source": "shared/files/selene.toml.j2",
+      "output": "selene.toml",
+      "role": "config"
+    },
+    {
+      "source": "files/readme.md.j2",
+      "output": "README.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/agents.md.j2",
+      "output": "AGENTS.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/agents.md.j2",
+      "output": "CLAUDE.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_architecture.md.j2",
+      "output": ".agents/rules/architecture.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_lua_style.md.j2",
+      "output": ".agents/rules/lua-style.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_dependencies.md.j2",
+      "output": ".agents/rules/dependencies.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_testing.md.j2",
+      "output": ".agents/rules/testing.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/rule_debugging.md.j2",
+      "output": ".agents/rules/debugging.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/lua_init.lua.j2",
+      "output": "lua/{{ namespace }}/init.lua",
+      "role": "implementation"
+    },
+    {
+      "source": "shared/files/tests_minimal_init.lua.j2",
+      "output": "tests/minimal_init.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_dependencies.lua.j2",
+      "output": "scripts/lib/dependencies.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_test.lua.j2",
+      "output": "scripts/test.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_dev.lua.j2",
+      "output": "scripts/dev.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_unit_library.lua.j2",
+      "output": "tests/unit/test_library.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_pure_lua_spec.lua.j2",
+      "output": "tests/pure_lua_spec.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_smoke.lua.j2",
+      "output": "tests/smoke.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/doc.txt.j2",
+      "output": "doc/{{ namespace }}.txt",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_verify.lua.j2",
+      "output": "scripts/verify.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "shared/files/scripts_verify_managers.lua.j2",
+      "output": "scripts/verify/managers.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/scripts_verify_feature.lua.j2",
+      "output": "scripts/verify/feature.lua",
+      "role": "engineering"
+    }
+  ],
+  "mcp_files": [
+    ".mcp.json",
+    ".codex/config.toml"
+  ],
+  "mcp_skill_dirs": [
+    ".agents/skills",
+    ".claude/skills"
+  ],
+  "rules": [
+    ".agents/rules/architecture.md",
+    ".agents/rules/lua-style.md",
+    ".agents/rules/dependencies.md",
+    ".agents/rules/testing.md",
+    ".agents/rules/debugging.md"
+  ]
+}

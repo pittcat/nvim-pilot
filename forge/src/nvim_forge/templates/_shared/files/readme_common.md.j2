@@ -1,0 +1,42 @@
+{% include "shared/files/dependency_policy.md.j2" %}
+
+## Shared sync, test and isolation workflow
+
+This section is generated once from the shared template fragment and applies to
+every nvim-forge template; template-specific dependencies and feature
+assertions remain in the sections below.
+
+- **Dependencies are explicit:** `lx sync --lua-version 5.1` creates/updates
+  `lux.lock` and the project-local `.lux/5.1` tree. Generation never downloads
+  dependencies silently; commit `lux.lock` and ignore `.lux/`.
+- **Target profile only:** native scripts and `tests/minimal_init.lua` load only
+  `.lux/5.1` (plus `test_dependencies/5.1` for mini.test suites). The project's
+  own installed snapshot and `build_dependencies` are excluded. Dev and smoke
+  modes expose runtime dependencies only; mini.test adds test dependencies.
+- **Isolated native startup:** use `--clean` so user plugins and user config are
+  never loaded. `tests/minimal_init.lua` restricts `runtimepath`, `packpath` and
+  Lua search paths to the project and `$VIMRUNTIME`, disables plugin
+  auto-loading, and sources project `plugin/*.lua` exactly once:
+
+  ```bash
+  nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua
+  nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke
+  nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+  nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report /tmp/{{ namespace }}-report.json
+  nvim --clean -l scripts/dev.lua --headless
+  ```
+
+- **Smoke vs full suite:** smoke is dependency-light and succeeds without
+  `mini.nvim` when runtime dependencies are present; it must print the explicit
+  `smoke: ok` marker. Missing `morph.nvim` for `tui` is reported as a runtime
+  dependency error with the `lx sync` hint. Full mini.test suites require the
+  locked test dependency (`mini.nvim` v0.18.0) and exit `3` when it is missing.
+- **Exit codes:** `0` pass, `1` failure/empty/missing completion marker, `2` bad
+  arguments, `3` environment/runtime dependency blocked, `4` Forge test
+  failure/timeout. Forge `test --suite smoke` reports `nvim-forge.smoke/v1`
+  data; full suites keep `nvim-forge.test/v1` reports.
+- **Older projects:** `nvim-forge init` only fills missing files. Existing
+  scripts, README, rules and scenarios that differ from the current template
+  are preserved and reported as migration differences; merge changes manually
+  (for example `scripts/lib/dependencies.lua` and the `--clean` native commands
+  above). Never overwrite user scripts or claim an automatic upgrade.

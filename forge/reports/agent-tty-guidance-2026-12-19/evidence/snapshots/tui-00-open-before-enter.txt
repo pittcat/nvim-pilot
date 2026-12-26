@@ -1,0 +1,30 @@
+
+~
+~
+~
+~
+~
+~                                              │ ╲ ││
+~                                              ││╲╲││
+~                                              ││ ╲ │
+~
+~                                           NVIM v0.13.0
+~                           ────────────────────────────────────────────
+~                           Nvim is open source and freely distributable
+~                                     https://neovim.io/#chat
+~                           ────────────────────────────────────────────
+~                           type  :help nvim<Enter>     if you are new!
+~                           type  :checkhealth<Enter>   to optimize Nvim
+~                           type  :q<Enter>             to exit
+~                           type  :help<Enter>          for help
+~                           ────────────────────────────────────────────
+~                           type  :help news<Enter>     for v0.13 notes
+~                           ────────────────────────────────────────────
+~                                  Help poor children in Uganda!
+~                           type  :help Kuwasha<Enter>  for information
+
+Final-Tui.nvim v0.1.0
+open: true
+count: 0
+morph: true
+Press ENTER or type command to continue

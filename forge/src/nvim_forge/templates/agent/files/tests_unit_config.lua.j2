@@ -1,0 +1,57 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local config = require(namespace .. ".config")
+
+local T = MiniTest.new_set()
+
+T["defaults are deterministic and local"] = function()
+  expect.equality(config.defaults.transport, "fixture")
+  expect.equality(#config.defaults.chunks, 5)
+  expect.equality(config.defaults.delay_ms, 5)
+  expect.equality(config.defaults.timeout_ms, 5000)
+  expect.equality(config.defaults.default_prompt, "hello agent")
+  expect.equality(config.defaults.ui_width, 64)
+  expect.equality(config.defaults.ui_height, 12)
+end
+
+T["resolve merges without mutating defaults"] = function()
+  local resolved = config.resolve({ delay_ms = 1, chunks = { "a", "b" }, timeout_ms = 500 })
+  expect.equality(resolved.delay_ms, 1)
+  expect.equality(#resolved.chunks, 2)
+  expect.equality(resolved.timeout_ms, 500)
+  expect.equality(config.defaults.delay_ms, 5)
+  expect.equality(#config.defaults.chunks, 5)
+end
+
+T["validation rejects invalid options"] = function()
+  expect.error(function()
+    config.resolve("bad")
+  end, "expected a table")
+  expect.error(function()
+    config.resolve({ unknown = true })
+  end, "unknown option")
+  expect.error(function()
+    config.resolve({ transport = 123 })
+  end, "must be string")
+  expect.error(function()
+    config.resolve({ chunks = {} })
+  end, "must not be empty")
+  expect.error(function()
+    config.resolve({ chunks = { "a", 2 } })
+  end, "invalid chunks")
+  expect.error(function()
+    config.resolve({ delay_ms = -1 })
+  end, "integer >= 0")
+  expect.error(function()
+    config.resolve({ timeout_ms = 0 })
+  end, "integer >= 1")
+  expect.error(function()
+    config.resolve({ ui_width = 10 })
+  end, "integer >= 20")
+  expect.error(function()
+    config.resolve({ default_prompt = "" })
+  end, "must not be empty")
+end
+
+return T

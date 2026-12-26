@@ -1,0 +1,37 @@
+local M = {}
+
+function M.check()
+  vim.health.start("{{ project_name }} ({{ namespace }})")
+  local ok, plugin = pcall(require, "{{ namespace }}")
+  if ok and type(plugin) == "table" then
+    vim.health.ok("module '{{ namespace }}' loads")
+    if plugin._initialized then
+      vim.health.ok("setup has been called")
+    else
+      vim.health.info("setup has not been called yet (defaults apply on demand)")
+    end
+    local framing_ok, framing = pcall(require, "{{ namespace }}.framing")
+    if framing_ok then
+      local encoded = framing.encode({ jsonrpc = "2.0", id = 1, method = "ping" })
+      local messages = framing.new_decoder():feed(encoded)
+      if #messages == 1 and messages[1].method == "ping" then
+        vim.health.ok("Content-Length framing roundtrip works")
+      else
+        vim.health.error("Content-Length framing roundtrip failed")
+      end
+    else
+      vim.health.error("framing module failed to load: " .. tostring(framing))
+    end
+  else
+    vim.health.error("module '{{ namespace }}' failed to load: " .. tostring(plugin))
+  end
+  if vim.uv ~= nil then
+    vim.health.ok("vim.uv is available")
+  else
+    vim.health.error("vim.uv is not available (requires Neovim >= 0.10)")
+  end
+  local jit = rawget(_G, "jit")
+  vim.health.info("Lua runtime: " .. (jit and jit.version or _VERSION))
+end
+
+return M

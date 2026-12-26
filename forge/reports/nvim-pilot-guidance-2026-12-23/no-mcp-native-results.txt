@@ -1,0 +1,57 @@
+{
+  "basic": {
+    "tests_rc": 0,
+    "tests_tail": [
+      "",
+      "\u001b[1mFails (0) and Notes (0)\u001b[0m"
+    ],
+    "smoke_rc": 0,
+    "smoke_ok": true,
+    "dev_rc": 0,
+    "dev_ready": true
+  },
+  "library": {
+    "tests_rc": 0,
+    "tests_tail": [
+      "",
+      "\u001b[1mFails (0) and Notes (0)\u001b[0m"
+    ],
+    "smoke_rc": 0,
+    "smoke_ok": true,
+    "dev_rc": 0,
+    "dev_ready": true
+  },
+  "tui": {
+    "tests_rc": 0,
+    "tests_tail": [
+      "",
+      "\u001b[1mFails (0) and Notes (0)\u001b[0m"
+    ],
+    "smoke_rc": 0,
+    "smoke_ok": true,
+    "dev_rc": 0,
+    "dev_ready": true
+  },
+  "agent": {
+    "tests_rc": 0,
+    "tests_tail": [
+      "",
+      "\u001b[1mFails (0) and Notes (0)\u001b[0m"
+    ],
+    "smoke_rc": 0,
+    "smoke_ok": true,
+    "dev_rc": 0,
+    "dev_ready": true
+  },
+  "rpc": {
+    "tests_rc": 0,
+    "tests_tail": [
+      "",
+      "\u001b[1mFails (0) and Notes (0)\u001b[0m"
+    ],
+    "smoke_rc": 0,
+    "smoke_ok": true,
+    "dev_rc": 0,
+    "dev_ready": true
+  }
+}

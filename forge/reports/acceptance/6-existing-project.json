@@ -1,0 +1,5 @@
+{
+  "snapshot_files": 152,
+  "git_status_before": " M lua/existing/init.lua\n?? .agents/skills/\n?? .mcp.json\n?? notes.local.md\n",
+  "git_status_after": " M lua/existing/init.lua\n?? .agents/skills/\n?? .claude/\n?? .codex/\n?? .mcp.json\n?? notes.local.md\n"
+}

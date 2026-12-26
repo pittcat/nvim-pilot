@@ -1,0 +1,103 @@
+{
+  "exit_code": 0,
+  "ok": true,
+  "result_ok": true,
+  "capabilities": [
+    {
+      "name": "snapshot",
+      "status": "available",
+      "reason": "libghostty-vt semantic renderer available"
+    },
+    {
+      "name": "wait",
+      "status": "available",
+      "reason": "libghostty-vt semantic renderer available"
+    },
+    {
+      "name": "screenshot",
+      "status": "available",
+      "reason": "renderer smoke checks passed"
+    },
+    {
+      "name": "record-export-asciicast",
+      "status": "available",
+      "reason": "built-in capability"
+    },
+    {
+      "name": "record-export-webm",
+      "status": "available",
+      "reason": "browser-backed export dependencies available"
+    },
+    {
+      "name": "dashboard",
+      "status": "available",
+      "reason": "libghostty-vt native module available"
+    }
+  ],
+  "checks": {
+    "environment": [
+      {
+        "name": "node-runtime",
+        "status": "pass"
+      },
+      {
+        "name": "cwd-access",
+        "status": "pass"
+      },
+      {
+        "name": "temp-dir",
+        "status": "pass"
+      },
+      {
+        "name": "home_isolation",
+        "status": "pass"
+      },
+      {
+        "name": "home-writable",
+        "status": "pass"
+      },
+      {
+        "name": "pty-spawn",
+        "status": "pass"
+      },
+      {
+        "name": "socket-viable",
+        "status": "pass"
+      },
+      {
+        "name": "artifact-atomicity",
+        "status": "pass"
+      },
+      {
+        "name": "event-log-writable",
+        "status": "pass"
+      }
+    ],
+    "renderer": [
+      {
+        "name": "playwright_available",
+        "status": "pass"
+      },
+      {
+        "name": "browser_cache_accessible",
+        "status": "pass"
+      },
+      {
+        "name": "browser_launch",
+        "status": "pass"
+      },
+      {
+        "name": "ghostty_web_available",
+        "status": "pass"
+      },
+      {
+        "name": "screenshot_viable",
+        "status": "pass"
+      },
+      {
+        "name": "libghostty_vt_available",
+        "status": "pass"
+      }
+    ]
+  }
+}

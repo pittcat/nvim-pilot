@@ -1,0 +1,58 @@
+-- Generated feature assertions for {{ project_name }}.
+-- Update these assertions when changing the library's public API.
+local namespace = "{{ namespace }}"
+local project_name = "{{ project_name }}"
+local command_name = "{{ command_name }}"
+
+local function check(condition, message)
+  if not condition then
+    error(message, 0)
+  end
+end
+
+local M = {}
+
+M.stages = {
+  {
+    name = "feature",
+    run = function(ctx)
+      local ok, library = pcall(require, namespace)
+      check(ok, "require('" .. namespace .. "') failed: " .. tostring(library))
+      check(type(library) == "table", "module '" .. namespace .. "' did not return a table")
+      local actual, expected = ctx.helpers.module_source(ctx.target_root, namespace, library.clamp)
+      check(
+        actual == expected,
+        "module source mismatch (module shadowed by a same-name file?): expected "
+          .. expected
+          .. ", got "
+          .. actual
+      )
+      local upper = library.clamp(9, 0, 5)
+      local lower = library.clamp(-3, 0, 5)
+      local inside = library.clamp(2, 0, 5)
+      check(upper == 5, "clamp upper bound failed: expected 5, got " .. tostring(upper))
+      check(lower == 0, "clamp lower bound failed: expected 0, got " .. tostring(lower))
+      check(inside == 2, "clamp interior value failed: expected 2, got " .. tostring(inside))
+      local commands = vim.api.nvim_get_commands({})
+      check(
+        commands[command_name] == nil,
+        "library template must not register command :" .. command_name
+      )
+      check(
+        vim.fn.exists(":" .. command_name) == 0,
+        "library template must not expose :" .. command_name
+      )
+      return {
+        project_name = project_name,
+        version = library.version(),
+        clamp = { upper = upper, lower = lower, inside = inside },
+        module_source = actual,
+        no_plugin_command = true,
+      }
+    end,
+  },
+}
+
+function M.cleanup(ctx) end
+
+return M

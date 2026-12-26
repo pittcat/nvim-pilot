@@ -1,0 +1,47 @@
+# Architecture rules — {{ project_name }}
+
+## Session state machine
+
+- States: `idle`, `running`, `streaming`, `completed`, `cancelled`, `failed`.
+- `start(prompt)` requires a non-empty string and a non-running state; errors
+  clearly when already running or closed. It resets messages/events/response.
+- On start: state -> `running`; `message` event for the user prompt. First
+  chunk transitions to `streaming` and emits `state` then `chunk`. Chunks append
+  to the assistant message/response.
+- `done`: stop timeout timer, close transport, state -> `completed`, emit
+  `done` with full text.
+- Transport `error`: stop timer, close transport, state -> `failed`, emit
+  `error { message, code }`; store `last_error`.
+- `cancel(reason)`: only when running/streaming; stop timer, call transport
+  cancel+close, state -> `cancelled`, emit `cancelled { reason }`; later events
+  are ignored.
+- Timeout timer fires -> fail with code `timeout` and message containing
+  `timed out`.
+- `close()` cancels if running, closes transport, clears subscribers and marks
+  closed; idempotent. `subscribe(fn)` returns an unsubscribe function.
+
+## Transport contract
+
+- A transport factory receives options and returns an object with
+  `start(prompt, emit)`, `cancel()`, `close()`.
+- Events emitted to session: `{type="chunk", text=...}`, `{type="done"}`,
+  `{type="error", message=..., code=...}`, `{type="cancelled", reason=...}`.
+- Never emit after cancel/close; clean up all timers/pipes/process handles in
+  cancel/close. `cli` transport uses `vim.uv.spawn` with explicit argv and
+  newline-delimited JSON lines; malformed lines / early exit become `error`.
+
+## Streaming UI
+
+- Single floating scratch buffer keyed by state table; buffer-local keymaps
+  `q` (close) and `c` (cancel active session); `WinClosed` autocmd schedules
+  teardown. Render state, prompt, streamed response, last event and hints.
+- Teardown unsubscribes, deletes augroup, closes window and deletes buffer;
+  idempotent. Opening while open closes the previous UI first.
+
+## Adding a transport (worked example)
+
+1. Implement factory in your module returning `{start, cancel, close}`.
+2. Register with `require("{{ namespace }}").register_transport("name", factory)`.
+3. Protocol/event tests in `tests/unit/test_session.lua` (fake transport) and
+   end-to-end in `tests/integration/test_stream_ui.lua` (child Neovim if UI).
+4. Never hard-code credentials/network; keep deterministic local tests.

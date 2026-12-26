@@ -1,0 +1,46 @@
+# Testing rules — {{ project_name }}
+
+{% include "shared/files/rule_testing_common.md.j2" %}
+
+## Test stack
+
+- `mini.test` from `mini.nvim` v0.18.0 (pinned Lux Git test dependency).
+- `tests/unit/test_config.lua`: config defaults/merges/validation.
+- `tests/unit/test_session.lua`: fixture streaming state transitions/events,
+  cancellation stops later events, failure error events, timeout failure,
+  repeated session transport close/subscriber cleanup, invalid start errors,
+  custom registered transport counts.
+- `tests/integration/test_stream_ui.lua`: real child Neovim — streaming UI
+  buffer updates until completed, failure state display, `c` key cancels and
+  cancels UI updates, `q` key closes and cleans windows/buffers/global keymaps,
+  repeated open/close cycles, external `WinClosed` cleanup, mock CLI transport
+  stream success/failure/cancel and process cleanup.
+- `tests/smoke.lua`: fixture session completion + UI open/close smoke
+  (`nvim --headless -u tests/minimal_init.lua -l tests/smoke.lua`).
+
+## Native commands (project root)
+
+```bash
+lx sync --lua-version 5.1
+nvim --headless -u tests/minimal_init.lua -l tests/smoke.lua
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
+  --report /tmp/{{ namespace }}-report.json
+```
+
+Exit codes: `0` pass, `1` failure/empty cases, `2` bad args, `3` missing
+mini.test.
+
+## Rules
+
+- Use bounded `vim.wait`/waits with explicit conditions (never fixed sleeps for
+  correctness, except short waits to assert "no more events" after cancel).
+- Stop child Neovim in `post_case` and assert `child.is_running() == false`.
+- Assert real observable state, events, response text, UI buffer lines,
+  windows/buffers/keymaps cleanup and error messages; failures must yield
+  non-zero exit codes.
+- Mock CLI tests must remain local, deterministic, no network/API keys.
+- For streaming UI state, rendering or cancel-key changes, replay
+  `tests/scenarios/stream.md` with real keys in a fresh isolated development
+  instance and re-observe the current screen; native tests remain mandatory.

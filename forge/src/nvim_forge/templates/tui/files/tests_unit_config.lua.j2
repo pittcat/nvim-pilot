@@ -1,0 +1,49 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local config = require(namespace .. ".config")
+
+local T = MiniTest.new_set()
+
+T["defaults are complete"] = function()
+  expect.equality(config.defaults.title, "{{ project_name }}")
+  expect.equality(config.defaults.width, 62)
+  expect.equality(config.defaults.height, 8)
+  expect.equality(config.defaults.initial_count, 0)
+end
+
+T["resolve merges overrides without mutating defaults"] = function()
+  local resolved = config.resolve({ title = "Custom", width = 60, initial_count = 3 })
+  expect.equality(resolved.title, "Custom")
+  expect.equality(resolved.width, 60)
+  expect.equality(resolved.height, 8)
+  expect.equality(resolved.initial_count, 3)
+  expect.equality(config.defaults.title, "{{ project_name }}")
+  expect.equality(config.defaults.width, 62)
+end
+
+T["validation rejects invalid input"] = function()
+  expect.error(function()
+    config.resolve("bad")
+  end, "expected a table")
+  expect.error(function()
+    config.resolve({ unknown = true })
+  end, "unknown option")
+  expect.error(function()
+    config.resolve({ width = 10 })
+  end, "integer >= 20")
+  expect.error(function()
+    config.resolve({ height = 2 })
+  end, "integer >= 4")
+  expect.error(function()
+    config.resolve({ width = 24.5 })
+  end, "integer >= 20")
+  expect.error(function()
+    config.resolve({ title = "" })
+  end, "must not be empty")
+  expect.error(function()
+    config.resolve({ initial_count = "1" })
+  end, "must be number")
+end
+
+return T

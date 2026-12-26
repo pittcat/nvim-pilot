@@ -1,0 +1,187 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local rpc = require(namespace)
+local client_mod = require(namespace .. ".client")
+local ERRORS = client_mod.ERRORS
+
+local server_script = vim.fn.getcwd() .. "/scripts/mock_rpc_server.lua"
+
+local function start_client(timeout_ms)
+  return client_mod.new({
+    argv = { vim.v.progpath, "--headless", "-u", "NONE", "-l", server_script },
+    timeout_ms = timeout_ms or 1000,
+  })
+end
+
+local function wait_until(condition, timeout_ms)
+  timeout_ms = timeout_ms or 1000
+  local deadline = vim.uv.now() + timeout_ms
+  while true do
+    if condition() then
+      return true
+    end
+    local remaining = deadline - vim.uv.now()
+    if remaining <= 0 then
+      return false
+    end
+    vim.wait(math.min(10, remaining), nil, 0)
+  end
+end
+
+local function close_if_needed(client)
+  if client and not client:is_closed() then
+    pcall(function()
+      client:close()
+    end)
+  end
+end
+
+local T = MiniTest.new_set()
+
+T["stdio roundtrip, errors and shutdown"] = function()
+  local client = start_client(1000)
+  local ok, test_err = pcall(function()
+    local echo, err = client:request_sync("echo", { text = "hi", n = 2 }, 1000)
+    expect.equality(err, nil)
+    expect.equality(echo.text, "hi")
+    expect.equality(echo.n, 2)
+
+    local sum, add_err = client:request_sync("add", { 1, 2, 3 }, 1000)
+    expect.equality(add_err, nil)
+    expect.equality(sum, 6)
+
+    local _, fail_err = client:request_sync("fail", nil, 1000)
+    expect.equality(fail_err.code, -32099)
+    expect.equality(fail_err.message, "mock failure")
+
+    local _, missing_err = client:request_sync("does_not_exist", nil, 1000)
+    expect.equality(missing_err.code, ERRORS.METHOD_NOT_FOUND)
+
+    local _, params_err = client:request_sync("add", { "a", "b" }, 1000)
+    expect.equality(params_err.code, ERRORS.INVALID_PARAMS)
+
+    local shutdown_result, shutdown_err = client:shutdown()
+    expect.equality(shutdown_err, nil)
+    expect.equality(shutdown_result, nil)
+    expect.equality(client:is_closed(), true)
+    expect.equality(
+      wait_until(function()
+        return client:is_exited()
+      end, 1500),
+      true
+    )
+    local id, closed_err = client:request("echo", nil)
+    expect.equality(id, nil)
+    expect.equality(closed_err.code, ERRORS.TRANSPORT)
+  end)
+  close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["concurrent requests with distinct ids"] = function()
+  local client = start_client(1000)
+  local ok, test_err = pcall(function()
+    local results = {}
+    local pending = 0
+    local id1 = client:request("echo", { v = 1 }, {
+      timeout_ms = 1000,
+      callback = function(err, result)
+        results.one = { err = err, result = result }
+        pending = pending - 1
+      end,
+    })
+    local id2 = client:request("add", { 4, 5 }, {
+      timeout_ms = 1000,
+      callback = function(err, result)
+        results.two = { err = err, result = result }
+        pending = pending - 1
+      end,
+    })
+    pending = 2
+    expect.equality(id1 ~= id2, true)
+    expect.equality(
+      wait_until(function()
+        return pending == 0
+      end, 1500),
+      true
+    )
+    expect.equality(results.one.err, nil)
+    expect.equality(results.one.result.v, 1)
+    expect.equality(results.two.err, nil)
+    expect.equality(results.two.result, 9)
+    local _, err = client:shutdown()
+    expect.equality(err, nil)
+  end)
+  close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["timeout and cancellation with slow server method"] = function()
+  local client = start_client(1000)
+  local ok, test_err = pcall(function()
+    local result, err = client:request_sync("slow", { ms = 300 }, 60)
+    expect.equality(result, nil)
+    expect.equality(err.code, ERRORS.TIMEOUT)
+    -- Let the slow server response arrive late; it is tracked, not treated as a crash.
+    expect.equality(
+      wait_until(function()
+        return #client:late_responses() >= 1
+      end, 1500),
+      true
+    )
+
+    local cancel_done, cancel_err = false, nil
+    local id = client:request("slow", { ms = 400 }, {
+      timeout_ms = 2000,
+      callback = function(callback_err)
+        cancel_err = callback_err
+        cancel_done = true
+      end,
+    })
+    vim.wait(25, function()
+      return false
+    end)
+    expect.equality(client:cancel(id, "test cancel"), true)
+    expect.equality(
+      wait_until(function()
+        return cancel_done
+      end, 500),
+      true
+    )
+    expect.equality(cancel_err.code, ERRORS.CANCELLED)
+    -- Wait for the server to finish the slow call before shutdown.
+    vim.wait(450, function()
+      return false
+    end)
+    local _, shutdown_err = client:shutdown()
+    expect.equality(shutdown_err, nil)
+  end)
+  close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["malformed server frame is reported and request still resolves"] = function()
+  local client = start_client(1000)
+  local ok, test_err = pcall(function()
+    local _, err = client:request_sync("malformed", nil, 1000)
+    expect.equality(err.code, -32603)
+    local protocol_errors = client:protocol_errors()
+    expect.equality(#protocol_errors >= 1, true)
+    expect.equality(protocol_errors[1]:find("invalid JSON", 1, true) ~= nil, true)
+    local _, shutdown_err = client:shutdown()
+    expect.equality(shutdown_err, nil)
+  end)
+  close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+return T

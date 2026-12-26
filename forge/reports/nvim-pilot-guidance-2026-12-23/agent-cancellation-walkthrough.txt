@@ -1,0 +1,51 @@
+SID=01MAGX3PC3TSTMQ7BMR3TSRCVR
+configured
+~
+~
+[No Name]                                                                         0,0-1          All
+:lua require('panel_agent').setup({ delay_ms = 1500, timeout_ms = 20000 })
+wait_stream_rc=0
+PASS streaming observed
+~                 │chunk: Deterministic                                            │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1           All
+wait_cancel_rc=0
+--- cancelled screen
+~                 │Deterministic                                                   │
+~                 │--- last event ---                                              │
+~                 │cancelled: cancelled from UI                                    │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1           All
+PASS state: cancelled | transport: fixture
+PASS cancelled from UI
+PASS last event
+RESPONSE_AFTER_CANCEL=[~                 │Deterministic                                                   │]
+wait_interval_rc=0
+RESPONSE_AFTER_INTERVAL=[~                 │Deterministic                                                   │]
+PASS still cancelled
+PASS reason unchanged
+PASS response text unchanged
+destroy_rc=0
+{"ok":true,"sessions":[]}

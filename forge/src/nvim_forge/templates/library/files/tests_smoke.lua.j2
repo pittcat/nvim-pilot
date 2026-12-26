@@ -1,0 +1,32 @@
+local namespace = "{{ namespace }}"
+local loaded, lib = pcall(require, namespace)
+if not loaded then
+  io.stderr:write("smoke failure: cannot require " .. namespace .. ": " .. tostring(lib) .. "\n")
+  os.exit(1)
+end
+
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+
+check(lib.version() == "{{ version }}", "version mismatch")
+check(lib.normalize_text("  a   b ") == "a   b", "normalize_text default")
+check(lib.clamp(9, 0, 5) == 5, "clamp upper")
+local chunks = lib.chunk({ 1, 2, 3 }, 2)
+check(#chunks == 2 and chunks[2][1] == 3, "chunk result")
+local ok = pcall(function()
+  lib.clamp("bad", 0, 1)
+end)
+check(not ok, "clamp should reject non-numbers")
+
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("smoke failure: " .. message .. "\n")
+  end
+  os.exit(1)
+end
+io.stdout:write("smoke: ok\n")
+io.stdout:flush()

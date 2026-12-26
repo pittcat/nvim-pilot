@@ -1,0 +1,57 @@
+=== unchanged files vs HEAD (exit 0 means no changes by this task)
+diff_exit=0
+=== pre-existing release-packaging failing assertions at HEAD
+105:                assert "/home/" not in text, f"wheel file leaks a home path: {name}"
+855:    xdg_config_home = root .. "/home/.config",
+856:    xdg_data_home = root .. "/home/.local/share",
+857:    xdg_state_home = root .. "/home/.local/state",
+858:    xdg_cache_home = root .. "/home/.cache",
+899:    nvim_config = root .. "/home/.config/nvim",
+=== pre-existing bootstrap Linux-only asset map at HEAD
+from nvim_forge.result import Result
+
+LUX_VERSION = "0.55.10"
+LUX_ARCHIVE_SHA256 = "676fb1ea3f7cc533b8e56d69038d8e041125f07e16dffcd48b4e4a641cfbba8c"
+LUX_RELEASE_BASE = f"https://github.com/lumen-oss/lux/releases/download/v{LUX_VERSION}"
+
+
+def _lx_asset(machine: str) -> tuple[str, str] | None:
+    normalized = machine.lower().replace("amd64", "x86_64").replace("aarch64", "arm64")
+    assets = {
+        "x86_64": ("lx-x86_64-unknown-linux-gnu.tar.gz", LUX_ARCHIVE_SHA256),
+        "arm64": ("lx-aarch64-unknown-linux-gnu.tar.gz", ""),
+    }
+    if sys.platform.startswith("linux") and normalized in assets:
+        return assets[normalized]
+    return None
+
+
+def _download_file(url: str, dest: Path) -> None:
+    if not url.startswith("https://"):
+        raise ValueError("only https downloads are allowed")
+=== probe: vim.v.exiting top-level vs callback (Neovim 0.13.0)
+=== Neovim version
+NVIM v0.13.0
+Build type: Release
+=== vim.wait interval stall inside scheduled callback
+call 1 at 0.0
+call 2 at 12.0
+call 3 at 12.0
+call 4 at 202.1
+ok=false calls=4
+=== vim.v.exiting inside uv timer callback vs top-level
+tick 1 exiting=0
+tick 2 exiting=0
+tick 3 exiting=0
+ticks=3
+messages: 
+=== top-level vim.v.exiting
+top-level exiting=vim.NIL isNIL=true
+=== Neovim 0.13.0 runtime/_core/editor.lua vim.wait dummy timer condition
+132:    dummy_timer:start(interval, interval, function()
+133-      -- If Nvim exits while loop_poll() is blocked, vim.wait() does not
+134-      -- resume.
+135-      if vim.v.exiting ~= vim.NIL then
+136-        cleanup()
+=== implication
+Inside the uv timer callback vim.v.exiting returns 0, so 0 ~= vim.NIL is true and cleanup() stops the interval timer after the first tick.

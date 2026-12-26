@@ -1,0 +1,21 @@
+{
+  "permission_error": {
+    "schema_version": "nvim-forge/v1",
+    "command": "new",
+    "status": "error",
+    "data": null,
+    "diagnostics": [],
+    "error": {
+      "code": "target_not_writable",
+      "message": "target parent directory is not writable: /tmp/nvim-forge-acceptance/readonly",
+      "hint": "Check directory permissions or choose another --path directory."
+    },
+    "message": null
+  },
+  "missing_tool": {
+    "code": "nvim_missing",
+    "message": "nvim is required to validate generated Lua templates",
+    "hint": "Install Neovim >= 0.10 or set NVIM_FORGE_NVIM, then retry."
+  },
+  "token_leaked": false
+}

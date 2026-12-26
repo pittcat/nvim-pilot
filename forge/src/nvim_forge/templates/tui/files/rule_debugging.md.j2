@@ -1,0 +1,38 @@
+# Debugging and regression rules — {{ project_name }}
+
+1. Reproduce without user config:
+   ```bash
+   lx sync --lua-version 5.1
+   nvim --headless -u tests/minimal_init.lua \
+     -c "lua io.stdout:write(vim.inspect(require('{{ namespace }}').open()))" \
+     -c "lua io.stdout:write(vim.inspect(require('{{ namespace }}').status()))" -c "qa!"
+   ```
+2. Inspect state and resources in a child/headless Neovim:
+   - `require("{{ namespace }}").status()` → `{ open, count, winid, bufnr }`.
+   - `vim.api.nvim_list_wins()`, `nvim_list_bufs()`, `nvim_buf_get_extmarks`,
+     `nvim_buf_get_keymap(buf, "n")`, `nvim_get_keymap("n")` (global must be
+     unchanged).
+   - `:messages`, `:scriptnames`, `package.searchpath("morph", package.path)`.
+3. If morph.nvim is missing, verify `lux sync --lua-version 5.1` installed
+   `.lux/5.1/*-morph-nvim@v0.2.4-1/src/morph.lua`; `tests/minimal_init.lua`
+   loads the same tree and skips the project snapshot.
+4. Add a failing assertion in unit/integration/UI tests first, fix the smallest
+   cause, then run all suites:
+   ```bash
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+   ```
+5. For intended screen changes, regenerate the baseline only explicitly:
+   ```bash
+   NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+   ```
+6. Check cleanup after every run: no floating window, buffer, extmark, buffer/
+   global keymap, autocmd group, child Neovim or temp directory left behind.
+   Window close tests should exercise both `require("{{ namespace }}").close()`
+   and external `WinClosed`.
+
+For panel keys, focus, resize or rendered-screen defects, replay
+`tests/scenarios/panel.md` with real keys in a fresh isolated development
+instance and re-observe the current screen; native tests remain mandatory
+(see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

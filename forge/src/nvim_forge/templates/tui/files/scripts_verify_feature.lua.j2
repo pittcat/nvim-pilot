@@ -1,0 +1,180 @@
+-- Generated feature assertions for {{ project_name }}.
+-- Update these assertions when changing panel behavior, keys or cleanup.
+local namespace = "{{ namespace }}"
+local project_name = "{{ project_name }}"
+local command_name = "{{ command_name }}"
+
+local function check(condition, message)
+  if not condition then
+    error(message, 0)
+  end
+end
+
+local function buffer_text(bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return ""
+  end
+  return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
+end
+
+local function feed(key)
+  local encoded = vim.api.nvim_replace_termcodes(key, true, true, true)
+  vim.api.nvim_feedkeys(encoded, "x", false)
+end
+
+local M = {}
+
+M.stages = {
+  {
+    name = "first_use",
+    run = function(ctx)
+      check(
+        vim.fn.exists(":" .. command_name) == 1 or vim.fn.exists(":" .. command_name) == 2,
+        "command :" .. command_name .. " is not registered"
+      )
+      local keymaps_before = #vim.api.nvim_get_keymap("n")
+      ctx.state.keymaps_before = keymaps_before
+      local ok, err = pcall(vim.cmd, command_name)
+      check(ok, "first-use command :" .. command_name .. " failed: " .. tostring(err))
+      local plugin = require(namespace)
+      check(plugin.is_open(), "panel did not open after :" .. command_name)
+      local panel = require(namespace .. ".panel")
+      local state = panel.state()
+      check(state.open == true, "panel state is not open")
+      check(
+        type(state.winid) == "number" and vim.api.nvim_win_is_valid(state.winid),
+        "panel window is invalid"
+      )
+      check(
+        type(state.bufnr) == "number" and vim.api.nvim_buf_is_valid(state.bufnr),
+        "panel buffer is invalid"
+      )
+      local rendered = vim.wait(1500, function()
+        return buffer_text(state.bufnr):find("Count:", 1, true) ~= nil
+      end, 10)
+      check(rendered, "panel did not render in time")
+      local text = buffer_text(state.bufnr)
+      check(text:find(ctx.options.title, 1, true) ~= nil, "panel title missing from rendered panel")
+      local morph_ok, morph = pcall(require, "morph")
+      check(
+        morph_ok and type(morph) == "table" and type(morph.new) == "function",
+        "morph.nvim v0.2.4 dependency is unavailable: " .. tostring(morph)
+      )
+      ctx.state.panel_state = state
+      return {
+        command = command_name,
+        panel_open = true,
+        morph_available = true,
+        initial_text = text,
+      }
+    end,
+  },
+  {
+    name = "config",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local status = plugin.status()
+      local config = status.config or {}
+      check(config.title == ctx.options.title, "configured title was not applied")
+      check(config.width == ctx.options.width, "configured width was not applied")
+      check(config.height == ctx.options.height, "configured height was not applied")
+      check(
+        config.initial_count == ctx.options.initial_count,
+        "configured initial_count was not applied"
+      )
+      check(
+        status.count == ctx.options.initial_count,
+        "panel count did not start at configured initial_count"
+      )
+      local actual, expected = ctx.helpers.module_source(ctx.target_root, namespace, plugin.open)
+      check(
+        actual == expected,
+        "module source mismatch (same-name file shadowed the plugin?): expected "
+          .. expected
+          .. ", got "
+          .. actual
+      )
+      local state = ctx.state.panel_state or {}
+      local text = buffer_text(state.bufnr)
+      check(text:find(ctx.options.title, 1, true) ~= nil, "configured title not rendered in panel")
+      return {
+        title = config.title,
+        width = config.width,
+        height = config.height,
+        initial_count = config.initial_count,
+        module_source = actual,
+      }
+    end,
+  },
+  {
+    name = "feature",
+    run = function(ctx)
+      local plugin = require(namespace)
+      local state = ctx.state.panel_state or {}
+      local winid, bufnr = state.winid, state.bufnr
+      check(
+        winid and vim.api.nvim_win_is_valid(winid),
+        "panel window is invalid before key operation"
+      )
+      vim.api.nvim_set_current_win(winid)
+      local initial = ctx.options.initial_count
+      feed("+")
+      local incremented = vim.wait(1500, function()
+        return plugin.status().count == initial + 1
+          and buffer_text(bufnr):find("Count: " .. tostring(initial + 1), 1, true) ~= nil
+      end, 10)
+      check(incremented, "pressing + did not increment count")
+      local incremented_text = buffer_text(bufnr)
+      check(incremented_text:find("Parity:", 1, true) ~= nil, "parity line missing after increment")
+      feed("-")
+      local decremented = vim.wait(1500, function()
+        return plugin.status().count == initial
+          and buffer_text(bufnr):find("Count: " .. tostring(initial), 1, true) ~= nil
+      end, 10)
+      check(decremented, "pressing - did not decrement count")
+      feed("q")
+      local closed = vim.wait(2000, function()
+        return not plugin.is_open()
+      end, 10)
+      check(closed, "pressing q did not close the panel")
+      check(not vim.api.nvim_win_is_valid(winid), "panel window was not cleaned up after close")
+      check(not vim.api.nvim_buf_is_valid(bufnr), "panel buffer was not cleaned up after close")
+      check(
+        #vim.api.nvim_get_keymap("n") == (ctx.state.keymaps_before or 0),
+        "global normal-mode keymaps leaked after panel close"
+      )
+      return {
+        initial_count = initial,
+        incremented_count = initial + 1,
+        decremented_count = initial,
+        closed = true,
+        window_cleaned = true,
+        buffer_cleaned = true,
+      }
+    end,
+  },
+  {
+    name = "health",
+    run = function(ctx)
+      local health = ctx.helpers.checkhealth(namespace)
+      check(health.module_ok, "checkhealth did not report module success: " .. vim.inspect(health))
+      check(
+        #health.errors == 0,
+        "checkhealth reported errors: " .. table.concat(health.errors, " | ")
+      )
+      return {
+        module_ok = true,
+        warnings = health.warnings,
+        errors = health.errors,
+      }
+    end,
+  },
+}
+
+function M.cleanup(ctx)
+  pcall(function()
+    require(namespace).close()
+  end)
+end
+
+return M

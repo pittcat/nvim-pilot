@@ -1,0 +1,36 @@
+{
+  "projects": {
+    "Acme-Tui.nvim": {
+      "template": "tui",
+      "namespace": "acme_tui",
+      "command_name": "AcmeTuiStatus",
+      "mcp": true
+    },
+    "beta_agent": {
+      "template": "agent",
+      "namespace": "beta_agent",
+      "command_name": "BetaAgentStatus",
+      "mcp": false
+    }
+  },
+  "generated_scan": {
+    "residue_or_old_name_issues": 0,
+    "entry_refs_valid": true,
+    "no_global_forge_skill": true,
+    "agent_tty_in_lux": false
+  },
+  "native_tests_without_agent_tty_or_nvim_mcp": {
+    "Acme-Tui.nvim": "7 passed / 0 failed",
+    "beta_agent": "13 passed / 0 failed"
+  },
+  "tty_tui_repeated_open_close_cycles": {
+    "cycles": 3,
+    "each_opened_Count_0_even": true,
+    "cleanup_session_list_empty": true
+  },
+  "tty_agent_completed": {
+    "state": "completed",
+    "response": "Deterministic fixture response",
+    "cleanup_session_list_empty": true
+  }
+}

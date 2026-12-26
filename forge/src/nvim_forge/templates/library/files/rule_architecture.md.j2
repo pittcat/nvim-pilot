@@ -1,0 +1,32 @@
+# Architecture rules — {{ project_name }}
+
+## Scope
+
+- This is a pure Lua library. `lua/{{ namespace }}/init.lua` must not reference
+  `vim`, `vim.uv`, user commands, buffers/windows or plugin lifecycle hooks.
+- No `plugin/` entry exists: requiring the module has no side effects beyond
+  returning the API table.
+- `scripts/` and `tests/` are development tooling and are not loaded by
+  consumers. Keep this library’s own runtime modules in `lua/{{ namespace }}/`.
+
+## API design
+
+- Public functions are deterministic: same inputs produce same outputs and no
+  hidden global state.
+- Validate inputs at the boundary and fail with clear messages prefixed by
+  `{{ namespace }}:`; include the offending function and argument/option.
+- Do not mutate caller tables and do not alias returned tables to internal
+  state (`chunk` creates fresh tables).
+- Keep Lua 5.1 / LuaJIT compatibility: no bitwise operators, `//`, `table.unpack`,
+  `utf8` library, `goto`-dependent flow or Lua 5.2+ only syntax.
+
+## Extending the API (worked example)
+
+1. Add a validated function in `lua/{{ namespace }}/init.lua`.
+2. Add unit assertions in `tests/unit/test_library.lua`.
+3. Add pure-Lua assertions in `tests/pure_lua_spec.lua`.
+4. Update `tests/smoke.lua`, `doc/{{ namespace }}.txt` and `README.md`.
+5. Verify:
+   - `lua tests/pure_lua_spec.lua`
+   - `nvim --headless -u NONE -l tests/pure_lua_spec.lua`
+   - `nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit`

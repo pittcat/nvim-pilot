@@ -1,0 +1,82 @@
+# Scenario: TUI panel interaction — {{ project_name }}
+
+Use this scenario to reproduce and re-verify panel behavior through real key
+presses in a real terminal. It complements, and never replaces, the native
+`mini.test` suites. It is written for both people and agents: each step names
+the input, the expected visible result and the failure criteria. Follow
+`.agents/rules/testing.md` for native test commands, reference baselines and
+result reporting.
+
+## Preconditions
+
+- Run from the project root after `lx sync --lua-version 5.1` so `morph.nvim`
+  is installed.
+- The plugin module is `{{ namespace }}` and the public command is
+  `:{{ command_name }}`.
+- Start a fresh isolated development instance for each attempt with
+  `nvim -l scripts/dev.lua`; it isolates HOME/XDG directories. Use a 100x30
+  terminal and synthetic data only. Never operate the user's working Neovim
+  instance or another task's session.
+- Interactive automation is optional. When an authorized client connects to a
+  Neovim instance and the upstream `nvim-plugin-dev` skill is installed, that
+  skill can drive the terminal steps; it owns authorization, tool choice,
+  observation and cleanup details. If that automation is unavailable or not
+  authorized, perform the steps manually in a real terminal. Do not install
+  tools or change client or tool configuration implicitly.
+
+## Open the panel
+
+1. Type `:{{ command_name }}` as real input and wait for the panel to appear.
+2. If the current screen visibly shows a hit-enter prompt, press Enter once,
+   then inspect the current screen again.
+3. Expected on the current screen: the panel title `{{ project_name }}`,
+   `Count: 0`, `Parity: even`, and the key hints
+   `[+ / <CR>] increment  [-] decrement  [r] reset  [q] close`.
+
+## Operate with real keys
+
+For each step, send the actual key, wait with a bounded timeout for the
+expected text, then inspect the current screen before the next input. Never
+use fixed sleeps, command echo or an earlier screen as interaction evidence.
+
+| Step | Input | Expected on the current screen |
+|---|---|---|
+| Initial | open command above | `Count: 0`, `Parity: even` |
+| Increment | press `+` | `Count: 1`, `Parity: odd` |
+| Enter increment | press `<CR>` (Enter) | `Count: 2`, `Parity: even` |
+| Resize | resize the terminal to 90x26 | panel still visible, `Count: 2`, `Parity: even` |
+| Decrement | press `-` | `Count: 1`, `Parity: odd` |
+| Reset | press `r` | `Count: 0`, `Parity: even` |
+| Close | press `q` | panel gone; original window is active |
+| Focus restore | press `i`, type `focus-restored`, press `<Esc>` | `focus-restored` appears in the underlying buffer, no panel |
+| Reopen | type `:{{ command_name }}` (handle a visible hit-enter prompt with Enter if shown) | `Count: 0`, `Parity: even` |
+
+After the resize, confirm the current screen still shows the panel and the
+unchanged count before pressing `-`. After `q`, the original window must
+receive the inserted text; if focus stayed inside a closed buffer, record that
+as a failure. A reopened panel must start again from `Count: 0`, not keep the
+previous count.
+
+## Failure criteria
+
+- Missing expected text, a different count or parity, a panel that never
+  appears, or a reopened panel that keeps the old count is a failure.
+- A step is unverified rather than passed when no current-screen observation
+  proves it, when a bounded wait times out, or when interactive automation is
+  unavailable. Record the step, terminal size, expected value, observed value
+  and the timeout or condition used.
+- Never convert an unobserved step, a timeout or a missing tool into a pass.
+
+## Exit and cleanup
+
+1. Close the panel with the real key `q` when it is open, then exit Neovim
+   normally with typed `:qa!` (handle a visible hit-enter prompt only when it
+   is shown).
+2. Confirm that no child Neovim process, floating window or buffer, or
+   temporary `nvim-forge-dev-*` sandbox from this run remains. If an automation
+   skill created a session or sandbox, let that skill's own cleanup procedure
+   remove only what it created. Report any residual instead of claiming
+   cleanup.
+3. Report native tests, terminal interaction checks, MCP or automation checks
+   (if used) and cleanup as separate results. A pass requires the observation
+   that proved it.

@@ -1,0 +1,269 @@
+-- Agent session state machine:
+-- idle -> running -> streaming -> completed | cancelled | failed
+local transport_mod = require("{{ namespace }}.transport")
+
+local M = {}
+
+M.STATES = {
+  IDLE = "idle",
+  RUNNING = "running",
+  STREAMING = "streaming",
+  COMPLETED = "completed",
+  CANCELLED = "cancelled",
+  FAILED = "failed",
+}
+
+local TERMINAL = {
+  completed = true,
+  cancelled = true,
+  failed = true,
+}
+
+local Session = {}
+Session.__index = Session
+
+function M.new(opts)
+  opts = opts or {}
+  local self = setmetatable({}, Session)
+  self.transport_name = opts.transport or "fixture"
+  self.transport_opts = opts.transport_opts or opts
+  self.timeout_ms = opts.timeout_ms
+  self._state = M.STATES.IDLE
+  self.messages = {}
+  self.events = {}
+  self.subscribers = {}
+  self.transport = nil
+  self._timer = nil
+  self._closed = false
+  self._assistant_text = ""
+  self._last_error = nil
+  return self
+end
+
+function Session:_stop_timer()
+  if self._timer then
+    pcall(function()
+      self._timer:stop()
+      self._timer:close()
+    end)
+    self._timer = nil
+  end
+end
+
+function Session:_emit(event)
+  local copy = vim.deepcopy(event)
+  self.events[#self.events + 1] = copy
+  local subscribers = {}
+  for index, callback in pairs(self.subscribers) do
+    subscribers[index] = callback
+  end
+  for _, callback in ipairs(subscribers) do
+    pcall(callback, vim.deepcopy(event))
+  end
+end
+
+function Session:_set_state(next_state, reason)
+  if self._state == next_state then
+    return
+  end
+  self._state = next_state
+  self:_emit({ type = "state", state = next_state, reason = reason })
+end
+
+function Session:state()
+  return self._state
+end
+
+function Session:is_running()
+  return self._state == M.STATES.RUNNING or self._state == M.STATES.STREAMING
+end
+
+function Session:subscribe(callback)
+  if type(callback) ~= "function" then
+    error("{{ namespace }}.session: subscriber must be a function", 3)
+  end
+  self.subscribers[#self.subscribers + 1] = callback
+  local active = true
+  return function()
+    if not active then
+      return
+    end
+    active = false
+    for index, item in ipairs(self.subscribers) do
+      if item == callback then
+        table.remove(self.subscribers, index)
+        break
+      end
+    end
+  end
+end
+
+function Session:start(prompt)
+  if self._closed then
+    error("{{ namespace }}.session: session is closed", 3)
+  end
+  if self:is_running() then
+    error("{{ namespace }}.session: session is already running", 3)
+  end
+  if type(prompt) ~= "string" or prompt == "" then
+    error("{{ namespace }}.session: prompt must be a non-empty string", 3)
+  end
+  self:_stop_timer()
+  self.messages = {
+    { role = "user", text = prompt },
+    { role = "assistant", text = "" },
+  }
+  self.events = {}
+  self._assistant_text = ""
+  self._last_error = nil
+  self._state = M.STATES.IDLE
+  self:_set_state(M.STATES.RUNNING)
+  self:_emit({ type = "message", message = self.messages[1] })
+  if self.timeout_ms and self.timeout_ms > 0 then
+    local timer = vim.uv.new_timer()
+    self._timer = timer
+    timer:start(
+      self.timeout_ms,
+      0,
+      vim.schedule_wrap(function()
+        if self:is_running() then
+          self:_fail("session timed out after " .. tostring(self.timeout_ms) .. "ms", "timeout")
+        end
+      end)
+    )
+  end
+  local ok, transport_or_err = pcall(function()
+    local transport = transport_mod.new(self.transport_name, self.transport_opts)
+    self.transport = transport
+    transport:start(prompt, function(event)
+      self:_on_transport_event(event)
+    end)
+    return transport
+  end)
+  if not ok then
+    self:_fail("failed to start transport: " .. tostring(transport_or_err), "transport_start")
+  end
+  return self
+end
+
+function Session:_close_transport(method)
+  local transport = self.transport
+  self.transport = nil
+  if not transport then
+    return
+  end
+  if method and type(transport[method]) == "function" then
+    pcall(function()
+      transport[method](transport)
+    end)
+  end
+  if method ~= "close" and type(transport.close) == "function" then
+    pcall(function()
+      transport:close()
+    end)
+  end
+end
+
+function Session:_fail(message, code)
+  if not self:is_running() then
+    return
+  end
+  self:_stop_timer()
+  self:_close_transport("cancel")
+  self._last_error = { code = code or "error", message = message }
+  self:_set_state(M.STATES.FAILED, self._last_error.message)
+  self:_emit({ type = "error", message = self._last_error.message, code = self._last_error.code })
+end
+
+function Session:_on_transport_event(event)
+  if type(event) ~= "table" then
+    self:_fail("transport emitted a non-table event", "protocol")
+    return
+  end
+  local kind = event.type
+  if kind == "chunk" then
+    if not self:is_running() then
+      return
+    end
+    local text = tostring(event.text or "")
+    self._assistant_text = self._assistant_text .. text
+    self.messages[#self.messages].text = self._assistant_text
+    if self._state == M.STATES.RUNNING then
+      self:_set_state(M.STATES.STREAMING)
+    end
+    self:_emit({ type = "chunk", text = text })
+  elseif kind == "done" then
+    if not self:is_running() then
+      return
+    end
+    self:_stop_timer()
+    self:_close_transport("close")
+    self:_set_state(M.STATES.COMPLETED)
+    self:_emit({ type = "done", text = self._assistant_text })
+  elseif kind == "error" then
+    self:_fail(tostring(event.message or "transport error"), tostring(event.code or "error"))
+  elseif kind == "cancelled" then
+    if self:is_running() then
+      self:_stop_timer()
+      self:_close_transport("close")
+      self:_set_state(M.STATES.CANCELLED)
+      self:_emit({ type = "cancelled", reason = event.reason or "cancelled" })
+    end
+  else
+    self:_fail("unknown transport event: " .. tostring(kind), "protocol")
+  end
+end
+
+function Session:cancel(reason)
+  if not self:is_running() then
+    return false
+  end
+  reason = reason or "cancelled"
+  self:_stop_timer()
+  self:_close_transport("cancel")
+  self:_set_state(M.STATES.CANCELLED, reason)
+  self:_emit({ type = "cancelled", reason = reason })
+  return true
+end
+
+function Session:close()
+  if self._closed then
+    return true
+  end
+  if self:is_running() then
+    self:cancel("session closed")
+  end
+  self:_stop_timer()
+  self:_close_transport("close")
+  self._closed = true
+  self.subscribers = {}
+  return true
+end
+
+function Session:response()
+  return self._assistant_text
+end
+
+function Session:last_error()
+  return vim.deepcopy(self._last_error)
+end
+
+function Session:snapshot()
+  return {
+    state = self._state,
+    transport = self.transport_name,
+    prompt = self.messages[1] and self.messages[1].text or nil,
+    response = self._assistant_text,
+    message_count = #self.messages,
+    event_count = #self.events,
+    running = self:is_running(),
+    closed = self._closed,
+    last_error = vim.deepcopy(self._last_error),
+  }
+end
+
+M.Session = Session
+M.new_session = M.new
+M.TERMINAL_STATES = TERMINAL
+
+return M

@@ -1,0 +1,32 @@
+# Debugging and regression rules — {{ project_name }}
+
+1. Reproduce without user config:
+   ```bash
+   lx sync --lua-version 5.1
+   nvim --headless -u tests/minimal_init.lua \
+     -c "lua io.stdout:write(vim.inspect(require('{{ namespace }}').status()))" -c "qa!"
+   ```
+2. For framing bugs, capture raw bytes and feed them to a fresh decoder in a
+   focused script; assert parser errors instead of relying on message order.
+   Check `:messages`, `client:stderr()`, `client:protocol_errors()` and
+   `client:late_responses()`.
+3. For subprocess bugs, inspect the mock server manually:
+   ```bash
+   nvim --headless -u NONE -l scripts/mock_rpc_server.lua
+   ```
+   (stdin/stdout Content-Length frames; use `--delay-ms` to slow `slow`).
+4. Add a failing unit or integration assertion first, fix the smallest cause,
+   then run:
+   ```bash
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+   ```
+5. Verify cleanup after every test: close clients, wait for
+   `client:is_exited()`, ensure no uv handle/child process/socket/temp dir is
+   left behind. A timeout must kill/cleanup the process tree.
+
+For user-visible commands, status messages, windows or screen-output defects,
+reproduce in a fresh isolated development instance with real keys and
+re-observe the current screen; protocol defects stay in native tests and
+captured frames/logs (see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

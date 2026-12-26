@@ -1,0 +1,104 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local project_name = "{{ project_name }}"
+
+local child = MiniTest.new_child_neovim()
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.start({ "-u", "tests/minimal_init.lua" })
+      child.o.laststatus = 0
+      child.o.showcmd = false
+      child.o.ruler = false
+      child.o.number = false
+    end,
+    post_case = function()
+      child.stop()
+      expect.equality(child.is_running(), false)
+    end,
+  },
+})
+
+local function screen_text(screenshot)
+  local lines = {}
+  for _, row in ipairs(screenshot.text) do
+    lines[#lines + 1] = table.concat(row)
+  end
+  return table.concat(lines, "\n")
+end
+
+local function wait_for(condition, timeout_ms)
+  timeout_ms = timeout_ms or 1000
+  local deadline = vim.uv.now() + timeout_ms
+  while true do
+    if condition() then
+      return true
+    end
+    local remaining = deadline - vim.uv.now()
+    if remaining <= 0 then
+      return false
+    end
+    vim.wait(math.min(10, remaining), nil, 0)
+  end
+end
+
+T["panel screen reflects keys and matches the reference screenshot"] = function()
+  local state = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(state.open, true)
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count:", 1, true) ~= nil
+    end),
+    true
+  )
+  local first = child.get_screenshot()
+  local first_text = screen_text(first)
+  expect.equality(first_text:find(project_name, 1, true) ~= nil, true)
+  expect.equality(first_text:find("Count: 0", 1, true) ~= nil, true)
+  expect.equality(first_text:find("Parity: even", 1, true) ~= nil, true)
+
+  local ref_path = "tests/screenshots/panel_ui.txt"
+  local update = vim.env.NVIM_FORGE_UPDATE_SCREENSHOTS == "1"
+    or vim.g.nvim_forge_update_screenshots == true
+  if not update then
+    local handle = io.open(ref_path, "r")
+    if not handle then
+      error(
+        "missing reference screenshot " .. ref_path .. "; run with NVIM_FORGE_UPDATE_SCREENSHOTS=1"
+      )
+    end
+    handle:close()
+  end
+  expect.reference_screenshot(first, ref_path, { ignore_attr = true, force = update })
+
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      if child.lua_get(("require(%q).status().count"):format(namespace)) ~= 1 then
+        return false
+      end
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
+  local second = child.get_screenshot()
+  local second_text = screen_text(second)
+  expect.equality(second_text:find("Count: 1", 1, true) ~= nil, true)
+  expect.equality(second_text ~= first_text, true)
+
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).is_open()"):format(namespace)) == false
+    end),
+    true
+  )
+  expect.equality(child.api.nvim_win_is_valid(state.winid), false)
+  local third_text = screen_text(child.get_screenshot())
+  expect.equality(third_text:find("Count: 1", 1, true), nil)
+end
+
+return T

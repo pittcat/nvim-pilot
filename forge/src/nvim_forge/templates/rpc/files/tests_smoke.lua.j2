@@ -1,0 +1,51 @@
+local namespace = "{{ namespace }}"
+local loaded, plugin = pcall(require, namespace)
+if not loaded then
+  io.stderr:write("smoke failure: cannot require " .. namespace .. ": " .. tostring(plugin) .. "\n")
+  os.exit(1)
+end
+
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+
+local framing = plugin.framing
+local encoded =
+  framing.encode({ jsonrpc = "2.0", id = 1, method = "echo", params = { text = "ok" } })
+local decoder = framing.new_decoder()
+local messages, errors = decoder:feed(encoded)
+check(#errors == 0, "decode produced errors")
+check(#messages == 1 and messages[1].method == "echo", "roundtrip method")
+check(messages[1] and messages[1].params.text == "ok", "roundtrip params")
+
+local split = framing.new_decoder()
+local first, err1 = split:feed(encoded:sub(1, 10))
+local second, err2 = split:feed(encoded:sub(11))
+check(#first == 0 and #err1 == 0, "partial frame should buffer")
+check(#second == 1 and #err2 == 0, "completed frame should decode")
+
+local status = plugin.status()
+check(status.name == "{{ project_name }}", "status name")
+check(type(plugin.new_client) == "function", "new_client API")
+
+local original_notify = vim.notify
+local notified = {}
+vim.notify = function(message)
+  notified[#notified + 1] = message
+end
+local ok_show = pcall(plugin.show)
+vim.notify = original_notify
+check(ok_show, "show failed")
+check(#notified == 1 and notified[1]:find("{{ project_name }}", 1, true) ~= nil, "show notification")
+
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("smoke failure: " .. message .. "\n")
+  end
+  os.exit(1)
+end
+io.stdout:write("smoke: ok\n")
+io.stdout:flush()

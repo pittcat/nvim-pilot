@@ -1,0 +1,185 @@
+-- Native streaming UI: renders session state/response in a scratch buffer
+-- inside a floating window. Keymaps: q closes UI, c cancels running session.
+local M = {}
+local config = require("{{ namespace }}.config")
+
+local state = {
+  winid = nil,
+  bufnr = nil,
+  augroup = nil,
+  session = nil,
+  unsubscribe = nil,
+  open = false,
+}
+
+local function teardown()
+  local winid = state.winid
+  local bufnr = state.bufnr
+  local augroup = state.augroup
+  local unsubscribe = state.unsubscribe
+  state.winid = nil
+  state.bufnr = nil
+  state.augroup = nil
+  state.session = nil
+  state.unsubscribe = nil
+  state.open = false
+  if unsubscribe then
+    pcall(unsubscribe)
+  end
+  if augroup then
+    pcall(vim.api.nvim_del_augroup_by_id, augroup)
+  end
+  if winid and vim.api.nvim_win_is_valid(winid) then
+    pcall(vim.api.nvim_win_close, winid, true)
+  end
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+  end
+end
+
+local function last_event_text(session)
+  local events = session.events
+  if #events == 0 then
+    return "no events yet"
+  end
+  local event = events[#events]
+  local kind = tostring(event.type or "event")
+  if kind == "chunk" then
+    return "chunk: " .. tostring(event.text or "")
+  elseif kind == "error" then
+    return ("error: [%s] %s"):format(tostring(event.code or "error"), tostring(event.message or ""))
+  elseif kind == "cancelled" then
+    return "cancelled: " .. tostring(event.reason or "")
+  elseif kind == "state" then
+    return "state -> " .. tostring(event.state or "")
+  end
+  return kind
+end
+
+local function render_lines(session)
+  local lines = {
+    "{{ project_name }} agent session",
+    ("state: %s | transport: %s"):format(session:state(), session.transport_name),
+    "--- prompt ---",
+    session.messages[1] and session.messages[1].text or "",
+    "--- response ---",
+  }
+  local response = session:response()
+  if response == "" then
+    lines[#lines + 1] = "(waiting for chunks...)"
+  else
+    for line in (response .. "\n"):gmatch("(.-)\n") do
+      lines[#lines + 1] = line
+    end
+  end
+  lines[#lines + 1] = "--- last event ---"
+  lines[#lines + 1] = last_event_text(session)
+  lines[#lines + 1] = "[q] close  [c] cancel"
+  return lines
+end
+
+local function render()
+  if not state.open or not state.session or not state.bufnr then
+    return
+  end
+  if not vim.api.nvim_buf_is_valid(state.bufnr) then
+    return
+  end
+  local lines = render_lines(state.session)
+  vim.bo[state.bufnr].modifiable = true
+  vim.api.nvim_buf_set_lines(state.bufnr, 0, -1, false, lines)
+  vim.bo[state.bufnr].modifiable = false
+end
+
+function M.open(session, opts)
+  if type(session) ~= "table" or type(session.state) ~= "function" then
+    error("{{ namespace }}.ui: session object is required", 3)
+  end
+  if state.open then
+    teardown()
+  end
+  opts = opts or {}
+  local cfg = opts.config or session.config or config.resolve(nil)
+  local width = cfg.ui_width or 64
+  local height = cfg.ui_height or 12
+  local row = math.max(0, math.floor((vim.o.lines - height - 2) / 2))
+  local col = math.max(0, math.floor((vim.o.columns - width) / 2))
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.bo[bufnr].buftype = "nofile"
+  vim.bo[bufnr].bufhidden = "wipe"
+  vim.bo[bufnr].swapfile = false
+  vim.bo[bufnr].filetype = "{{ namespace }}_agent_ui"
+  vim.bo[bufnr].modifiable = false
+  local winid = vim.api.nvim_open_win(bufnr, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = row,
+    col = col,
+    style = "minimal",
+    border = "rounded",
+    title = "{{ project_name }} agent",
+    title_pos = "center",
+  })
+  vim.wo[winid].number = false
+  vim.wo[winid].relativenumber = false
+  vim.wo[winid].wrap = true
+  vim.wo[winid].cursorline = false
+  vim.wo[winid].signcolumn = "no"
+  vim.wo[winid].foldcolumn = "0"
+  local augroup = vim.api.nvim_create_augroup("{{ namespace }}_agent_ui", { clear = true })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = augroup,
+    pattern = tostring(winid),
+    callback = function()
+      vim.schedule(function()
+        if state.winid == winid then
+          teardown()
+        end
+      end)
+    end,
+  })
+  state.winid = winid
+  state.bufnr = bufnr
+  state.augroup = augroup
+  state.session = session
+  state.open = true
+  local unsubscribe = session:subscribe(function()
+    vim.schedule(render)
+  end)
+  state.unsubscribe = unsubscribe
+  local namespace = "{{ namespace }}"
+  vim.keymap.set("n", "q", function()
+    vim.schedule(function()
+      require(namespace).close_ui()
+    end)
+  end, { buffer = bufnr, silent = true, nowait = true, desc = "Close agent UI" })
+  vim.keymap.set("n", "c", function()
+    session:cancel("cancelled from UI")
+  end, { buffer = bufnr, silent = true, nowait = true, desc = "Cancel agent session" })
+  render()
+  return M.state()
+end
+
+function M.close()
+  teardown()
+  return true
+end
+
+function M.is_open()
+  return state.open == true
+end
+
+function M.render()
+  render()
+end
+
+function M.state()
+  return {
+    open = state.open,
+    winid = state.winid and vim.api.nvim_win_is_valid(state.winid) and state.winid or nil,
+    bufnr = state.bufnr and vim.api.nvim_buf_is_valid(state.bufnr) and state.bufnr or nil,
+  }
+end
+
+return M

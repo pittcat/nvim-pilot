@@ -1,0 +1,33 @@
+## Shared sync, isolation and test rules
+
+- Run `lx sync --lua-version 5.1` explicitly before full mini.test suites; the
+  generator never installs dependencies silently. Only `.lux/5.1` and its
+  `test_dependencies/5.1` subtree are loaded. Dev/smoke use runtime
+  dependencies only; mini.test adds test dependencies. Build dependencies and
+  the project's own `.lux` snapshot are never on the search path.
+- Native Neovim commands use `--clean` before `-u`/`-l` so user plugins and
+  user config cannot affect results. `tests/minimal_init.lua` restricts
+  `runtimepath`, `packpath` and Lua paths, disables plugin auto-loading, and
+  sources project `plugin/*.lua` once so commands are not registered twice.
+- Smoke (`tests/smoke.lua`) is dependency-light and must print the explicit
+  `smoke: ok` completion marker; an exit 0 with empty output is a failure.
+  `nvim-forge test --suite smoke` runs this entry directly and reports
+  `nvim-forge.smoke/v1`. `suite all` remains the full mini.test unit,
+  integration and UI set.
+- Missing `morph.nvim` in `tui` is a runtime dependency error (exit 3) with a
+  `lx sync --lua-version 5.1` hint. Missing `mini.nvim` for full suites is an
+  environment error (exit 3). Assertion failures, abnormal termination, invalid
+  or empty mini.test JSON reports and timeouts fail (exit 4), never pass.
+- For user-visible commands, messages, windows, key handling, focus or screen
+  layout changes, native assertions remain mandatory and must work without any
+  optional tool.{% if template_id == "tui" %} Replay `tests/scenarios/panel.md`
+  with real keys in a fresh isolated development instance and re-observe the
+  current screen before reporting an interactive pass.{% elif template_id == "agent" %} Replay
+  `tests/scenarios/stream.md` with real keys in a fresh isolated development
+  instance and re-observe the current screen before reporting an interactive
+  pass.{% else %} Reproduce the behavior with real input in a fresh isolated
+  development instance and re-observe the current screen before reporting an
+  interactive pass.{% endif %} Upstream skills, when installed and authorized,
+  may own automation details; never make them required. When adopting an older
+  project, preserve user scripts and merge template migration differences
+  manually instead of overwriting them.

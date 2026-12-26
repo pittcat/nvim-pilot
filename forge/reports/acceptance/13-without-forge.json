@@ -1,0 +1,6 @@
+{
+  "clean_path_has_forge": false,
+  "failure_exit": "non-zero reproduced",
+  "rockspec": "without-forge/plain.nvim/plain-0.1.0-1.rockspec",
+  "consumer_ok": true
+}

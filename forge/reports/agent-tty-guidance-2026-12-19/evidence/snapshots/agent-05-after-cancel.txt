@@ -1,0 +1,30 @@
+
+~
+~
+~
+~
+~
+~
+~
+~                 ╭───────────────────────final_agent agent────────────────────────╮
+~                 │final_agent agent session                                       │
+~                 │state: cancelled | transport: fixture                           │
+~                 │--- prompt ---                                                  │
+~                 │hello agent                                                     │
+~                 │--- response ---                                                │
+~                 │Deterministic                                                   │
+~                 │--- last event ---                                              │
+~                 │cancelled: cancelled from UI                                    │
+~                 │[q] close  [c] cancel                                           │
+~                 │                                                                │
+~                 │                                                                │
+~                 │                                                                │
+~                 ╰────────────────────────────────────────────────────────────────╯
+~
+~
+~
+~
+~
+~
+[No Name]                                                                         0,0-1          All
+                                                                                  1,1            All

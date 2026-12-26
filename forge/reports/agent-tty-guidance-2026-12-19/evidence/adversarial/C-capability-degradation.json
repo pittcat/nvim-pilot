@@ -1,0 +1,37 @@
+{
+  "doctor_exit_code": 1,
+  "top_level_ok": true,
+  "result_ok": false,
+  "capabilities": {
+    "snapshot": {
+      "status": "available",
+      "reason": "libghostty-vt semantic renderer available"
+    },
+    "wait": {
+      "status": "available",
+      "reason": "libghostty-vt semantic renderer available"
+    },
+    "screenshot": {
+      "status": "degraded",
+      "reason": "browser launch failed"
+    },
+    "record-export-asciicast": {
+      "status": "available",
+      "reason": "built-in capability"
+    },
+    "record-export-webm": {
+      "status": "degraded",
+      "reason": "browser launch failed"
+    },
+    "dashboard": {
+      "status": "available",
+      "reason": "libghostty-vt native module available"
+    }
+  },
+  "text_wait_matched": true,
+  "text_snapshot_rendered_panel": true,
+  "screenshot_exit_code": 9,
+  "screenshot_error_code": "RPC_ERROR",
+  "screenshot_error_first_line": "failed to boot GhosttyWebBackend: browserType.launch: Executable doesn't exist at /tmp/empty-browsers-adv.ZGzyYr/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+  "browser_cache_entries_after_run": 0
+}

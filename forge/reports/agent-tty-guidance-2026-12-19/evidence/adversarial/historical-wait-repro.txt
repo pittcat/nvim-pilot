@@ -1,0 +1,25 @@
+=== Neovim version
+NVIM v0.13.0
+Build type: Release
+=== vim.wait interval stall inside scheduled callback
+call 1 at 0.0
+call 2 at 12.0
+call 3 at 12.0
+call 4 at 202.1
+ok=false calls=4
+=== vim.v.exiting inside uv timer callback vs top-level
+tick 1 exiting=0
+tick 2 exiting=0
+tick 3 exiting=0
+ticks=3
+messages: 
+=== top-level vim.v.exiting
+top-level exiting=vim.NIL isNIL=true
+=== Neovim 0.13.0 runtime/_core/editor.lua vim.wait dummy timer condition
+132:    dummy_timer:start(interval, interval, function()
+133-      -- If Nvim exits while loop_poll() is blocked, vim.wait() does not
+134-      -- resume.
+135-      if vim.v.exiting ~= vim.NIL then
+136-        cleanup()
+=== implication
+Inside the uv timer callback vim.v.exiting returns 0, so 0 ~= vim.NIL is true and cleanup() stops the interval timer after the first tick.

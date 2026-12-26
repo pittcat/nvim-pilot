@@ -1,0 +1,51 @@
+# Debugging and regression rules — {{ project_name }}
+
+## 1. Reproduce with a minimal isolated config
+
+```bash
+# Confirm plugin load and command registration without user config
+nvim --headless -u tests/minimal_init.lua \
+  -c "lua io.stdout:write(vim.inspect(vim.api.nvim_get_commands({})))" -c "qa!"
+
+# Load test dependencies (mini.test) if not yet synced
+lx sync --lua-version 5.1
+```
+
+- Never diagnose against the user's real `init.lua`; use
+  `tests/minimal_init.lua` or `scripts/dev.lua` (isolated HOME/XDG and RPC
+  socket).
+- Check `:messages`, `vim.api.nvim_get_commands({})`, `:scriptnames` /
+  `vim.opt.runtimepath:get()`, and where a module was loaded from:
+  ```lua
+  print(package.searchpath("{{ namespace }}", package.path))
+  ```
+- `tests/minimal_init.lua` prepends Lux dependency patterns from `.lux/` and
+  skips the installed copy of this project, so source edits take effect.
+
+## 2. Reproduce with tests, fix, and verify
+
+1. Reproduce with the real test runner and record the failure:
+   ```bash
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+   ```
+   Add or adjust a failing test first; runner report JSON (`--report`) and
+   non-zero exit codes are locatable evidence.
+2. Make the smallest fix consistent with `.agents/rules/architecture.md` and
+   `.agents/rules/lua-style.md`.
+3. Re-run the exact failing suite and the full suite:
+   `nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all`
+4. For intentional UI changes, regenerate the baseline only explicitly:
+   ```bash
+   NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui
+   ```
+5. Confirm no Neovim child instance, RPC socket, or temporary directory is left
+   behind (test hooks stop child processes; isolated envs clean up).
+
+For command output, notifications, key handling, floating windows or
+screen-layout defects, reproduce in a fresh isolated development instance
+with real keys and re-observe the current screen; native tests remain
+mandatory (see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

@@ -1,0 +1,98 @@
+# Scenario: Streaming UI interaction — {{ project_name }}
+
+Use this scenario to verify streaming completion, cancellation, failure and
+cleanup through real key presses in a real terminal. It complements, and never
+replaces, the native `mini.test` suites. It is written for both people and
+agents: each step names the input, the expected visible result and the failure
+criteria. Follow `.agents/rules/testing.md` for native test commands, reference
+baselines and result reporting.
+
+## Preconditions
+
+- Run from the project root after `lx sync --lua-version 5.1`.
+- The plugin module is `{{ namespace }}` and the public command is
+  `:{{ command_name }}`.
+- Start a fresh isolated development instance for each attempt with
+  `nvim -l scripts/dev.lua`; it isolates HOME/XDG directories. Use a 100x30
+  terminal and synthetic data only. Never operate the user's working Neovim
+  instance or another task's session.
+- Interactive automation is optional. When an authorized client connects to a
+  Neovim instance and the upstream `nvim-plugin-dev` skill is installed, that
+  skill can drive the terminal steps; it owns authorization, tool choice,
+  observation and cleanup details. If that automation is unavailable or not
+  authorized, perform the steps manually in a real terminal. Do not install
+  tools or change client or tool configuration implicitly.
+
+## 1. Default fixture completion
+
+1. Type `:{{ command_name }}` as real input and inspect the current screen. If
+   it visibly shows a hit-enter prompt, press Enter once and inspect again.
+2. Wait with a bounded timeout for `state: completed`, then inspect the current
+   screen. Expected: `state: completed | transport: fixture`, the response
+   `Deterministic fixture response`, and the last event `done`.
+3. Press the real key `q` and inspect the current screen. Expected: the
+   floating UI is gone and the normal buffer is visible again.
+
+## 2. Cancellation from streaming state
+
+1. Slow the fixture and widen the timeout through the public configuration
+   command:
+   `:lua require('{{ namespace }}').setup({ delay_ms = 1500, timeout_ms = 20000 })`.
+   Close any visible hit-enter prompt, then type `:{{ command_name }}` with the
+   same prompt handling and inspect the current screen. This opens a new
+   session with the temporary delay/timeout settings.
+2. Wait with a bounded timeout for `state: streaming`, inspect the current
+   screen, then immediately press the real key `c`. The fixture emits a chunk
+   every 1500 ms. If the session already completed or cancelled before you
+   could act, record the missed cancellation window as unverified for that
+   attempt and retry with a fresh instance; never record a cancellation pass
+   from a missed attempt.
+3. Wait with a bounded timeout for `state: cancelled` and inspect the current
+   screen. Expected: `state: cancelled | transport: fixture` and the last event
+   `cancelled: cancelled from UI`. Record the current response text from this
+   screen.
+4. Cross the next expected output interval (1500 ms) with a bounded
+   observation wait, then inspect the current screen again. Expected: the
+   state is still `cancelled`, `cancelled from UI` is still the last event, and
+   the response text has not grown or gained another chunk. If new output
+   appears after cancellation, record a failure with both observations.
+
+## 3. Failure and timeout cleanup paths
+
+Run these in a fresh instance if a failure or timeout cleanup check is
+required, and restore fixture settings afterwards when reusing the instance:
+
+- **Timeout state**: configure
+  `:lua require('{{ namespace }}').setup({ delay_ms = 1500, timeout_ms = 500 })`,
+  open the UI, wait with a bounded timeout for `state: failed`, confirm the
+  timeout message on the current screen, press `q`, and verify the UI closes.
+- **Failure state**: configure
+  `:lua require('{{ namespace }}').setup({ transport = 'cli' })`, open the UI,
+  wait with a bounded timeout for `state: failed`, confirm the transport error
+  is visible, press `q`, and verify the UI closes.
+
+For both paths, the session must not leave a window, buffer or active process
+behind. Re-open with `:{{ command_name }}` and verify the UI starts a fresh
+session cleanly.
+
+## Failure criteria
+
+- Missing expected text, an unexpected state, output growth after cancellation,
+  a leftover window/buffer/process, or a bounded wait timeout is a failure.
+- A missed cancellation window, an observation taken from a stale screen, or
+  unavailable automation is unverified rather than passed. Record the step,
+  expected and actual values, the condition and the timeout used.
+- Never convert a timeout or an unobserved step into a pass.
+
+## Exit and cleanup
+
+1. Close the UI with the real key `q` when it is open, then exit Neovim
+   normally with typed `:qa!` (handle a visible hit-enter prompt only when it
+   is shown).
+2. Confirm that no child Neovim process, window or buffer, or temporary
+   `nvim-forge-dev-*` sandbox from this run remains. If an automation skill
+   created a session or sandbox, let that skill's own cleanup procedure remove
+   only what it created. Report any residual instead of claiming cleanup.
+3. Report native tests, terminal interaction checks, MCP or automation checks
+   (if used) and cleanup as separate results. A pass requires the observation
+   that proved it.

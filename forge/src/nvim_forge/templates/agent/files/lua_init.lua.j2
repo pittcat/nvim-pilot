@@ -1,0 +1,120 @@
+local config = require("{{ namespace }}.config")
+local session_mod = require("{{ namespace }}.session")
+local transport = require("{{ namespace }}.transport")
+local ui = require("{{ namespace }}.ui")
+
+local M = {}
+
+M._initialized = false
+M.config = vim.deepcopy(config.defaults)
+M._session = nil
+
+function M.setup(opts)
+  M.config = config.resolve(opts)
+  M._initialized = true
+  return M.config
+end
+
+function M.register_transport(name, factory)
+  transport.register(name, factory)
+end
+
+function M.transports()
+  return transport.names()
+end
+
+function M.new_session(opts)
+  if not M._initialized then
+    M.setup(nil)
+  end
+  local merged = vim.tbl_deep_extend("force", {
+    transport = M.config.transport,
+    chunks = vim.deepcopy(M.config.chunks),
+    delay_ms = M.config.delay_ms,
+    timeout_ms = M.config.timeout_ms,
+  }, opts or {})
+  return session_mod.new(merged)
+end
+
+function M.start(prompt, opts)
+  local session = M.new_session(opts)
+  M._session = session
+  session:start(prompt or M.config.default_prompt)
+  return session
+end
+
+function M.active_session()
+  return M._session
+end
+
+function M.cancel(reason)
+  if M._session then
+    return M._session:cancel(reason)
+  end
+  return false
+end
+
+function M.open_ui(session)
+  if not M._initialized then
+    M.setup(nil)
+  end
+  session = session or M._session
+  if not session then
+    session = M.start(M.config.default_prompt)
+  end
+  M._session = session
+  ui.open(session, { config = M.config })
+  return ui.state()
+end
+
+function M.close_ui()
+  return ui.close()
+end
+
+function M.close()
+  if M._session then
+    M._session:close()
+    M._session = nil
+  end
+  return ui.close()
+end
+
+function M.status()
+  if not M._initialized then
+    M.setup(nil)
+  end
+  return {
+    name = "{{ project_name }}",
+    version = "{{ version }}",
+    initialized = M._initialized,
+    transports = transport.names(),
+    ui_open = ui.is_open(),
+    session = M._session and M._session:snapshot() or nil,
+    lua = (rawget(_G, "jit") and rawget(_G, "jit").version) or _VERSION,
+  }
+end
+
+function M.show()
+  if not M._initialized then
+    M.setup(nil)
+  end
+  if ui.is_open() then
+    ui.close()
+  else
+    local session = M._session
+    if not session or not session:is_running() then
+      session = M.start(M.config.default_prompt)
+    end
+    ui.open(session, { config = M.config })
+  end
+  local info = M.status()
+  local lines = {
+    ("{{ project_name }} v%s"):format(info.version),
+    ("ui_open: %s"):format(tostring(info.ui_open)),
+    ("session_state: %s"):format(info.session and info.session.state or "none"),
+  }
+  vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  return info
+end
+
+return M

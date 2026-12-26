@@ -1,0 +1,30 @@
+{
+  "stale_screen_wait": {
+    "exit_code": 11,
+    "ok": true,
+    "matched": false,
+    "timedOut": true,
+    "current_screen_has": "Count: 0"
+  },
+  "late_cancel_after_completed": {
+    "state_line": "~                 │state: completed | transport: fixture                           │",
+    "cancelled_present": false
+  },
+  "missing_target_wait": {
+    "exit_code": 11,
+    "ok": true,
+    "matched": false,
+    "timedOut": true,
+    "last_screen_state": "~                 │state: completed | transport: fixture                           │"
+  },
+  "midway_qa_exit": {
+    "exit_code": 0,
+    "dev_sandbox_residue_count": 0
+  },
+  "forced_destroy_active_session": {
+    "destroyed": true,
+    "sessions_after": [],
+    "dev_sandbox_residue_observed": true,
+    "residual_sandbox_cleaned_manually": true
+  }
+}

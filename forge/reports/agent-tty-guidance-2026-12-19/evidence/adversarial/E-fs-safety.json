@@ -1,0 +1,37 @@
+{
+  "differing_scenario_conflict": {
+    "exit_code": 1,
+    "code": "scaffold_conflict",
+    "conflicts": [
+      ".agents/rules/interactive-testing.md",
+      "tests/scenarios/panel.md"
+    ],
+    "project_unchanged": true,
+    "outside_unchanged": true
+  },
+  "symlink_file_escape": {
+    "exit_code": 1,
+    "code": "scaffold_conflict",
+    "kinds": {
+      ".agents/rules/interactive-testing.md": "path_escape",
+      "tests/scenarios/panel.md": "file_conflict"
+    },
+    "project_unchanged": true,
+    "outside_unchanged": true
+  },
+  "symlink_dir_escape": {
+    "exit_code": 1,
+    "code": "scaffold_conflict",
+    "kinds": {
+      ".agents/rules/interactive-testing.md": "path_escape",
+      "tests/scenarios/panel.md": "path_escape"
+    },
+    "project_unchanged": true,
+    "outside_unchanged": true
+  },
+  "path_traversal_new": {
+    "exit_code": 2,
+    "code": "path_safety_error",
+    "no_escape_created": true
+  }
+}

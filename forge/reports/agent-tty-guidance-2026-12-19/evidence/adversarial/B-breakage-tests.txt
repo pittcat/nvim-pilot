@@ -1,0 +1,35 @@
+=== sanity baseline in temp copy
+........................                                                 [100%]
+24 passed in 0.82s
+
+=== break: remove interactive rule link from basic AGENTS.md
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_interactive_rule_entries_and_scenarios_are_wired[basic] - AssertionError: assert '.agents/rules/interactive-testing.md' in '# Guide-basic.nvim — Agent Guide\n\nBoth `AGENTS.md` (Codex) and `CLAUDE.md` (Claude Code) are generated from the\nsa...l `nvim-plugin-dev` skill guides sandbox reproduction.\n- This project never contains the `nvim-forge` global skill.\n'
+1 failed in 0.07s
+
+=== break: hardcode wrong command in tui scenario
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_interactive_rule_entries_and_scenarios_are_wired[tui] - AssertionError: assert {':GuideTuiSt...:WrongStatus'} == {':GuideTuiStatus'}
+1 failed in 0.07s
+
+=== break: remove scenario manifest wiring for tui
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_interactive_rule_entries_and_scenarios_are_wired[tui] - AssertionError: ('tui', 'tests/scenarios/panel.md')
+1 failed in 0.07s
+
+=== break: remove doctor command from bundled skill testing reference
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_bundled_skill_docs_cover_interactive_guidance - AssertionError: agent-tty doctor --json
+1 failed in 0.03s
+
+=== break: remove timedOut guidance from shared rule
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_interactive_rule_entries_and_scenarios_are_wired[agent] - AssertionError: ('agent', 'result.timedOut')
+1 failed in 0.08s
+
+=== break: remove automatic upgrade warning from project layout
+exit=1
+FAILED tests/unit/test_manifest_render.py::test_bundled_skill_docs_cover_interactive_guidance - AssertionError: automatic upgrade
+1 failed in 0.04s
+
+ALL_BREAK_CHECKS_DETECTED

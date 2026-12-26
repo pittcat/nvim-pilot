@@ -1,0 +1,10 @@
+{
+  "project": "/tmp/nvim-forge-acceptance/accept work 空间/projects/demo.nvim",
+  "lock_sha256": "45f859351bdf9c1708b3512bb0c36ef329a06f15b60ab2356699a26addd8a6dc",
+  "counts": {
+    "passed": 11,
+    "failed": 0,
+    "skipped": 0,
+    "total": 11
+  }
+}

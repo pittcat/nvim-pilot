@@ -1,0 +1,39 @@
+# Architecture rules — {{ project_name }}
+
+## Modules
+
+- `config.lua`: defaults/validation only (`title`, `width`, `height`,
+  `initial_count`).
+- `panel.lua`: owns the panel state table, morph renderer, scratch buffer,
+  floating window, autocmd group and teardown. Morph is required lazily inside
+  `open()` so config-only code and `:checkhealth` do not require the dependency
+  at module load.
+- `init.lua`: public API (`setup`, `open`, `close`, `toggle`, `is_open`,
+  `status`, `show`); `setup` validates, merges and re-renders if open.
+- `plugin/{{ namespace }}.lua`: registers `:{{ command_name }}` with a lazy
+  `require` callback; no window/buffer operations at plugin load time.
+- `health.lua`: read-only checks (module, morph availability, vim.uv, Lua).
+
+## Panel component contract
+
+- The morph component initializes `ctx.state.count` on `phase == "mount"` and
+  calls the `on_change` prop to synchronize module state.
+- Key handlers (`+`, `<CR>`, `-`, `r`, `q`) return `""` to consume keys;
+  state changes go through `ctx:update` so morph re-renders the buffer.
+- Rendering includes: title line, `Count: <n>`, `Parity: even|odd`, and key
+  hints. All content is derivable from state.
+- `teardown()` is the single cleanup path: unmount renderer first (restores
+  buffer-local keymaps and clears morph extmarks), delete the autocmd group,
+  close the window if still valid, delete the buffer if valid, reset state.
+  It is called from `close()` and from the scheduled `WinClosed` callback.
+
+## Adding a key/feature (worked example)
+
+1. Add a validated option in `config.lua` and unit test in
+   `tests/unit/test_config.lua`.
+2. Add state/render output and a handler in `panel.lua` component.
+3. Extend `tests/integration/test_panel.lua` (key → state + buffer assertion,
+   cleanup) and `tests/ui/test_panel_ui.lua` (screen/keys).
+4. Update reference screenshot only explicitly:
+   `NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite ui`.
+5. Run all suites and update `doc/{{ namespace }}.txt` / README.

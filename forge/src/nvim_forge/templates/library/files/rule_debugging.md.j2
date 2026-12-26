@@ -1,0 +1,44 @@
+# Debugging and regression rules — {{ project_name }}
+
+## 1. Reproduce minimally
+
+```bash
+# Pure runtime reproduction (Lua 5.1)
+lua -e 'package.path="lua/?.lua;lua/?/init.lua;"..package.path; local l=require("{{ namespace }}"); print(l.version())'
+
+# Neovim runtime reproduction without user config
+nvim --headless -u tests/minimal_init.lua \
+  -c "lua io.stdout:write(vim.inspect(require('{{ namespace }}').normalize_text('  x  ')))" -c "qa!"
+
+# Sync test dependencies if mini.test is missing
+lx sync --lua-version 5.1
+```
+
+- Check which file/module is loaded with
+  `print(package.searchpath("{{ namespace }}", package.path))`.
+- Keep user configuration out: use `-u NONE` for pure runtime checks or
+  `tests/minimal_init.lua` / `scripts/dev.lua` for isolated Neovim instances.
+
+## 2. Add a failing assertion, fix, and verify
+
+1. Add an assertion in `tests/unit/test_library.lua` and/or
+   `tests/pure_lua_spec.lua` that reproduces the bug.
+2. Fix the smallest cause consistent with `.agents/rules/architecture.md` and
+   `.agents/rules/lua-style.md`.
+3. Re-run all checks:
+   ```bash
+   lua tests/pure_lua_spec.lua
+   nvim --headless -u NONE -l tests/pure_lua_spec.lua
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+   nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+   ```
+4. If the change touches `lux.toml`, run `lx sync --lua-version 5.1` and
+   re-run the suites.
+5. Confirm no temp directories/processes remain; report actual exit codes and
+   failure output, not assumptions.
+
+For Neovim consumer-side UI/input or rendering defects, reproduce in an
+isolated development instance with real input and re-observe the current
+screen; pure Lua logic stays in native tests (see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

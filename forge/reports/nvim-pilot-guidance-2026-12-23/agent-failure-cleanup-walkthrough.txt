@@ -1,0 +1,19 @@
+timeout wait_failed_rc=0
+--- timeout screen
+~                 │state: failed | transport: fixture                              │
+~                 │--- response ---                                                │
+~                 │(waiting for chunks...)                                         │
+~                 │error: [timeout] session timed out after 500ms                  │
+PASS timeout expect
+PASS timeout closed with q
+PASS timeout cleaned
+failure wait_failed_rc=0
+--- failure screen
+~                 │state: failed | transport: cli                                  │
+~                 │--- response ---                                                │
+~                 │(waiting for chunks...)                                         │
+~                 │error: [transport_start] failed to start transport: panel_agent.│
+~                 │transport: cli transport requires opts.argv                     │
+PASS failure expect
+PASS failure closed with q
+PASS failure cleaned

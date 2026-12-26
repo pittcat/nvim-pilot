@@ -1,0 +1,38 @@
+local namespace = "{{ namespace }}"
+local loaded, plugin = pcall(require, namespace)
+if not loaded then
+  io.stderr:write("smoke failure: cannot require " .. namespace .. ": " .. tostring(plugin) .. "\n")
+  os.exit(1)
+end
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+local ok_open, state = pcall(plugin.open)
+check(ok_open, "open failed: " .. tostring(state))
+if ok_open then
+  check(state.open == true, "panel should be open")
+  local function text_now()
+    return table.concat(vim.api.nvim_buf_get_lines(state.bufnr, 0, -1, false), "\n")
+  end
+  vim.wait(500, function()
+    return text_now():find("Count:", 1, true) ~= nil
+  end, 10)
+  local text = text_now()
+  check(text:find("{{ project_name }}", 1, true) ~= nil, "title missing")
+  check(text:find("Count: 0", 1, true) ~= nil, "count missing")
+  plugin.close()
+  check(not plugin.is_open(), "panel should close")
+  check(not vim.api.nvim_win_is_valid(state.winid), "window should be invalid after close")
+  check(not vim.api.nvim_buf_is_valid(state.bufnr), "buffer should be invalid after close")
+end
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("smoke failure: " .. message .. "\n")
+  end
+  os.exit(1)
+end
+io.stdout:write("smoke: ok\n")
+io.stdout:flush()
