@@ -24,7 +24,7 @@ while index <= #argv do
     index = index + 1
     opts.plug_path = argv[index]
   elseif value == "--json" then
-    -- always JSON on stdout
+    opts.json = true
   else
     io.stderr:write("d01: unknown argument " .. tostring(value) .. "\n")
     os.exit(2)
@@ -285,8 +285,8 @@ local function parse_result(stdout)
   return nil
 end
 
-local function run_nvim(init_path, script_path)
-  local args = { nvim, "--headless", "-i", "NONE", "-u", init_path, "-l", script_path }
+local function run_nvim(init_path, check_script)
+  local args = { nvim, "--headless", "-i", "NONE", "-u", init_path, "-l", check_script }
   local result = run(args, base, make_env())
   local parsed = parse_result(result.stdout)
   return {
@@ -296,16 +296,6 @@ local function run_nvim(init_path, script_path)
     result = parsed,
     runner_error = parsed == nil and result.stdout or nil,
   }
-end
-
-local function find_line(path, pattern)
-  local content = read(path) or ""
-  for line in content:gmatch("[^\n]+") do
-    if line:find(pattern, 1, true) then
-      return line
-    end
-  end
-  return ""
 end
 
 local report = {

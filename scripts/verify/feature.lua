@@ -145,7 +145,7 @@ M.stages = {
   },
 }
 
-function M.cleanup(ctx)
+function M.cleanup()
   pcall(function()
     require(namespace).close()
   end)

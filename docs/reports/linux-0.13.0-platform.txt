@@ -1,0 +1,5 @@
+Linux 7.0.14-orbstack-00380-ga7e0a2dc9535 aarch64
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+NVIM v0.13.0
+Build type: Release

@@ -43,7 +43,7 @@ end
 
 function M.install(test_root)
   root = test_root
-  _G.__api = {
+  __api = {
     root = test_root,
     read_lines = function(rel)
       return vim.fn.readfile(root .. "/" .. rel)
@@ -277,23 +277,23 @@ function M.install(test_root)
       clock.pending_timers = function()
         return #clock.timers
       end
-      _G.__fake_clock = clock
+      __fake_clock = clock
       require("nvim_cockpit.scheduler").use_clock(clock)
       return true
     end,
     clock_advance = function(ms)
-      _G.__fake_clock.advance(ms)
-      return _G.__fake_clock.pending_timers()
+      __fake_clock.advance(ms)
+      return __fake_clock.pending_timers()
     end,
     clock_flush = function()
-      _G.__fake_clock.flush()
+      __fake_clock.flush()
       return true
     end,
     clock_pending = function()
-      return _G.__fake_clock.pending_timers()
+      return __fake_clock.pending_timers()
     end,
     counts = function()
-      local demo_win, demo_buf = find_demo_window()
+      local _, demo_buf = find_demo_window()
       local keymaps = 0
       if demo_buf then
         keymaps = #vim.api.nvim_buf_get_keymap(demo_buf, "n")
@@ -306,7 +306,7 @@ function M.install(test_root)
       }
     end,
   }
-  return _G.__api
+  return __api
 end
 
 return M

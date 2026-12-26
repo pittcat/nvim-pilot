@@ -302,7 +302,7 @@ T["H05 prefix sibling, escaping symlink and other plugin files do not reload"] =
   local ui_path = root .. "/lua/demo_panel/ui.lua"
   local ui_content = helpers.read_file(ui_path)
   os.remove(ui_path)
-  local ok_link, link_err = vim.uv.fs_symlink(outside .. "/ui.lua", ui_path)
+  local _, link_err = vim.uv.fs_symlink(outside .. "/ui.lua", ui_path)
   expect.equality(link_err, nil)
   child.lua_get(
     ("__api.write_abs_and_save(%s, %s)"):format(
@@ -525,7 +525,6 @@ T["H08 new module require error leaves no partial cache and recovers"] = functio
   ]])
 
   local init_path = root .. "/lua/demo_panel/init.lua"
-  local ui_path = root .. "/lua/demo_panel/ui.lua"
   local new_init =
     helpers.read_file(init_path):gsub('M.default_title = "Alpha"', 'M.default_title = "Beta"')
   helpers.write_file(init_path, new_init)

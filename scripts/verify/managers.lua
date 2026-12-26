@@ -301,12 +301,8 @@ end
 function M.file_url(path)
   local resolved = M.realpath(path) or M.normalize(vim.fn.fnamemodify(path, ":p"))
   resolved = resolved:gsub("\\", "/")
-  if IS_WINDOWS then
-    if resolved:match("^%a:") then
-      resolved = "/" .. resolved
-    elseif resolved:sub(1, 2) ~= "//" then
-      resolved = "/" .. resolved
-    end
+  if IS_WINDOWS and (resolved:match("^%a:") or resolved:sub(1, 2) ~= "//") then
+    resolved = "/" .. resolved
   end
   resolved = resolved:gsub("%%", "%%25")
   resolved = resolved:gsub(" ", "%%20")
@@ -594,9 +590,6 @@ function M.parse_args(argv)
   end
   while index <= #argv do
     local token = argv[index]
-    local function store(name, value)
-      opts[name] = value
-    end
     if token == "--manager" then
       local value, err = take_value(token)
       if err then
@@ -691,7 +684,7 @@ function M.parse_args(argv)
     elseif token:match("^%-%-report=") then
       opts.reports[#opts.reports + 1] = token:sub(#"--report=" + 1)
     elseif token == "--" then
-    -- ignore separator
+      opts.separator_seen = true
     else
       return nil, "unknown argument: " .. tostring(token)
     end
@@ -1205,7 +1198,7 @@ function M.lazy_target_spec(ctx, state)
     if state.morph.source == "local" then
       spec.dependencies = { { name = "morph.nvim", dir = state.morph.dir } }
     else
-      spec.dependencies = { { M.MORPH_REMOTE_URL, name = "morph.nvim", tag = M.MORPH_TAG } }
+      spec.dependencies = { { url = M.MORPH_REMOTE_URL, name = "morph.nvim", tag = M.MORPH_TAG } }
     end
   end
   return spec
@@ -3261,9 +3254,7 @@ function M.run_verification(ctx, opts)
   local has_failed = false
   local has_blocked = false
   for _, manager_result in ipairs(manager_results) do
-    if manager_result.status == "failed" then
-      has_failed = true
-    elseif manager_result.status == "blocked" then
+    if manager_result.status == "blocked" then
       has_blocked = true
     elseif manager_result.status ~= "passed" then
       has_failed = true
@@ -3304,9 +3295,7 @@ function M.exit_code_for_report(report)
   local has_failed = false
   local has_blocked = false
   for _, manager_result in ipairs(report.managers) do
-    if manager_result.status == "failed" then
-      has_failed = true
-    elseif manager_result.status == "blocked" or manager_result.status == "skipped" then
+    if manager_result.status == "blocked" or manager_result.status == "skipped" then
       has_blocked = true
     elseif manager_result.status ~= "passed" then
       has_failed = true

@@ -500,7 +500,6 @@ function Scope:timer(opts, callback)
     error("nvim_cockpit.scope.timer: failed to create timer", 2)
   end
   local source = resolve_source(self.root)
-  local entry
   local closed = false
   local function close_timer()
     if closed then
@@ -535,7 +534,6 @@ function Scope:timer(opts, callback)
     close_timer()
     error(result, 2)
   end
-  entry = result
   return timer
 end
 

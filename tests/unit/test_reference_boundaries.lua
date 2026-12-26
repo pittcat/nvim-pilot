@@ -49,16 +49,16 @@ T["failed top-level execution leaves external side effects"] = function()
     return old_loader(name)
   end
   package.loaded["boundary_broken"] = nil
-  _G.author = nil
+  author = nil
   local ok = pcall(require, "boundary_broken")
   -- Restore the loader and old module cache as a rollback would.
   package.loaders[2] = old_loader
   package.loaded["boundary_broken"] = old_table
   expect.equality(ok, false)
   expect.equality(require("boundary_broken").marker, "old")
-  expect.equality(type(_G.author), "table")
-  expect.equality(_G.author.seen, "partial")
-  _G.author = nil
+  expect.equality(type(author), "table")
+  expect.equality(author.seen, "partial")
+  author = nil
   package.loaded["boundary_broken"] = nil
   vim.fn.delete(root, "rf")
 end

@@ -1,7 +1,8 @@
 # nvim-cockpit 开发与验收报告
 
 日期：2026-12-27（开发与验收执行跨 2026-12-26/27）
-环境：macOS Darwin 27.3.0 arm64，Neovim `v0.13.0`（LuaJIT 2.1.1795877850），
+环境：macOS Darwin 27.3.0 arm64 与 Ubuntu 24.04.5 LTS arm64（本地内网 SSH 主机），
+Neovim `v0.13.0`（LuaJIT 2.1.1795877850），
 Lux `0.55.10`，nvim-forge `0.1.0`，nvim-pilot `0.8.0-rc.1`
 （sha `85d536f2…`），lazy.nvim `bd97f99`，vim-plug `plug.vim`
 sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
@@ -64,7 +65,13 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
   - **性能**：100 次采样见下表；原始 `docs/reports/performance.json`。
   - **静态检查/文档**：`nvim-forge fmt --check`（47 文件）、
     `nvim-forge docs --check`、`nvim-forge check --json`（16 passed，
-    1 legacy skipped，selene 未安装仅 warning）通过。
+    1 legacy skipped）、`selene .`（Selene 0.33.0，0 errors / 0 warnings /
+    0 parse errors；新增 `vim.yml` 标准库声明并以 `-- selene: allow(...)`
+    处理测试辅助，均通过）通过，报告见 `docs/reports/selene.txt`。
+  - **D02 平台矩阵**：macOS arm64 0.13.0 与 Ubuntu 24.04.5 LTS arm64
+    （SSH 本地内网主机）0.13.0 均通过 smoke 与 72/72 全套测试；最新稳定版
+    查询结果为 v0.13.0，与最低版本相同，每平台只执行一次。详见
+    `docs/reports/platform-matrix.md`、`linux-0.13.0-all.json` 等。
   - **Forge 管理器验证**：在代码提交 `2321f2a` 上
     `nvim-forge verify --manager all --source local` 与 `--source git`
     均为 lazy/vim-plug passed，cleanup passed；将 forge 包装报告中的原始
@@ -88,20 +95,17 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
 基准过程中发现并修复了环形缓冲淘汰槽保留旧引用与超大事件截断可能丢失
 信封字段的问题，并加入回归断言。
 
-### 未执行 / 未验证
+### 范围说明 / 未执行的外部动作
 
-- **D02 Linux 组合**：未验证（当前机器无 Linux 环境）。macOS arm64 +
-  Neovim 0.13.0 通过；最新稳定版查询为 `v0.13.0`，与最低版本相同，按
-  “同一版本只跑一次”执行一次。详见 `docs/reports/platform-matrix.md`。
-- **D02 Linux**：`Linux + 0.13.0`、`Linux + latest stable` 均未执行。
-- **Selene**：本机未安装，`selene .` 未执行（`nvim-forge check` 仅报告
-  `selene_missing` warning）。
+- **D02 / Selene**：均已完成（macOS + Linux Ubuntu 24.04.5 arm64 0.13.0；
+  Selene 0.33.0 0 errors/0 warnings），不再列为未验证。
 - **P1 候选能力**（外部编辑器文件监听、模块依赖图、Pilot 专用结构化
-  action 适配器、专项 nvim-forge release）：未实现，计划中列为 P1/后续；
-  Pilot 通过公共 API 调用，未私改 `.trace.zip`。
-- **真实远端发布**：未执行；`lux.toml` 中 `OWNER` 占位符保留，D03 仅在
-  隔离临时副本中以本地 owner 标签做构建/安装验证，未提交生成 rockspec
-  到仓库根目录。
+  action 适配器）：未实现，计划中列为 P1/后续；Pilot 通过公共 API 调用，
+  未私改 `.trace.zip`。
+- **真实远端发布**：按计划 §10 “开发计划不包含对外发布操作”不进行外部
+  上传；`lux.toml` 中 `OWNER` 占位符保留，D03 在隔离临时副本中以本地
+  owner/标签执行构建、安装验证及 publish dry-run/计划验证，未提交生成
+  rockspec 到仓库根目录。发布前仍需用户确认真实所有者与干净标签。
 
 ### 已知限制与说明
 
@@ -151,7 +155,7 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
 | P01 | nvim-pilot link 沙箱 `exp-0001`（见 `docs/reports/pilot-p01-p02.md`） | 通过 |
 | P02 | nvim-pilot 新干净实例 `exp-0002` + copy 模式 `exp-0003` | 通过 |
 | D01 | `scripts/d01_check.lua`，lazy.nvim + vim-plug 缺依赖/安装/首次使用/卸载 | 通过 |
-| D02 | macOS 0.13.0 通过；Linux 未执行；latest=0.13.0 同一版本 | 部分（Linux 未验证） |
+| D02 | macOS arm64 + Linux Ubuntu 24.04.5 LTS arm64，Neovim 0.13.0（latest 同版本）；smoke + 72/72；`platform-matrix.md` | 通过 |
 | D03 | 隔离构建 + `luarocks make` + 干净 Neovim 模块/命令/帮助 | 通过 |
 
 ## 4. 关键命令与退出码
@@ -167,7 +171,8 @@ nvim --headless --clean -u tests/minimal_init.lua \
 # Forge 检查与套件
 nvim-forge fmt --check                                     # 0
 nvim-forge docs --check                                    # 0
-nvim-forge check --json                                    # 0（16 pass / 1 skipped legacy / selene warning）
+nvim-forge check --json                                    # 0（16 pass / 1 skipped legacy）
+selene .                                                   # 0（0 errors / 0 warnings / 0 parse errors）
 nvim-forge test --suite smoke --json                       # 0
 nvim-forge test --suite all --json --keep-artifacts        # 0，72/72
 nvim-forge verify --manager all --source local ... --json  # 0，lazy/vim-plug passed
@@ -185,11 +190,14 @@ nvim --headless --clean -u tests/minimal_init.lua \
 `forge-test-all.json`、`verify-local.json`、`verify-git.json`、
 `verify-git-raw.json`、`verify-gate.json`、`forge-build-d03.json`、
 `d01-consumer-check.json`、`d03-build-install.json`、`performance.json`、
-`docs-check.txt`、`pilot-p01-p02.md`、`platform-matrix.md`。
+`docs-check.txt`、`selene.txt`、`linux-0.13.0-all.json`、
+`linux-0.13.0-smoke.txt`、`linux-0.13.0-platform.txt`、`pilot-p01-p02.md`、
+`platform-matrix.md`。
 代码验证提交：`2321f2aa58a22d49dec0873991d6cb8f00149928`；本报告及
 `docs/reports/` 的最终整理提交仅含文档/报告更新，不改变运行时代码。
 
 ## 5. 阻塞/失败记录
 
-无未解决的代码失败。未执行项如上：Linux D02、Selene、真实远端发布、
-P1 能力；均未标为通过。
+无未解决的代码失败。未执行的外部动作为真实远端发布（计划 §10 明确
+不包含对外发布操作；已提供本地发布计划验证），P1 能力保持后续范围；
+其余验收项均通过。

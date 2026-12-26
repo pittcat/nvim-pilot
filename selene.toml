@@ -1,4 +1,2 @@
-std = "lua51"
-
-[config]
-vim = { any = true }
+std = "vim"
+exclude = [".lux/**", ".claude/**", ".agents/**", ".codex/**"]

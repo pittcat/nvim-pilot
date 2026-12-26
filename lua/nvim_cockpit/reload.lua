@@ -1,4 +1,3 @@
-local uv = vim.uv or vim.loop
 local util = require("nvim_cockpit.util")
 local targets_mod = require("nvim_cockpit.targets")
 local scope_mod = require("nvim_cockpit.scope")
@@ -578,7 +577,6 @@ function M.perform(task)
   local loaded = {}
   local load_error = nil
   local new_scope = nil
-  local loaded_entry = nil
   local original_path = package.path
   local ok_path = pcall(function()
     package.path = targets_mod.lua_path_pattern(target) .. ";" .. original_path

@@ -313,7 +313,7 @@ local function record_and_notify(item)
   local previous_kind = M_state.dispatch_kind
   M_state.skip_subscriber_id = item.skip_subscriber_id
   M_state.dispatch_kind = event.kind
-  local ok, err = pcall(function()
+  local ok = pcall(function()
     subject:onNext(event)
   end)
   M_state.skip_subscriber_id = previous_skip

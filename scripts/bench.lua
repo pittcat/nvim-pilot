@@ -157,7 +157,7 @@ assert(demo_title() == "Title: Alpha", "baseline title mismatch")
 -- 1. Reload latency (100 samples after 10 warmups).
 for _ = 1, 10 do
   local run_id = assert(cockpit.reload("demo_panel"))
-  assert(cockpit.runs.get(run_id).status == "ok")
+  assert(cockpit.runs.get(run_id).status == "ok", "warmup reload failed")
 end
 local reload_samples = {}
 for _ = 1, 100 do
@@ -172,7 +172,7 @@ end
 -- Blank baseline target reload latency.
 for _ = 1, 10 do
   local run_id = assert(cockpit.reload("blank_target"))
-  assert(cockpit.runs.get(run_id).status == "ok")
+  assert(cockpit.runs.get(run_id).status == "ok", "blank warmup reload failed")
 end
 local blank_samples = {}
 for _ = 1, 100 do

@@ -162,7 +162,7 @@ function M.status()
     initialized = M._initialized,
     shutdown = M._shutdown,
     enabled = M.config.enabled,
-    lua = (rawget(_G, "jit") and rawget(_G, "jit").version) or _VERSION,
+    lua = (jit and jit.version) or _VERSION,
     neovim = nvim_version,
     neovim_minimum = health.minimum_neovim,
     neovim_ok = nvim_ok,

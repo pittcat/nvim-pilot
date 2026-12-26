@@ -121,7 +121,7 @@ function M.child_code(code, ...)
     parts[#parts + 1] = vim.inspect(value)
   end
   if #parts > 0 then
-    return code:format(table.unpack(parts))
+    return code:format(unpack(parts))
   end
   return code
 end

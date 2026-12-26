@@ -119,8 +119,8 @@ function M.check(opts)
     vim.health.error("vim.uv is not available (requires Neovim >= " .. M.minimum_neovim .. ")")
   end
 
-  local jit = rawget(_G, "jit")
-  vim.health.info("Lua runtime: " .. (jit and jit.version or _VERSION))
+  local jit_runtime = jit
+  vim.health.info("Lua runtime: " .. (jit_runtime and jit_runtime.version or _VERSION))
 
   report_rxlua()
   if ok and type(plugin) == "table" then

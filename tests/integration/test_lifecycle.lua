@@ -584,7 +584,7 @@ T["L03 cleanup failure continues, reports location, keeps unrelated plugin resou
       break
     end
   end
-  assert(bad_line)
+  assert(bad_line, "bad_line marker not found")
   helpers.install_child_api(child, root)
   local baseline = child.lua(([[
       _G.__install_bad_release = true

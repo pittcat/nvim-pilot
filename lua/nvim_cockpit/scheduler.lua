@@ -49,13 +49,13 @@ local function check_clock(candidate)
 end
 
 function M.use_clock(candidate)
-  M.cancel_all(true)
+  M.cancel_all()
   clock = candidate ~= nil and check_clock(candidate) or default_clock()
   return clock
 end
 
 function M.reset_clock()
-  M.cancel_all(true)
+  M.cancel_all()
   clock = default_clock()
 end
 
@@ -124,15 +124,11 @@ function M.cancel(key)
   return true
 end
 
-function M.cancel_all(silent)
+function M.cancel_all()
   for key, entry in pairs(entries) do
     entries[key] = nil
     if entry.timer then
-      if not silent then
-        pcall(clock.cancel, entry.timer)
-      else
-        pcall(clock.cancel, entry.timer)
-      end
+      pcall(clock.cancel, entry.timer)
       entry.timer = nil
     end
     entry.cancelled = true

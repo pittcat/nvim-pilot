@@ -1,12 +1,6 @@
 -- D03: inspect built dist artifacts, install via LuaRocks into an isolated
 -- Lua 5.1 tree, and load modules + commands/help in a clean Neovim.
 -- Usage: nvim -l scripts/d03_check.lua --dist DIR --version 0.1.0
-local source = debug.getinfo(1, "S").source
-if source:sub(1, 1) == "@" then
-  source = source:sub(2)
-end
-local script_path = vim.fn.fnamemodify(source, ":p")
-local project_root = vim.fn.fnamemodify(script_path, ":h:h")
 local nvim = vim.v.progpath
 
 local opts = { dist = nil, version = "0.1.0" }

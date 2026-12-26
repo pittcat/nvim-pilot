@@ -34,8 +34,6 @@ while index <= #argv do
     report_path = value:sub(#"--report=" + 1)
   elseif value == "--update-screenshots" then
     vim.g.nvim_forge_update_screenshots = true
-  elseif value == "--" then
-    -- ignore separator
   else
     die(2, "unknown argument: " .. tostring(value))
   end
