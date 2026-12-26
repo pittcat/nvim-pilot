@@ -8,6 +8,7 @@ M._tool_registry = {}
 ---@class SetupOptions
 ---@field custom_tools table<string, CustomTool>|nil Custom tools configuration
 ---@field prompt_recovery table|nil Local prompt recovery options ({ auto_dismiss = boolean })
+---@field cockpit table|boolean|nil Explicitly enable the embedded Cockpit (Neovim >= 0.13, requires rxlua for managed targets)
 
 ---@class CustomTool
 ---@field description string Tool description
@@ -91,15 +92,50 @@ local function generate_pipe_path()
     return string.format("%s/nvim-pilot.%s.%d.sock", temp_dir, escaped_path, pid)
 end
 
+local function enable_cockpit(options)
+    local target = options == true and {} or options
+    if type(target) ~= "table" then
+        vim.notify("nvim-pilot: cockpit option must be a table or boolean", vim.log.levels.ERROR)
+        return nil
+    end
+    local loaded, cockpit = pcall(require, "nvim-pilot.cockpit")
+    if not loaded then
+        vim.notify("nvim-pilot: failed to load cockpit: " .. tostring(cockpit), vim.log.levels.ERROR)
+        return nil
+    end
+    local ok, result = pcall(cockpit.setup, target)
+    if not ok then
+        vim.notify("nvim-pilot: cockpit setup failed: " .. tostring(result), vim.log.levels.ERROR)
+        return nil
+    end
+    M._cockpit = cockpit
+    return result
+end
+
+--- Enable the embedded Cockpit explicitly (Neovim >= 0.13).
+--- Keeps the core plugin usable when the Cockpit cannot be enabled.
+---@param options table|boolean|nil Cockpit setup options
+function M.setup_cockpit(options)
+    return enable_cockpit(options == nil and {} or options)
+end
+
 --- Setup nvim-pilot with custom tools and configuration
 ---@param opts SetupOptions|nil Configuration options
 function M.setup(opts)
+    opts = opts or {}
     if has_setup then
+        if opts.cockpit ~= nil then
+            if opts.cockpit == false then
+                if M._cockpit and type(M._cockpit.shutdown) == "function" then
+                    pcall(M._cockpit.shutdown)
+                end
+            else
+                enable_cockpit(opts.cockpit)
+            end
+        end
         return
     end
     has_setup = true
-
-    opts = opts or {}
 
     -- Store custom tools in registry with validation
     if opts.custom_tools then
@@ -117,6 +153,16 @@ function M.setup(opts)
                 }
             end
         end
+    end
+
+    -- Cockpit is opt-in and never loaded unless explicitly requested. Failures
+    -- are reported but never prevent the core plugin or RPC server from working.
+    if opts.cockpit == false then
+        if M._cockpit and type(M._cockpit.shutdown) == "function" then
+            pcall(M._cockpit.shutdown)
+        end
+    elseif opts.cockpit ~= nil then
+        enable_cockpit(opts.cockpit)
     end
 
     -- Experiments started by nvim-pilot set NVIM_PILOT_DISABLE so they never join

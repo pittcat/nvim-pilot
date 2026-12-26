@@ -319,6 +319,39 @@ scripts/preserve-sources.sh restore --component cockpit --dest /tmp/restore-cock
 返回非零并保留全部源文件。导入时 `forge` 的 `session_control.json` 属于临时
 会话状态，已在清单中归类为 `excluded_session_state`，不随组件导入。
 
+
+### Cockpit 模块迁移到 `nvim-pilot.cockpit`
+
+嵌入式 Cockpit 的 Lua 模块命名空间从 `nvim_cockpit` 改为 `nvim-pilot.cockpit`：
+
+| 旧用法 | 新用法 |
+| --- | --- |
+| `require("nvim_cockpit")` | `require("nvim-pilot.cockpit")` |
+| `require("nvim_cockpit.events")` | `require("nvim-pilot.cockpit.events")` |
+| `require("nvim_cockpit.runs")` | `require("nvim-pilot.cockpit.runs")` |
+| `require("nvim_cockpit.resources")` | `require("nvim-pilot.cockpit.resources")` |
+| `require("nvim_cockpit.health")` | `require("nvim-pilot.cockpit.health")` |
+| `plugin/nvim_cockpit.lua` 中的 `:Cockpit` / `:NvimCockpitStatus` | `plugin/nvim_pilot_cockpit.lua` 保留同名命令，按需加载 |
+| `:checkhealth nvim_cockpit` | `:checkhealth nvim-pilot.cockpit`（或 `:checkhealth nvim-pilot`） |
+| `doc/nvim_cockpit.txt` | `doc/nvim-pilot-cockpit.txt` |
+
+启用方式也改为显式选择：`require("nvim-pilot").setup({ cockpit = { ... } })`
+或 `require("nvim-pilot").setup_cockpit({ ... })`。Neovim 0.11.3–0.12 只运行
+基础能力，不加载 Cockpit 或 `rx`；0.13+ 在缺 `rxlua`、检测到旧
+`nvim-cockpit` 插件或目标配置无效时拒绝启用 Cockpit，但基础插件与实例连接
+继续可用。旧 `nvim_cockpit` 模块不再提供兼容别名；同时安装旧插件时，新插件
+入口会跳过命令注册并提示停用旧插件，`setup` 在启用 Cockpit 前检测到旧插件
+已加载也会明确拒绝。
+
+Cockpit 测试随主仓库运行（先 `lx sync --lua-version 5.1`）：
+
+```bash
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite unit
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite integration
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite ui
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite smoke
+```
+
 ### 回退路径
 
 源仓库不在迁移过程中被删除或改写。如需回到合并前的状态：

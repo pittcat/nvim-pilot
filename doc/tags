@@ -1,0 +1,13 @@
+:Cockpit	nvim-pilot-cockpit.txt	/*:Cockpit*
+:NvimCockpitStatus	nvim-pilot-cockpit.txt	/*:NvimCockpitStatus*
+nvim-pilot-cockpit-commands	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-commands*
+nvim-pilot-cockpit-contents	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-contents*
+nvim-pilot-cockpit-functions	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-functions*
+nvim-pilot-cockpit-health	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-health*
+nvim-pilot-cockpit-install	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-install*
+nvim-pilot-cockpit-modules	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-modules*
+nvim-pilot-cockpit-overview	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-overview*
+nvim-pilot-cockpit-panel	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-panel*
+nvim-pilot-cockpit-setup	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit-setup*
+nvim-pilot-cockpit.txt	nvim-pilot-cockpit.txt	/*nvim-pilot-cockpit.txt*
+nvim-pilot.cockpit	nvim-pilot-cockpit.txt	/*nvim-pilot.cockpit*

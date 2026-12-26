@@ -1,0 +1,14 @@
+package = "nvim-pilot"
+version = "0.8.0-rc.1"
+lua = ">=5.1"
+
+[description]
+summary = "Nvim Pilot — MCP server, CLI and Neovim plugin with optional embedded Cockpit hot reload"
+maintainer = "pittcat"
+license = "Apache-2.0"
+
+[dependencies]
+rxlua = "==0.0.3"
+
+[test_dependencies]
+mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }

@@ -1,2 +1,0 @@
-std = "vim"
-exclude = [".lux/**", ".claude/**", ".agents/**", ".codex/**"]

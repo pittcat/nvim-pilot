@@ -276,6 +276,32 @@ installs directly from `pittcat/nvim-pilot`; see
 [docs/migration.md](docs/migration.md) for replacing an existing
 `linw1995/nvim-mcp` plugin entry.
 
+The embedded **Cockpit** (event recording, scoped resources and generation-based
+hot reload) is opt-in and only available on Neovim >= 0.13. The core plugin
+keeps supporting Neovim >= 0.11.3 and never loads `rx`, Cockpit timers or
+listeners unless you enable it explicitly:
+
+```lua
+opts = {
+    cockpit = {
+        targets = {
+            demo_panel = {
+                root = "/path/to/plugin",
+                entry = "demo_panel",
+                modules = { "demo_panel", "demo_panel.ui" },
+                mode = "managed",
+                watch = true,
+            },
+        },
+    },
+}
+```
+
+Run `lx sync --lua-version 5.1` in this checkout to install the declared
+`rxlua` dependency before enabling managed targets. `:Cockpit` and
+`:NvimCockpitStatus` are lazily registered by `plugin/nvim_pilot_cockpit.lua`,
+and `:checkhealth nvim-pilot` reports both base and enabled Cockpit state.
+
 ### 2. Configure `claude` or other MCP clients
 
 ```bash
