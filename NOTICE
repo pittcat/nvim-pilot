@@ -17,3 +17,16 @@ or attribution obligations.
 Third-party code and license notices:
 - Test fixtures under src/testdata/ retain their respective copyright notices
   and license texts in their bundled LICENSE files.
+
+Bundled source components (imported with their original Git history; see
+docs/migration.md and docs/migration/sources.json for the recorded snapshots):
+- nvim-forge (forge/, source commit 20aade73a59af5c954611ede7a7c466f31ef8d6e):
+  MIT License, Copyright (c) 2026 nvim-forge contributors. The full MIT
+  license text is preserved in forge/LICENSE. nvim-forge's own third-party
+  notices (templates, skills and documentation under forge/) remain with
+  their component.
+- nvim-cockpit (lua/nvim-pilot/cockpit/, source commit
+  a95bbbabdb3724644414c5d92b94bab0d9bf24ad): MIT License, Copyright (c) 2026
+  nvim-cockpit contributors. The full MIT license text is preserved in
+  lua/nvim-pilot/cockpit/LICENSE; its third-party notices stay with the
+  imported component (rxlua 0.0.3, test-only mini.nvim v0.18.0).

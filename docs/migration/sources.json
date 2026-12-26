@@ -1,0 +1,3068 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-26T17:32:21Z",
+  "description": "Pre-migration source snapshot for the nvim-forge and nvim-cockpit components merged into nvim-pilot.",
+  "components": [
+    {
+      "name": "forge",
+      "source_commit": "20aade73a59af5c954611ede7a7c466f31ef8d6e",
+      "source_branch": "master",
+      "import_prefix": "forge/",
+      "license": "MIT",
+      "license_source": "LICENSE",
+      "license_target": "forge/LICENSE",
+      "dirty_tracked": [],
+      "dirty_diff_sha256": null,
+      "untracked": [
+        {
+          "path": "session_control.json",
+          "sha256": "5d321b30bc3d5ebe9a1a5473ecffc8778e76b467128381bb35a8478ac9a08b9b",
+          "size": 92,
+          "classification": "excluded_session_state",
+          "reason": "transient terminal session pointer written by a local tool; not part of the component"
+        }
+      ],
+      "files": [
+        {
+          "path": ".github/actions/setup-tools/action.yml",
+          "sha256": "9ee3f954b22388184081ccd52390751dcd44321140e86f28e7395c3221ea13b5",
+          "size": 2158
+        },
+        {
+          "path": ".github/scripts/check_ci_matrix.py",
+          "sha256": "7abe613ba0d38aa600a723aebe9fb15897c3c7040b2c9f67735bdfd1e061aa61",
+          "size": 1926
+        },
+        {
+          "path": ".github/scripts/check_junit.py",
+          "sha256": "52c174595a8f480cff505b3a47cbc633c8412228150b40e154e65b319ff6a342",
+          "size": 1682
+        },
+        {
+          "path": ".github/scripts/fetch-verify-tools.sh",
+          "sha256": "070fc33aa1f46e57a5b3bbd259dfd8176709aedd4b167af33349b83273d26c37",
+          "size": 2598
+        },
+        {
+          "path": ".github/scripts/install-tools.ps1",
+          "sha256": "0c84a46afde1b5cdf40c30d00488f889522fccffb163a8c39e78491f013100d9",
+          "size": 4611
+        },
+        {
+          "path": ".github/scripts/install-tools.sh",
+          "sha256": "50e895c7ced25882343b69df925ead450d0d8da5afaffa53f864fac4a4f7a21e",
+          "size": 6718
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "sha256": "66594d40eacc7dfa60cb998bea6b99ccf02182999b2afa74ac96258253634bb4",
+          "size": 15323
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "sha256": "950876bef96f07e3bc8c0538f3878164844cbaec114f960bea3c28d6722095c5",
+          "size": 1712
+        },
+        {
+          "path": ".gitignore",
+          "sha256": "d0f0327874864e887ef87daf25904500ed47009b80d10d2090f4d88e471c3a3c",
+          "size": 136
+        },
+        {
+          "path": "AGENTS.md",
+          "sha256": "a3f650cf4b6be4b71a51620d49e67f110dc425539fa9244eeb956ab907e04ed2",
+          "size": 2387
+        },
+        {
+          "path": "CLAUDE.md",
+          "sha256": "d9699d7363d3caa7b0f1cd42184c80be7ef0ae757dded492993f305f5d6f3f92",
+          "size": 633
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "7df88b06ed6016679cb9e9245e8565b8d6b11608dc070fcb4d16e198518a89c5",
+          "size": 1080
+        },
+        {
+          "path": "README.md",
+          "sha256": "9b08b1418ee28d093e5631eea585a3e0639b23cb18016328c8507d8377983f49",
+          "size": 11581
+        },
+        {
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "d8a816ae0d89ea538a3df3086fd7a4cf50fcb5543e9a46260b126a6269a8826f",
+          "size": 1975
+        },
+        {
+          "path": "docs/adr/ADR-001-toolchain-uv-lux.md",
+          "sha256": "2e8d172b5b198f1b191e42c0568502b6291f35c9421cbdd3887dfbb52dc1a544",
+          "size": 1184
+        },
+        {
+          "path": "docs/adr/ADR-002-cli-stack.md",
+          "sha256": "1206ed6cdc96f75426a8067cccb0b0f21c4f14833df7597fd7c9d8c6256bd310",
+          "size": 1395
+        },
+        {
+          "path": "docs/adr/ADR-003-mini-test-dependency.md",
+          "sha256": "f737c25d9ede4589f5987580de36a847be8882095d3841080a778351014de7d6",
+          "size": 2776
+        },
+        {
+          "path": "docs/compatibility/lux.md",
+          "sha256": "833a975b64d7178305f1e4eaa24ccf525ab25ca15d7a818b43093901655ae325",
+          "size": 6105
+        },
+        {
+          "path": "docs/compatibility/nvim-pilot.md",
+          "sha256": "a74ba9da83642c74f3cced13a226e42475a1140c2a5027b6e80ae577ba495281",
+          "size": 12931
+        },
+        {
+          "path": "docs/compatibility/platforms.md",
+          "sha256": "4cfc466bbe5ab8c99b3d726d13ae393f569974147dd39f023bd68cf2cdca1481",
+          "size": 6864
+        },
+        {
+          "path": "docs/compatibility/tools.md",
+          "sha256": "7c418510439fbc17183bb97c073ef3a3006477456df5e686dee6c0d65613be73",
+          "size": 5364
+        },
+        {
+          "path": "docs/development/2026-12-17-1947-test-agent-plugin-e2e-plan.md",
+          "sha256": "00774e3f79ff00ed369e6bcd6585ec3864e814e776d612b093cbaa9612c4066e",
+          "size": 18886
+        },
+        {
+          "path": "docs/development/2026-12-17-2052-fix-agent-e2e-mcp-plan.md",
+          "sha256": "0a7cbc928de8a35f3d24f540cefd168e32425f619e0a49971363dfe1946d6f70",
+          "size": 20060
+        },
+        {
+          "path": "docs/development/2026-12-18-2122-feat-plugin-manager-verification-plan.md",
+          "sha256": "d80fbf8ffc4a71c70f641e8b0e66bac49c7ea856044e26726c722d30c1f19380",
+          "size": 14000
+        },
+        {
+          "path": "docs/development/2026-12-19-0050-feat-agent-tty-guidance-plan.md",
+          "sha256": "d0e1ce934b025e69b13c3daf2e15f033d2d58029d0d7ed7d69567d0c00f2d1a6",
+          "size": 10862
+        },
+        {
+          "path": "docs/development/2026-12-20-1405-refactor-reproducible-plugin-workflows-plan.md",
+          "sha256": "cd9ff07e59b45f883b0524e2d308c30263192e4538dbf7abfee3572b697902ef",
+          "size": 23237
+        },
+        {
+          "path": "docs/development/2026-12-23-1435-refactor-nvim-pilot-guidance-plan.md",
+          "sha256": "37455715054717466b61c6774e55cb7009f2335beedefb80bcf9276d0a99e575",
+          "size": 15382
+        },
+        {
+          "path": "docs/development/dependencies.md",
+          "sha256": "40778fe9dcdbc90fa5257825dc1e36e38811bb18ae7f17186651afd7f71ca08d",
+          "size": 2905
+        },
+        {
+          "path": "docs/development/scaffolding.md",
+          "sha256": "45478e1bf66dffc7086f5a1cbc7aac5baa79d4bc091c566b1fe5e187ceefc2bf",
+          "size": 4616
+        },
+        {
+          "path": "docs/install.md",
+          "sha256": "40f8cfc395376d96d3a47914aa6ff758f5cd1bc3c7291cc3453c135fa4fa71c9",
+          "size": 4799
+        },
+        {
+          "path": "docs/plans/00-ROADMAP.md",
+          "sha256": "b567bdc558b4993cb64e6d9f5c84362d3d083ea334d5271a569a6cb4f4535767",
+          "size": 7343
+        },
+        {
+          "path": "docs/plans/01-FOUNDATION.md",
+          "sha256": "488b2ed93bd94e6f2bb504b0f2501feb7164a100ca1a6e36abbda07a08496fe2",
+          "size": 2523
+        },
+        {
+          "path": "docs/plans/02-TOOLCHAIN-LUX.md",
+          "sha256": "c61a5e445ceea5b6e078a008b988ea985fdabc7fb1c9a609ab9c714bf51fc2c0",
+          "size": 3642
+        },
+        {
+          "path": "docs/plans/03-SCAFFOLD-BASIC.md",
+          "sha256": "33de840c2ea846ba4db7b2f7f7a2a09cbf360451776579e7efdcf8744d7f0fed",
+          "size": 5463
+        },
+        {
+          "path": "docs/plans/04-DEV-TEST-WORKFLOW.md",
+          "sha256": "4cecedc887c11aa8dcd6463ba35afcbcdfebd37274068c3abe001b3f500ddf2a",
+          "size": 4469
+        },
+        {
+          "path": "docs/plans/05-TEMPLATES.md",
+          "sha256": "35a1df35d8748e9e9e3b7523b3ffd10368c7e7574dace825b6036bccbf0a5e41",
+          "size": 3730
+        },
+        {
+          "path": "docs/plans/06-AGENT-SKILL.md",
+          "sha256": "8a4535aef5aaabd9c9703d9b8b5c723d957b00f1ecba6a5fd644b6d164dafd42",
+          "size": 3853
+        },
+        {
+          "path": "docs/plans/07-PACKAGE-RELEASE.md",
+          "sha256": "8b7178bfad67009f29bf9e166e8d5b216e273c1ecd67930267b981ac67531685",
+          "size": 4239
+        },
+        {
+          "path": "docs/plans/08-FINAL-ACCEPTANCE.md",
+          "sha256": "a043b2f031f156e66fcebfc36fa28cdc8cb1a10ece08e8144e24139689f99053",
+          "size": 4837
+        },
+        {
+          "path": "docs/plans/EXECUTE_PROMPT.md",
+          "sha256": "deae45db0832846998419ffb6c5e2a6029959bd1baecfed7c727bfa7b937757f",
+          "size": 3613
+        },
+        {
+          "path": "docs/plans/README.md",
+          "sha256": "cb9110140f7b6b427edecdef62072bad80a90ed60880086c755a3e9bce04e27f",
+          "size": 3199
+        },
+        {
+          "path": "docs/release.md",
+          "sha256": "0f328f337d9747307d722e675a8178e4929359e080c710a068199712bde66172",
+          "size": 19622
+        },
+        {
+          "path": "docs/templates.md",
+          "sha256": "087012c9b92f8e3924f8066b12291b8e7ba8a78cde7d8ff0a790d04e374aff15",
+          "size": 15876
+        },
+        {
+          "path": "docs/testing.md",
+          "sha256": "4ad514ec6166f932a5c53bfd81f58a76c6fb3f92b2f19d9721b694ddae5f140d",
+          "size": 26678
+        },
+        {
+          "path": "pyproject.toml",
+          "sha256": "a2683cd15f3e2cf6fa4a9ae1f43dcccff12b76015839ea8826c6b8260191f578",
+          "size": 1825
+        },
+        {
+          "path": "reports/01-REPORT.md",
+          "sha256": "6ddc1338038ba4b27ed9bbad187f37c8d55b7ae5fbbc69772cc63b273d3a3158",
+          "size": 4259
+        },
+        {
+          "path": "reports/02-REPORT.md",
+          "sha256": "fd3bfa0ee64f77e58e97cc1699085493edb16afd2e7e436d79284aa23479a3a1",
+          "size": 7995
+        },
+        {
+          "path": "reports/03-REPORT.md",
+          "sha256": "caf7211ddcc3c612aeaee3c533e252c4cf8ea12c4759ae13e463444c973f9993",
+          "size": 7214
+        },
+        {
+          "path": "reports/04-REPORT.md",
+          "sha256": "f256eb09e9d9b2253a5edb237e67dba146e51d73e464394d91b81bce712cca32",
+          "size": 9559
+        },
+        {
+          "path": "reports/05-REPORT.md",
+          "sha256": "1a8ef6c8b905245ef92c59e5f598a7253c11ac0d26dc1d00ef096f92ba58bdf5",
+          "size": 11020
+        },
+        {
+          "path": "reports/06-REPORT.md",
+          "sha256": "ea9d5350324134c71df21e6304e5f0fdb19a829aded7e06ab332a1bed698baa3",
+          "size": 7117
+        },
+        {
+          "path": "reports/07-REPORT.md",
+          "sha256": "a0e5af032d01e23aa15b48cea801efb77eb08e6d53a6408037ba0d75d74267a6",
+          "size": 12559
+        },
+        {
+          "path": "reports/08-REPORT.md",
+          "sha256": "fda05d082c52a31292010d1bb88571a534a42a22cd1519a1c6ce25459fee3b9b",
+          "size": 8392
+        },
+        {
+          "path": "reports/09-REPORT.md",
+          "sha256": "e9538571c306e7c8ece465d1ae6b644846d96d09c5f7b396fba575aa5c8285be",
+          "size": 5619
+        },
+        {
+          "path": "reports/AGENT_E2E_REPORT.md",
+          "sha256": "c7ad85b249a1980362f189360c1948b4e806e71173e6ce3bab3d646494aeb04f",
+          "size": 11205
+        },
+        {
+          "path": "reports/FINAL_REPORT.md",
+          "sha256": "557174b307465705828d55a3debc5141bf51946586241afb794340fd61451a00",
+          "size": 21969
+        },
+        {
+          "path": "reports/NVIM_PILOT_GUIDANCE_REPORT.md",
+          "sha256": "2af0647988fff69729b5a010a53a3ca2d1dfb7d630dfa013eace3ef415ded23e",
+          "size": 9213
+        },
+        {
+          "path": "reports/PLAN_REVIEW.md",
+          "sha256": "0945b4aa07582888a80cd1e1354b91987f7d7e05cf27d7a7330891bd6307d74b",
+          "size": 15036
+        },
+        {
+          "path": "reports/REPRODUCIBLE_WORKFLOWS_REPORT.md",
+          "sha256": "ee3199eb96d61498ee6e9a519a20b3de68f786dd81aa715bff8b3dd2f28a7d1d",
+          "size": 6701
+        },
+        {
+          "path": "reports/STATUS.md",
+          "sha256": "99f59995760ffbf28f4c42e78d11b4dce5ef18705adac4be407f1733fbde7969",
+          "size": 2190
+        },
+        {
+          "path": "reports/acceptance/1-clean-install-doctor-missing.txt",
+          "sha256": "586bd8f1666704d0cca0e3483f0045de2d0eb4639d2aa0596123ba6514527127",
+          "size": 3792
+        },
+        {
+          "path": "reports/acceptance/1-clean-install-doctor.json",
+          "sha256": "963ff081a524ba1bc5364c978efb5aac77e350090ad2bcbac5386968b21b534f",
+          "size": 10945
+        },
+        {
+          "path": "reports/acceptance/10-security.json",
+          "sha256": "1f0a602091aafec4e6d3e8a169230610d4dadeba41983c2a976c0cbd0673dc5a",
+          "size": 635
+        },
+        {
+          "path": "reports/acceptance/11-project-agent.json",
+          "sha256": "4f97a34a8c91b9becee73747f9b9db3bff5e37cb6cfd3b4a01c64978f936e025",
+          "size": 143
+        },
+        {
+          "path": "reports/acceptance/13-without-forge.json",
+          "sha256": "18266eec8a17b64a73ee05bb86dc92498cdfa759c834808f232b9a71bc13ba23",
+          "size": 165
+        },
+        {
+          "path": "reports/acceptance/14-init-templates.json",
+          "sha256": "206608071191cba798dc64dac3f6bdc020b386f2db67f212590ecdae16d9d4c7",
+          "size": 13018
+        },
+        {
+          "path": "reports/acceptance/2-create-basic.json",
+          "sha256": "7a39f4a88477e30e29cc4d9a65373daa1bd4086ca1ea038d66a95afdd2c7f6f5",
+          "size": 257
+        },
+        {
+          "path": "reports/acceptance/3-dev-test.json",
+          "sha256": "605f6c3687279864679876666b0dcf4a1e7eb15256a34f7edd0fc196335952f4",
+          "size": 180
+        },
+        {
+          "path": "reports/acceptance/4-dependency.json",
+          "sha256": "bc42f5037a85ed8dca5bf53d352128a8af2df14b427ff1b3f76b3a937789d519",
+          "size": 851
+        },
+        {
+          "path": "reports/acceptance/6-existing-project.json",
+          "sha256": "a3035f600fbf92e2407f347eb58c8b4b7d8da6e54d1fa555a4f701651e24767f",
+          "size": 264
+        },
+        {
+          "path": "reports/acceptance/7-skill.json",
+          "sha256": "908a5949b58eb78a78c7d5c5630b5ceb9a23c275be0c909689a73a11fffe0083",
+          "size": 234
+        },
+        {
+          "path": "reports/acceptance/8-build-release.json",
+          "sha256": "14255a2f9914bdd42795ca4bf4bf500b8535771131c506ed20728c3927f4b1b6",
+          "size": 1054
+        },
+        {
+          "path": "reports/acceptance/9-platform.json",
+          "sha256": "71e234e825a52a215d7fa57a8c969184eb594dcfcde41ead19cecb351a52fd67",
+          "size": 766
+        },
+        {
+          "path": "reports/acceptance/junit/12-MCP-DEBUG.xml",
+          "sha256": "20df67b122ed80eea0880ba173824420fe136e8b40b67400fd76473e2a65679d",
+          "size": 367
+        },
+        {
+          "path": "reports/acceptance/junit/3-DEV-TEST.xml",
+          "sha256": "4cebcaa4a2634dd5990f5eb75e951906a77ba46377665290c7cbc856f261eb7a",
+          "size": 1055
+        },
+        {
+          "path": "reports/acceptance/junit/5-TEMPLATES.xml",
+          "sha256": "0f2390895031f0f25dde94361097e43b17377247045e3f44ba92880dd6f9c0e6",
+          "size": 928
+        },
+        {
+          "path": "reports/acceptance/junit/6-EXISTING-PROJECT.xml",
+          "sha256": "106c63f5b1ed7b1268eb7fd427e7c99d630ee2c7414b01df102437cdb15bc73a",
+          "size": 1904
+        },
+        {
+          "path": "reports/acceptance/junit/7-SKILL.xml",
+          "sha256": "af94d7ab6203d2164a3979d1f499e6a60ee3dfb6ca0b056e68ad73f7e0209b8d",
+          "size": 539
+        },
+        {
+          "path": "reports/acceptance/junit/9-PLATFORM.xml",
+          "sha256": "81797ccb8e0c4ec2b63439427f4b88b6a0052f7aa522c989facc5f5b95f80574",
+          "size": 9710
+        },
+        {
+          "path": "reports/acceptance/junit/FINAL-REGRESSION.xml",
+          "sha256": "45c50e0742d7b6eb867ebbfb68f237464567e676816ffb8ac6ee48722ec25c5e",
+          "size": 30526
+        },
+        {
+          "path": "reports/acceptance/logs/12-MCP-DEBUG.log",
+          "sha256": "6447b02966b1d8a0476cb08d61df0c8089bf8c4a363a7804944eda7b5ee50783",
+          "size": 98
+        },
+        {
+          "path": "reports/acceptance/logs/3-DEV-TEST.log",
+          "sha256": "b59b630ac5e4105567e2c73e481d954803d4248abb4bf2a101f596fc468a841e",
+          "size": 98
+        },
+        {
+          "path": "reports/acceptance/logs/5-TEMPLATES.log",
+          "sha256": "691978c1e98addcad2ca47e5ecfaee4f831d677c6e370dd1e2bd5a6d93e60d8b",
+          "size": 98
+        },
+        {
+          "path": "reports/acceptance/logs/6-EXISTING-PROJECT.log",
+          "sha256": "f69387478be54a1891cae376096b06cb8e421e41e9df41806ecbb41dfc78e878",
+          "size": 99
+        },
+        {
+          "path": "reports/acceptance/logs/7-SKILL.log",
+          "sha256": "8ce35df22afa0df0231b1b950a9959987e910f49bc3e7de0e5414e122e1fd5d5",
+          "size": 98
+        },
+        {
+          "path": "reports/acceptance/logs/9-PLATFORM.log",
+          "sha256": "2facb103a4c4ca38131810e8843dc412b023d3b21a445dbfef196fdaf5b58de9",
+          "size": 179
+        },
+        {
+          "path": "reports/acceptance/logs/FINAL-REGRESSION.log",
+          "sha256": "7bcc92693295758e0cee1199f8c8f16e60168f47fa1d450926a00164de2ce776",
+          "size": 341
+        },
+        {
+          "path": "reports/acceptance/results.json",
+          "sha256": "88f37ddebc67926421aaa41166f0dec6fd0e83643dede102d4d097a7b11e1f92",
+          "size": 119678
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/README.md",
+          "sha256": "6e929a0f30b5b786351c2883cc467f8368f3411cb6bcaad53e06458bdcc65170",
+          "size": 3023
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/agent-suite.log",
+          "sha256": "5fa3d3f58dd3eb1c4fbe6da8ab5c9ac9e94e671fdf7211b7a5b6c4461486ca1c",
+          "size": 912
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/cancel.png",
+          "sha256": "8d1204c9842cf911ee6cc93f7fac94f8f0ea6c20135857d8eea1292608cd787c",
+          "size": 25535
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/completed.png",
+          "sha256": "0a16df9d4ebd3d649725ac223aeb4967970059c46349c15e142f74ddcabbcc6b",
+          "size": 25453
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/repeat.log",
+          "sha256": "5fa3d3f58dd3eb1c4fbe6da8ab5c9ac9e94e671fdf7211b7a5b6c4461486ca1c",
+          "size": 912
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/screens.txt",
+          "sha256": "d664d30f7af85ebc6781b42aeee5b4c5c403c9043d1f504c696676efba240687",
+          "size": 17117
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/sessions.json",
+          "sha256": "9402ece60041c9e1587a737221ab1aa2ce97c6aa69ac8f9b649117b1239a8f70",
+          "size": 119
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/tui-suite.log",
+          "sha256": "f90e94ff0cc10a916503f5750cb58e0210863ea455720dab14787b48fc123fed",
+          "size": 278
+        },
+        {
+          "path": "reports/agent-tty-2026-12-19/two.png",
+          "sha256": "95b0ea6657d9f75509b679f55c452fecd4ab0e41dc3872e5942d03badb8241df",
+          "size": 17817
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/REPORT.md",
+          "sha256": "8e8e598826f16b68aa08a791eb956ec43eee2a3c5d5ae388f7b62866c2ae9b45",
+          "size": 30484
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/A-names-entries.json",
+          "sha256": "4295c9f815dc46b2a7891a47bb13ac26fece52066cd17d118c8c5ca73d0b620f",
+          "size": 900
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/A-native-no-tools.log",
+          "sha256": "4b5645f70a66a7743c578dd9caf2bf957ade8a0c786780bfcef662d842d517eb",
+          "size": 733
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/B-breakage-tests.txt",
+          "sha256": "6b24d24a1475e612d2141a7ada947ff7d75df4c150a54f07d48be5865b22d8f4",
+          "size": 1832
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/C-capability-degradation.json",
+          "sha256": "d2029ce76681b58168762fcfeaa1a26f9cc26f82a4424fc5a536d049f04c1f8e",
+          "size": 1148
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/D-edge-cases.json",
+          "sha256": "58a9fe539eacb6bb5e0bd337b475140d35138b0f206c4c7d4853044785acb4c1",
+          "size": 822
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/E-fs-safety.json",
+          "sha256": "4758987590509389ced280b87ae33d9c3333734ce2ec20aefa9b4b84cf550275",
+          "size": 931
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/adversarial/historical-wait-repro.txt",
+          "sha256": "0d5600702c3b076da23378ab0c4fc6aa76b39b6a8632edef833ba0f1630aeece",
+          "size": 823
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/agent-acceptance-check.json",
+          "sha256": "4c1879ff198ad6abbd8e5e0878591e0f8a7b7fba0e0b4d0f206477f82b0dbdb7",
+          "size": 424
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/agent-cancel-compare.json",
+          "sha256": "60d4fa602bb9186c9017a5d4c58280f55d920628bfad024d839001afd2c50da9",
+          "size": 441
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/agent-residual-processes.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/agent-session-summary.json",
+          "sha256": "d366d1d682a8e55981b32da004f11e903fb5c3bde8e7d3cf7e5861eb743762fa",
+          "size": 677
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/agent-tty-skill.txt",
+          "sha256": "7ce54acd376e44869ee92b6f4a2d17dd1770c980616462e549933268b172b987",
+          "size": 6048
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/doctor-agent.json",
+          "sha256": "429047aac18652cb5a30725dcbefb1ba67d6e9d8f7e1b081696aea5efac56ec3",
+          "size": 2069
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/doctor-tui.json",
+          "sha256": "429047aac18652cb5a30725dcbefb1ba67d6e9d8f7e1b081696aea5efac56ec3",
+          "size": 2069
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/final-new-sandboxes.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/final-residual-processes.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/gate-blocker-fixes.txt",
+          "sha256": "2c5d0f925bb35c5737037d3b4d0ccd9c7fcaa54115ea4c0127b55e3f9e2dec30",
+          "size": 1000
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/generate-final-agent.json",
+          "sha256": "fcd4d244e88f7fc6f642d5fe912dea99b069a7b13f754bee32f7c49b4d12dbc9",
+          "size": 6129
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/generate-final-tui.json",
+          "sha256": "9731be3dc224c4d3b62cf5c1ce7df33e5b9e3159c79664088596a9c8b820f385",
+          "size": 5769
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/generation-matrix.json",
+          "sha256": "139ddb8136bf42ebe836064f2d21a6aa486cc882aa9e1527838f3afd40ca31e2",
+          "size": 3457
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/lx-sync-Final-Tui.nvim.log",
+          "sha256": "2239dfd27e6a9334d81984e59bab7cdb41dad3739f38741a163b68957658cbeb",
+          "size": 44
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/lx-sync-final_agent.log",
+          "sha256": "771ff720915c25cf117b43bfc3b4d036ef06632032e20f3e083dd781175650b8",
+          "size": 22
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/native-Final-Tui.nvim.log",
+          "sha256": "f90e94ff0cc10a916503f5750cb58e0210863ea455720dab14787b48fc123fed",
+          "size": 278
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/native-final_agent.log",
+          "sha256": "f248ba536d7c7bfd0cc3436533a7bac350e0772e638e5754ffd1d3e6e3b9b991",
+          "size": 356
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/preexisting-failures.txt",
+          "sha256": "630e855e2c4ff88c75aedc0944aae540709c4319cc9c5186e0a909e4ce7c8b23",
+          "size": 2245
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/quality-gates.txt",
+          "sha256": "8c367ade1bcfcf59fdc14dfad9d669921a723879cfc37cdb7669f83b4cea4337",
+          "size": 1537
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-01-completed.json",
+          "sha256": "2b342ec5083fc9b1550008f196644b2ac4248068f5e93bc03684b3df79fc7d9c",
+          "size": 137
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-01-completed.png",
+          "sha256": "1279c64f3fb27b58f2a7fa23ed0184bfa3289ce555d15f12db86b5d0b9691dfe",
+          "size": 24435
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-03-streaming.json",
+          "sha256": "b860357ff87f40c60bf0892b1db92f32b0f6395381616847218379100d16e772",
+          "size": 137
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-03-streaming.png",
+          "sha256": "17c5b5b16558bef766a461264a16a22e492471dfde03d4220261cbd0044544eb",
+          "size": 24452
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-04-cancelled.json",
+          "sha256": "f92c7fa9d2ddb4d47fd77664e61eed9c1416d8db4ac5ec7eb196eed22bdf9a04",
+          "size": 137
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/agent-04-cancelled.png",
+          "sha256": "f897e8b5a9ee0d4cca62d7428e6ab1a87d15d074d5fb934a5903e02b68abdb99",
+          "size": 24511
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-01-count0.json",
+          "sha256": "cee32dc6ce82d7f32ecd13985fb7bb2ce03cc97b6ca76eede9eaa1e7deabe24b",
+          "size": 137
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-01-count0.png",
+          "sha256": "65ad797f956176f70feb495bcbf8f1c9ce2450c0c5c9f6642609fee01c731fe9",
+          "size": 17574
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-03-enter-count2.json",
+          "sha256": "5703b8eb8e579869094e4e321fd6f5945de351ca41471c3ab9b616c0866406c2",
+          "size": 137
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-03-enter-count2.png",
+          "sha256": "f6ba1a479d08f2b880c34935f3f842f62c1595f86ca210bd1059a94fb34ff720",
+          "size": 17370
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-08-focus-restored.json",
+          "sha256": "79c503a69565c3b93610eb4f69b8ad3f13c1a66f95c05e112a72c1d4b22c85c4",
+          "size": 135
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-08-focus-restored.png",
+          "sha256": "491fea840a4c64271598840664b489b005971bbc03e0d5082af1004aba90ee08",
+          "size": 8226
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-10-reopened-count0.json",
+          "sha256": "c6dde3a6601f267d074adfdb499634ddb8c144958b8d89b206d49fc4ef996df4",
+          "size": 136
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/screenshots/tui-10-reopened-count0.png",
+          "sha256": "a0ac956057401318281c5de150a8db6a5c3ac73a540c8c4019cc592823c94cbb",
+          "size": 18054
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-01-completed.txt",
+          "sha256": "f2f1b26985f8c73367f952522a185127168eb6cd0a4ba05974175f23d747f190",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-02-closed.txt",
+          "sha256": "88282802f5bc358cb553c424c199e9002d4742b2e12fe38b84594e11616626ec",
+          "size": 157
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-03-streaming.txt",
+          "sha256": "ab91db31e0aa2f63fb4b502cd3f2a0e2f55f199ed8b906c4f01efc4490482dee",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-04-cancelled.txt",
+          "sha256": "ca7355302caf0dad08b8760e5e72aab15d3ed2bde670d98d7c7c3ee466d7f8e9",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-05-after-cancel.txt",
+          "sha256": "ca7355302caf0dad08b8760e5e72aab15d3ed2bde670d98d7c7c3ee466d7f8e9",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-06-timeout-failed.txt",
+          "sha256": "edd9b7945d7a9cf046ddc58295f4280cf96d102757b5a65dc4aafae4afeb9619",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/agent-07-transport-failed.txt",
+          "sha256": "451974ae454a7d7c48d589188acd3b5c4e676024f93aa23a9d2d6ec4610f01f9",
+          "size": 1697
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-00-open-before-enter.txt",
+          "sha256": "fe7cb2f50f3216f77f4cecb722bb093f12c63e1201ad4124c3d3cf6903c5e847",
+          "size": 1617
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-01-count0.txt",
+          "sha256": "ac573ccd759a25e5e7f51fec720d4e86a5392cc9fe9a7b220213a10c22f42b59",
+          "size": 1337
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-02-plus-count1.txt",
+          "sha256": "d819b11ca00794b33227e1dde796a2c80ec07c821439d1aa333e47094fffef7b",
+          "size": 1337
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-03-enter-count2.txt",
+          "sha256": "f3a9d15c911dee932cb1b92f8b5d478f5f4d6ee3cf41a3a01f572b9e64856119",
+          "size": 1337
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-04-resize-90x26.txt",
+          "sha256": "5fa4d717c3660036b753e43815b5dcc52940bb14bbe37dbe8409f71315339f7e",
+          "size": 1309
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-05-minus-count1.txt",
+          "sha256": "0e5d1ccf792cd0cbf7163d8ade3c8a258fb91d0f692b64a04dc05b64210d2095",
+          "size": 1309
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-06-reset-count0.txt",
+          "sha256": "a2c9e0b58a1ca3c7a1ee36e8ab1a717f9e1c34a0811af50447e6bff7e414b6d4",
+          "size": 1309
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-07-closed.txt",
+          "sha256": "5d54a1e0ecde76fde424a8c188d9dd85147d46748670dd15176da9d0eaa62f66",
+          "size": 139
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-08-focus-restored.txt",
+          "sha256": "d6c107911b255ef292225b10fbd8da61962b57ac9b74b5cb5551f05d61713083",
+          "size": 153
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-09-reopen-before-enter.txt",
+          "sha256": "aec2bb2bfc81a28da6716cd302f086bb876bdcbc7541d9a2c85bd8718af28af1",
+          "size": 148
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/snapshots/tui-10-reopened-count0.txt",
+          "sha256": "e97ff079dd6879455041f376b0912fedd9df6cc67b6f4a18524f029a04ac6c8d",
+          "size": 1273
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/tui-acceptance-check.json",
+          "sha256": "dd3e26e64bd549bc765072b937e649e08e9b63d95b5ed966f4ed93bab3c1075e",
+          "size": 467
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/tui-residual-processes.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "reports/agent-tty-guidance-2026-12-19/evidence/tui-session-summary.json",
+          "sha256": "6ab9769247bdd2f81f34cb289865fc51f0b3c0986869f1efc85c33b4e6b0e154",
+          "size": 242
+        },
+        {
+          "path": "reports/nvim-pilot-guidance-2026-12-23/agent-cancellation-walkthrough.txt",
+          "sha256": "8373dcaee38e03f886b7c78bc01da62e4865ab00b7f800281d2d3af32682aab5",
+          "size": 2669
+        },
+        {
+          "path": "reports/nvim-pilot-guidance-2026-12-23/agent-completion-walkthrough.txt",
+          "sha256": "fbaebbc1c781f32189ce224dc88b21c19bcbb45622119326758d2a6514fdc033",
+          "size": 2596
+        },
+        {
+          "path": "reports/nvim-pilot-guidance-2026-12-23/agent-failure-cleanup-walkthrough.txt",
+          "sha256": "9c5a2e35b5fd65a60101d8ebffc29741a0ccc998a04aa09c89d6049f21bc918a",
+          "size": 1025
+        },
+        {
+          "path": "reports/nvim-pilot-guidance-2026-12-23/no-mcp-native-results.txt",
+          "sha256": "648cb7c4a2620cada0cc3aee61080eae968d36ec9815dd39b66220f27bea8dad",
+          "size": 1021
+        },
+        {
+          "path": "reports/nvim-pilot-guidance-2026-12-23/tui-scenario-walkthrough.txt",
+          "sha256": "f37e4093fcf18fe1088e30d7f77dc2f3aea36cf5786dcd54b10437d7be8a175b",
+          "size": 454
+        },
+        {
+          "path": "skills/nvim-forge/SKILL.md",
+          "sha256": "2422e73bc10890203107aa13ee3d9651d23e9c03db2a9a704ef41834b98d9bf3",
+          "size": 12957
+        },
+        {
+          "path": "skills/nvim-forge/references/cli.md",
+          "sha256": "1c964519a131a5b4fd66c7dcaaa5c95e58e2591e9a3b4921b5b06390bce7408e",
+          "size": 5155
+        },
+        {
+          "path": "skills/nvim-forge/references/dependencies.md",
+          "sha256": "5acfd6f62bf67ca8ca33083cc07d6e18b76ffea29178bd4caf80c961faa6d34c",
+          "size": 1583
+        },
+        {
+          "path": "skills/nvim-forge/references/development.md",
+          "sha256": "9305706a4e86fb933ce72194ff65381e887d3e1fd006bb054f68d3dfbcd8d629",
+          "size": 2675
+        },
+        {
+          "path": "skills/nvim-forge/references/mcp-integration.md",
+          "sha256": "1b6ed39d081ba199eb7825b7c298cf459ee87ea0243bd7279a26f4a396d8e78c",
+          "size": 6301
+        },
+        {
+          "path": "skills/nvim-forge/references/project-layout.md",
+          "sha256": "69272fab7f260a355fa31fa94f3ca380a58e5be138502a913b7ec412fbf74c97",
+          "size": 3045
+        },
+        {
+          "path": "skills/nvim-forge/references/release.md",
+          "sha256": "ebabd1f5719b80ee2ce69340e63d3e5d277f582ad0c5c01723bb955e9d33db71",
+          "size": 4812
+        },
+        {
+          "path": "skills/nvim-forge/references/templates.md",
+          "sha256": "d0b4924e765f97030da4483484dbaac6bf2515600506d74d260ec14cae5cda7c",
+          "size": 2747
+        },
+        {
+          "path": "skills/nvim-forge/references/testing.md",
+          "sha256": "de07ba674935727fbf3c2c1c661443e339e5dc1e64881d01bf054de35c7cf4b3",
+          "size": 6074
+        },
+        {
+          "path": "src/nvim_forge/__init__.py",
+          "sha256": "c37e5d5c6fdaeb94ff6a8dfb0e7ebe010bd746a35e9e470b3957380210ce8a19",
+          "size": 153
+        },
+        {
+          "path": "src/nvim_forge/__main__.py",
+          "sha256": "6f8a53a06e463937a05aecb583076c919d725054a9bb2051d0acdeaabc0cfe02",
+          "size": 185
+        },
+        {
+          "path": "src/nvim_forge/adapters/__init__.py",
+          "sha256": "4ecf9c3ce161d203086ad7275dc7016995790aa2a5c91705fce3afa17a3a378c",
+          "size": 568
+        },
+        {
+          "path": "src/nvim_forge/adapters/base.py",
+          "sha256": "ea85cae514d7c437d8b74d71e4c0e40f41c8a696a65d0340a7952b89157743ea",
+          "size": 1256
+        },
+        {
+          "path": "src/nvim_forge/adapters/git.py",
+          "sha256": "963bc105b1f0f82e941beb124f1959bee4704c572b8db541ff73e0fa48acc1f0",
+          "size": 5639
+        },
+        {
+          "path": "src/nvim_forge/adapters/lux.py",
+          "sha256": "67d0ed53bc5429d4fa3c127076d0c11df050a55cadbe31c0d6c6c33fad4cc565",
+          "size": 7901
+        },
+        {
+          "path": "src/nvim_forge/adapters/neovim.py",
+          "sha256": "13d949511d8d7a670ac060b346a5c74726ccdb81d047f231b6f4c166438638a5",
+          "size": 15361
+        },
+        {
+          "path": "src/nvim_forge/adapters/nvim_pilot.py",
+          "sha256": "80f7589a6576bf21ff00108c943cfd52644b1c5ff166c03f0b27931e49e022a5",
+          "size": 19343
+        },
+        {
+          "path": "src/nvim_forge/adapters/runner.py",
+          "sha256": "e273a6de18bd031c8d5cc5b5d0593f28c01b88bb407454a97c40a302ae643298",
+          "size": 8301
+        },
+        {
+          "path": "src/nvim_forge/adapters/versions.py",
+          "sha256": "c37f6eb7a8871e79caf1a048dba884c5ca15b2c58f70c5e85b17546dba64315c",
+          "size": 674
+        },
+        {
+          "path": "src/nvim_forge/cli.py",
+          "sha256": "4ab73409d7281b2428e75037a9f54d4577f67e3196440e816a206846f30c3642",
+          "size": 21980
+        },
+        {
+          "path": "src/nvim_forge/config.py",
+          "sha256": "68b3c84ce826aaf30f44aa975fd3335bf496919e81d6c984d01b2f11c461a6bf",
+          "size": 2449
+        },
+        {
+          "path": "src/nvim_forge/errors.py",
+          "sha256": "ce907ac9e37dc16fd8727404e9e4f4f638b5a8b8dab58faa0f1da08e05981f86",
+          "size": 2798
+        },
+        {
+          "path": "src/nvim_forge/output.py",
+          "sha256": "8cfa87dc4b96a58baa03f613b36692e0cffc3a47b77c0519ca43fe9009db8b86",
+          "size": 3397
+        },
+        {
+          "path": "src/nvim_forge/paths.py",
+          "sha256": "9622bcaa30e470aee6f18a1e2a1f3b06cf7f13d5121f973dcf9e15664bccbacd",
+          "size": 8333
+        },
+        {
+          "path": "src/nvim_forge/project.py",
+          "sha256": "4b59ab45e337acab59ca7a46fb59c040347c711c349b97cf9519af6c84d6aa4b",
+          "size": 9527
+        },
+        {
+          "path": "src/nvim_forge/result.py",
+          "sha256": "01791c0a310ccce196910bc9bd610a8e4579c9e98fe135c7ea77b84ff037ac6c",
+          "size": 1514
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/manifest.py",
+          "sha256": "e182efb051efe3a2e8950a61b697d5587202d63bc1069ab8b1c02055f7793819",
+          "size": 5776
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/mcp.py",
+          "sha256": "908aa3623c01b73a646ae085b487a1a859063be72ad412e3f0d96ffcbd29a74c",
+          "size": 18661
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/naming.py",
+          "sha256": "7c1e1100db0892e10180c3e53d272a5134229ae31d736e4cd1d9abb44d49a66f",
+          "size": 3575
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/render.py",
+          "sha256": "1a0a81b86c994c0e5fc802c2a89da9b488882161148e9eeb999b8984fc761012",
+          "size": 6740
+        },
+        {
+          "path": "src/nvim_forge/scaffolding/validate.py",
+          "sha256": "917bda4b66b64bc5a8f796d8d0b158d12504010a50a58ed91d2fe0d2bbc62c6e",
+          "size": 2263
+        },
+        {
+          "path": "src/nvim_forge/skill_bundle.py",
+          "sha256": "baec7be30a4d0e238362212e1fd0057c7bc798cc00ea1564fcffccf681253299",
+          "size": 22429
+        },
+        {
+          "path": "src/nvim_forge/templates/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/dependency_policy.md.j2",
+          "sha256": "9102c8a13ac81d216e2a0c186d2bbef754505c719c96f4e9b655b665f85fec38",
+          "size": 1020
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/gitignore.j2",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/luarc.json.j2",
+          "sha256": "ad144f963bb275db557760a29f286e19315b7ea9f989d98e9903aab714e2e357",
+          "size": 134
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/readme_common.md.j2",
+          "sha256": "3b8b69a6caccab0989f5b56926028aa94a1549b77c20e10d2b3a818eaedcf2ad",
+          "size": 2606
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/rule_debugging_common.md.j2",
+          "sha256": "24a664e96f240630625f30243c02e7be2fc582b945d40576164c0bb3759e7472",
+          "size": 3723
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/rule_testing_common.md.j2",
+          "sha256": "3ac802c5f03015099af75dcc08753bdbeac9b184e0eecb628d73621f18fb5223",
+          "size": 2325
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/scripts_dependencies.lua.j2",
+          "sha256": "fe875346d52b3ca57f01da35559416c2e92f9b21e1169ebdb848b76efbf3a9aa",
+          "size": 6622
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/scripts_dev.lua.j2",
+          "sha256": "812554648a423205cfc3e78c1f70d4cac67eb24914111ff50f95b8b8b756327e",
+          "size": 3522
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/scripts_test.lua.j2",
+          "sha256": "00c5380bd44e8f1a6c8b8c8001bb09302c104a9c36a379275bc357e4be59fa66",
+          "size": 7097
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/scripts_verify.lua.j2",
+          "sha256": "5277182bd72b223063c1a335d6162b1c607adb4adc3984b16316d865aa6f74ed",
+          "size": 9766
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/scripts_verify_managers.lua.j2",
+          "sha256": "46d529cda58f3068f0c6c968ba73199eee8da5c4ce9fa222d415b2c61b3d4483",
+          "size": 115092
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/selene.toml.j2",
+          "sha256": "27a7e3a804a6eff582eb020d907cc92422f8a9cf69bb60ff3a70d277ebd68704",
+          "size": 45
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/stylua.toml.j2",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        {
+          "path": "src/nvim_forge/templates/_shared/files/tests_minimal_init.lua.j2",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/agents.md.j2",
+          "sha256": "59d13c4fb22517e83a32c6eba0a92738a5bf8aba3f1587911b4529f26aec0989",
+          "size": 6041
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/doc.txt.j2",
+          "sha256": "75af62ef21174d86717de4e20431f0cd7d2ca5f0e7967ae9853bf78c488ce68b",
+          "size": 5116
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_config.lua.j2",
+          "sha256": "df079b7d475f07887f185d29756336a5990d74bcf6b4021bdd5e84b289e7427f",
+          "size": 2229
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_health.lua.j2",
+          "sha256": "4b0bbf13d8c04583fc867ca0fce10040fb1e2bbd9a9cc8d7c4621c24672529d6",
+          "size": 1015
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_init.lua.j2",
+          "sha256": "45f75f1d8ada4f152a0ac5501d1f4ad6c790fe2fc9df3215c4dbf5a48363e1c0",
+          "size": 2662
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_session.lua.j2",
+          "sha256": "8eb32e7de01bcb336ba2c25aba6ed0e20f2a4cfdaf1e7a90b7f247f6386e06b7",
+          "size": 6919
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_transport.lua.j2",
+          "sha256": "95fecaf5769a58259c1b9d44ed20e845d39d9df73eb4633ecdb85896cd9dbc9d",
+          "size": 7389
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lua_ui.lua.j2",
+          "sha256": "6a5954e19dc100f5102a01cff23cf872c3fa09d7f9b08d12bc655f1cd9986ff7",
+          "size": 5245
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/lux.toml.j2",
+          "sha256": "56bc333ce2bf95e7c911ff26c9d09db214fe566366eb60a2e536b077cc585c9a",
+          "size": 942
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/plugin.lua.j2",
+          "sha256": "cb8de2d55e32f455c8e03e1dd413eace85413395bb9810a9bb3bffa2dd2a0d06",
+          "size": 258
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/readme.md.j2",
+          "sha256": "852f998db13be8ba791172a4313f5cfee228a8ce677167d16c49acafc8ced4b6",
+          "size": 19019
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_architecture.md.j2",
+          "sha256": "a3a20b74d0d454f5a66e9b154e545a58e597b11a9e818b20cb97534f6254c59f",
+          "size": 2457
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_debugging.md.j2",
+          "sha256": "6cd8d41c90f73fff5329f6a9914f03988398f2912532b5025ffbfb27e63defff",
+          "size": 1778
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_dependencies.md.j2",
+          "sha256": "6cb578c166486c7de934e9740a75153ae8a3fed76c284587db121a1d0739146a",
+          "size": 1249
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_lua_style.md.j2",
+          "sha256": "5d6e8433bbc3e391206be03a482979070da24da7cba3643cacc33f4fcae56d5c",
+          "size": 883
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_neovim_api.md.j2",
+          "sha256": "9d0a8b46bff677f2375ff924eb339ee123aa6a5876d7abb4abf7998d64ff0f3a",
+          "size": 1258
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/rule_testing.md.j2",
+          "sha256": "95adc7670a4e119f0acb0f57af31b3b30ed9b29a856f988c23a2f4c14a441d8f",
+          "size": 2223
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/scenario_stream.md.j2",
+          "sha256": "f8d149ed8019363e7177c1a4c9fa2544d7cf1ff7ca6151dad65b61b29db7d151",
+          "size": 5331
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/scripts_mock_agent_cli.lua.j2",
+          "sha256": "e0ab8515ecb03b916975e7930901c2ecb52d9878cccd3557a5531a6603b1f75f",
+          "size": 1581
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/scripts_verify_feature.lua.j2",
+          "sha256": "a72a1775bd1fe6e58e90c7523cf02075d9678e53fbdbce20ceb0f31c6d23854a",
+          "size": 6655
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/tests_integration_stream_ui.lua.j2",
+          "sha256": "e5cebdd64f68648c5e5321830a4f6e9f37f8d6df434a1223f46bf4614249f583",
+          "size": 9973
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/tests_smoke.lua.j2",
+          "sha256": "93353a392c8145dbbf85170349ab733a73fb22d88e00fae46e5903dd2c90ac7d",
+          "size": 1331
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/tests_unit_config.lua.j2",
+          "sha256": "4af97fec359ea9ae7af15946e06929bd0ef98f524a6472b2ff9ce5464211541a",
+          "size": 1852
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/files/tests_unit_session.lua.j2",
+          "sha256": "7afa910a5d25700509d03d135bd936c6e83fec74de712e310208eb51a9c7ceaf",
+          "size": 7118
+        },
+        {
+          "path": "src/nvim_forge/templates/agent/manifest.json",
+          "sha256": "36c5e35d0dcf5c5e50a9db7ba5dcf863bc7e112c8b78a6554fec823a2a4219c5",
+          "size": 6102
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/agents.md.j2",
+          "sha256": "7bd58bc862959bde31ad86823671c9ceaf419f28ea58c6a2a6421e19391034d1",
+          "size": 6846
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/doc.txt.j2",
+          "sha256": "d9b67b0ea39b336aa3a8b93082d569eb45fe12a875701a420e638313aa74ea16",
+          "size": 4446
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/lua_config.lua.j2",
+          "sha256": "9aa605a82786079b93bf90dce979c7b0a8ff5b6b498e15d5e267e7e35fc113e3",
+          "size": 871
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/lua_health.lua.j2",
+          "sha256": "5ebf01e65d6b7b96ba5083db2a6cba907c8c91c81a73f8b75b017a0b4ba17aeb",
+          "size": 785
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/lua_init.lua.j2",
+          "sha256": "b12d57bf230f139a59284e043df209d8445e040558e80e0036a843528fe45d36",
+          "size": 910
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/lux.toml.j2",
+          "sha256": "32ae931e140b479f305b356f9ef871b6076c0e358ceb639eb62aff6fc569c496",
+          "size": 762
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/plugin.lua.j2",
+          "sha256": "52144d8805a79a80a39c4ddff1401026c4716ffbd1309e8c26061f247205de7a",
+          "size": 244
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/readme.md.j2",
+          "sha256": "813924f778c183eeba6d152fb946b3d47bc3a3d3ca6414dd064e9560bbade958",
+          "size": 19875
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_architecture.md.j2",
+          "sha256": "8af057c95e59000645ff67c1dda105de362585bc8f7b94daea49c97e2919a5a5",
+          "size": 2596
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_debugging.md.j2",
+          "sha256": "68b1e92a32a12737363bfb0627923dfd1f95af0711d9c2232a249d820caef194",
+          "size": 2292
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_dependencies.md.j2",
+          "sha256": "715260736df5bbfd2de998c63b5b1e54f0fd589c2bce069980f7f58591d142d6",
+          "size": 3256
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_lua_style.md.j2",
+          "sha256": "507c6a582c6707532a514510fcbaa3e3ffe202c4c374f28698bb2856c2441bec",
+          "size": 1487
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_neovim_api.md.j2",
+          "sha256": "724da32a6f1a7e572d4060b06047f29dfd5404ebc8a662600468807fa4db79c8",
+          "size": 1612
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/rule_testing.md.j2",
+          "sha256": "81427d59b354cbd5988b9dce2525faa0c4822d041cc532b8978251f05f2ca8d0",
+          "size": 3309
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/scripts_verify_feature.lua.j2",
+          "sha256": "7d5d7c1e0b8ac5aeec3f8c7f533055f8c44589063262becac9d4d613f51aaf0b",
+          "size": 3807
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/tests_integration_plugin.lua.j2",
+          "sha256": "a81b239945327a49930f741af037a3ba916c2bee8b73c117889bc1d1464b4a8e",
+          "size": 3167
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/tests_screenshots_status_ui.txt.j2",
+          "sha256": "bea3e3422867b5e889a4aa950ab948646da832b79f51ee449ea08d0a5a7437fe",
+          "size": 2983
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/tests_smoke.lua.j2",
+          "sha256": "9077c25dfafa3144d7c5a4d0fa324eef45a62ada788187e833a34c8523e4c748",
+          "size": 5422
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/tests_ui_status.lua.j2",
+          "sha256": "fb402c2bbe8a1f52091c3e58a613e59510df608983f0eac28c9baebec4c815e2",
+          "size": 2771
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/files/tests_unit_config.lua.j2",
+          "sha256": "6ad702f661178b9fa2c487ff0c777f4ffbbd507ca3a42b9597a6fd79b00ecd2c",
+          "size": 1529
+        },
+        {
+          "path": "src/nvim_forge/templates/basic/manifest.json",
+          "sha256": "0fded86545ce3b39aa748a978185a50b0bfba7dbec1808f91dbfaf90e332d104",
+          "size": 5258
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/agents.md.j2",
+          "sha256": "c0c6b4d3a0ec8b3b7ed03db374bfdc634fb68ff0d47869f26cb2bbb3b3bedb73",
+          "size": 4648
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/doc.txt.j2",
+          "sha256": "4792a60173e29afa7a9a6e7b491dee7eb485458cf546aa93d552866d07c42f02",
+          "size": 3792
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/lua_init.lua.j2",
+          "sha256": "2cf024256b011eea2ea05b0c09685786b10d2b8a3b8d7e4e8c3ab2cb65af9550",
+          "size": 3455
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/lux.toml.j2",
+          "sha256": "c58b25fba5c4f175794d6bd9a9d7498e3f79b4e154d7169fc6b6e93f7224a029",
+          "size": 642
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/readme.md.j2",
+          "sha256": "9e13b79f6efd3fb7d56fa861a5fd1a184d934be6d4784d696ff999bb100aed05",
+          "size": 16488
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/rule_architecture.md.j2",
+          "sha256": "349935ae93eb00366ee5f44f3a990d00e80b148a66e4b3072be44c3f27fc182c",
+          "size": 1474
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/rule_debugging.md.j2",
+          "sha256": "3d7135a9f592432af9b8881e5ca86e960791e554356c93494506834014337342",
+          "size": 1834
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/rule_dependencies.md.j2",
+          "sha256": "24870b2ed628323673761e774036cdb7ed50c05363e2057821d74a344375f970",
+          "size": 2129
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/rule_lua_style.md.j2",
+          "sha256": "e487e6ca3c629a92eae0ed22dcba7aa8f9a71554b405a4e65c01119cc013ceba",
+          "size": 1266
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/rule_testing.md.j2",
+          "sha256": "3c004b17d2bc3808aca3b2861b267fe2596ee26422508a7e48f2844d1a74d515",
+          "size": 2057
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/scripts_verify_feature.lua.j2",
+          "sha256": "9231e9715e12dfbb96edbf8bfc5f1076f8bd446ed16299640b0a0d272c01f987",
+          "size": 1943
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/tests_pure_lua_spec.lua.j2",
+          "sha256": "c57edd25a5b9b8138519ee78199d24945ab1e005471cfe5cbcebac3103315524",
+          "size": 2571
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/tests_smoke.lua.j2",
+          "sha256": "ae3c2c6bcc1a0a07eacabbadfd10af92ce16ea85d991d8170055525d21cef2a7",
+          "size": 931
+        },
+        {
+          "path": "src/nvim_forge/templates/library/files/tests_unit_library.lua.j2",
+          "sha256": "bde1e85784a30c49a9b2a825755566b00d29ae6d2b874995562f6ffc71d6f6a3",
+          "size": 2451
+        },
+        {
+          "path": "src/nvim_forge/templates/library/manifest.json",
+          "sha256": "e4bd1aa41860af8c6fae9d015a8a3443442ddad99e6fd4e5279fbad447892503",
+          "size": 4566
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/agents.md.j2",
+          "sha256": "e6677aebab7d7ad1a7cbff3d1a1b7b07774dfcb31283f56230139b7e7fe46385",
+          "size": 5306
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/doc.txt.j2",
+          "sha256": "82d9440a3f34e751f6ebdcb00443762e4b6277ebde3e645f652553eb29a2a429",
+          "size": 4411
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lua_client.lua.j2",
+          "sha256": "f913e41294dcb1b9e6b0df905cc735721e00125048427f687ecc48c626db7568",
+          "size": 14025
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lua_config.lua.j2",
+          "sha256": "973fd786896199bc713a22f80eda26a21b2250be3f8487fce6234ecb1e90999c",
+          "size": 1236
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lua_framing.lua.j2",
+          "sha256": "31c007a3a623ef1abd51a9bd95b9d13225c988e420d0102ac1e7a26401cf2630",
+          "size": 3410
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lua_health.lua.j2",
+          "sha256": "624b5bf35125a20ae89cfc21f1d4f7bea54e6f1fd038edb0b76be50ba28806a5",
+          "size": 1335
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lua_init.lua.j2",
+          "sha256": "99032ef1b84eeb1fc9b6d985ad52ed1d1d6f0d94c1ae8690b4010057ba5073e8",
+          "size": 1524
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/lux.toml.j2",
+          "sha256": "cb5787f1594f4ff25432d08d0f87d4343bc1f9b75d2b8e23c7eb75f6031cd8bd",
+          "size": 884
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/plugin.lua.j2",
+          "sha256": "52144d8805a79a80a39c4ddff1401026c4716ffbd1309e8c26061f247205de7a",
+          "size": 244
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/readme.md.j2",
+          "sha256": "538af04a00a22d2fa0322b615163e6df392b1abccc77f96e23a26be0d649f275",
+          "size": 20006
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_architecture.md.j2",
+          "sha256": "d2a25792645f21d8f0cb693e6ff6f563edb593a8a3fe33c8519f266f4967a379",
+          "size": 1985
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_debugging.md.j2",
+          "sha256": "060174b8fd906eb1a58cb33cff0781923479b4ca782838bb66b702280b16b785",
+          "size": 1459
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_dependencies.md.j2",
+          "sha256": "1734f52aab11129ece401cf1b47fc48cfe8bb1ddb00dc51e18adec0e4c332e77",
+          "size": 1167
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_lua_style.md.j2",
+          "sha256": "321717396e017dee03bcac907561151b8c91a1e546fc74962f1c6bc14dad00b7",
+          "size": 972
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_neovim_api.md.j2",
+          "sha256": "17b8a83f5647bec322c5571bc653aca4274228e5237f4b5c7fea5614daa349eb",
+          "size": 987
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/rule_testing.md.j2",
+          "sha256": "4aa9f6efc516ad3a99e5064c3754480d26388f96f45355a6d516433e593f0de6",
+          "size": 2112
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/scripts_mock_rpc_server.lua.j2",
+          "sha256": "7ac66526c0ff0ff85482b368bd554e00546085b9735d346bfbd6d12660ba4936",
+          "size": 4334
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/scripts_verify_feature.lua.j2",
+          "sha256": "29b7cf07a4ef71fc50892f322704e897f93879134890b193d97630a316ff5631",
+          "size": 5233
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/tests_integration_stdio.lua.j2",
+          "sha256": "af5eb390f040ec836ca9b8f90c51496bf7fec267e6de0eb41cc64d876fa81a46",
+          "size": 5468
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/tests_smoke.lua.j2",
+          "sha256": "e25286a1bce08d06e2fda2cc203a7f4250a0a29791e3891e3ddf47a606ed4918",
+          "size": 1713
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/tests_unit_client.lua.j2",
+          "sha256": "2666f7f09c84db8ff6411baa05d4429ac2c62de175c53bb65e3679657418356e",
+          "size": 8424
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/files/tests_unit_framing.lua.j2",
+          "sha256": "2fd8f577eeb2de4c64a04df68a4946658392f324a8fed6efabd0c5014e7c1454",
+          "size": 3678
+        },
+        {
+          "path": "src/nvim_forge/templates/rpc/manifest.json",
+          "sha256": "bb2f632bca2d4869d1630062b5645e8a52d3725c2e7d7f7a2623776350c62dcf",
+          "size": 5722
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/agents.md.j2",
+          "sha256": "f7b88bf2637ad51be74e2adac385e54dfaa262c9fba95f858db1179ab43df97f",
+          "size": 5885
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/doc.txt.j2",
+          "sha256": "4f0734680df31280c71103916c56850fc13385e134378e146f88c9f675846e06",
+          "size": 4288
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/lua_config.lua.j2",
+          "sha256": "d6bd32e4ac73d35d3efe9780a62e3e10234ce6d176be92361bf6f4aa159f4876",
+          "size": 1531
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/lua_health.lua.j2",
+          "sha256": "486ce4de0c1fea20cacfc4dfed61c6ee49a2f671d884372d6bc15619fe8167e7",
+          "size": 1099
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/lua_init.lua.j2",
+          "sha256": "473fc52bff98aeb18fcef6adeabc7707c5c6a0ac18bf873e799ff2c28e3c0a50",
+          "size": 1575
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/lua_panel.lua.j2",
+          "sha256": "f50af484fb415f1f7994189da730a934f49b3e504bf293e154cb9240879067ab",
+          "size": 5332
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/lux.toml.j2",
+          "sha256": "8e16b44757ec47fa465c8da232d7a5c0c9615475fb5f56453e1af128882d535d",
+          "size": 961
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/plugin.lua.j2",
+          "sha256": "1a9f5617c6a1cb3edc897768cd5594f0499095d85fa7a0a6a6ea710647022487",
+          "size": 256
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/readme.md.j2",
+          "sha256": "ad069cbf47f7daf96e7b72840fbae4f48d839c7e7db640d69709dd6432e16371",
+          "size": 19600
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_architecture.md.j2",
+          "sha256": "16b986fbed49d5cd79ee2c3fba246ff6c8912781770d4a9cadede3228f29f058",
+          "size": 2069
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_debugging.md.j2",
+          "sha256": "f168401780a1a2b14a1ec736c6d82d46015f44e7856bbfc3800f788baac7d8b4",
+          "size": 1926
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_dependencies.md.j2",
+          "sha256": "7c5b10a4988fbcbcaa6f097de7f4d670ec114d10f5de6cd9b6a3c6c261c93071",
+          "size": 1731
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_lua_style.md.j2",
+          "sha256": "3304fd2649a3442bbcc5fe3e82cb03c478124caf38fb0110e8dd17e1817b628b",
+          "size": 911
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_neovim_api.md.j2",
+          "sha256": "83c5087f1ccad6b33272efdc80487513bf9a1cc56bbbb3e4394691fac9806ccf",
+          "size": 1652
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/rule_testing.md.j2",
+          "sha256": "da88654eea7b7de49c27b3a9aa76a45e902bb468c891d2e6daf0738462b22419",
+          "size": 2738
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/scenario_panel.md.j2",
+          "sha256": "21251137e157a0bc16143b681177070840f01210dd84368f4ff87dbbb478de87",
+          "size": 4293
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/scripts_verify_feature.lua.j2",
+          "sha256": "77dac4c66eb3d3cdbec4839c6916b55db46124d3635e12031dbb48c2f6315d1c",
+          "size": 6302
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/tests_integration_panel.lua.j2",
+          "sha256": "cba93259c5695e2931f673f29d50f3fc5be9fe4e1984778512b0cd5d434013ca",
+          "size": 5044
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/tests_screenshots_panel_ui.txt.j2",
+          "sha256": "1c06efa36a80122b2046c2f67e9b6647895758ff2bef3de177ef93f3c9bbaa53",
+          "size": 3527
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/tests_smoke.lua.j2",
+          "sha256": "3fd0fef26f29c70c5dada474aa2d55c9868a0e053072b8c6616833dce5bee017",
+          "size": 1339
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/tests_ui_panel.lua.j2",
+          "sha256": "be4242b0cf7dd1355ba5c6242f6de93662fda889bee907b17fc1353de1119088",
+          "size": 3199
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/files/tests_unit_config.lua.j2",
+          "sha256": "f4245ab7f585346148998f460671f3e18027ff4a982f1c96f9eeb0b34e6c23ff",
+          "size": 1541
+        },
+        {
+          "path": "src/nvim_forge/templates/tui/manifest.json",
+          "sha256": "1fece92018071883f0ab8fc989971c496fe03e4312769d079c141bbf24e11057",
+          "size": 5907
+        },
+        {
+          "path": "src/nvim_forge/workflows/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "src/nvim_forge/workflows/bootstrap.py",
+          "sha256": "b248f594ae7762fbf7edbfc0222dbc57f730b66d522a83c7f4b0552a53bfc6fc",
+          "size": 12856
+        },
+        {
+          "path": "src/nvim_forge/workflows/build.py",
+          "sha256": "653f23aaa409ea65ff569eb552aa0e87e1ef86c32c2849b458d813ddfa385439",
+          "size": 56997
+        },
+        {
+          "path": "src/nvim_forge/workflows/checks.py",
+          "sha256": "9f13933d4d402c95ca730af3efa002db4a5279e84aeb6bba96ccdd32be68a782",
+          "size": 26661
+        },
+        {
+          "path": "src/nvim_forge/workflows/dev.py",
+          "sha256": "233e6dfa93df2b9a4d49d7085d4f45570b01d410628282f01da294e648e9492e",
+          "size": 4502
+        },
+        {
+          "path": "src/nvim_forge/workflows/doctor.py",
+          "sha256": "5a2a517bb42727368919fccac8ed97a0afd834e268c011d8521142c5403bacec",
+          "size": 21634
+        },
+        {
+          "path": "src/nvim_forge/workflows/isolated_env.py",
+          "sha256": "64372626cf003f9bc7e1f84b92454bceb29fd142182963441d878510e5def8e5",
+          "size": 9195
+        },
+        {
+          "path": "src/nvim_forge/workflows/publish.py",
+          "sha256": "2ef4421fdea89522c1e5c4c52f0d5a527222232e39aaf5bed57bc28047bf43c2",
+          "size": 24443
+        },
+        {
+          "path": "src/nvim_forge/workflows/release_artifacts.py",
+          "sha256": "ba43ea90d13457b036e98e113a4e7d6bd4d49c15d3387448cd994ab4ca0d939f",
+          "size": 10255
+        },
+        {
+          "path": "src/nvim_forge/workflows/release_source.py",
+          "sha256": "201f04c7f4e0833f39f01991329544a8cdb01de0d0f69972e21fa96baf683c8c",
+          "size": 10159
+        },
+        {
+          "path": "src/nvim_forge/workflows/scaffold.py",
+          "sha256": "2e2cbdd7a18a147de6f6e0a0872a52db4860630399938463b5bc2ee1da61f225",
+          "size": 36564
+        },
+        {
+          "path": "src/nvim_forge/workflows/skill.py",
+          "sha256": "0cfa71bf90059ac97471931ffef30cab440c2de534e02dab6f3e8d79611b5484",
+          "size": 4279
+        },
+        {
+          "path": "src/nvim_forge/workflows/sync.py",
+          "sha256": "d61c4d6c85225ae942400f1d7f68f5004adf63944b8e10407835a5828043a3f2",
+          "size": 10342
+        },
+        {
+          "path": "src/nvim_forge/workflows/test_runner.py",
+          "sha256": "449b717463193e5815210b26474076f636833ab2522389ddc8015b256dd5fe73",
+          "size": 22185
+        },
+        {
+          "path": "src/nvim_forge/workflows/verify.py",
+          "sha256": "3b1812b67da4b2a519d7c3ae856acdd4ac37ac2ab6f037f4c97d8e63de5126b7",
+          "size": 35123
+        },
+        {
+          "path": "task.md",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/conftest.py",
+          "sha256": "949415b4ea52b469a17fa32294e56def9d555f647812eb70a184f757bda21cac",
+          "size": 5143
+        },
+        {
+          "path": "tests/e2e/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/e2e/test_tui_mcp_debug.py",
+          "sha256": "e412d16f4d4d9fa47d9675ddedf34c6838f03005310a4a0b5d0cc7f26bb8307a",
+          "size": 25636
+        },
+        {
+          "path": "tests/integration/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/integration/test_build_release_real.py",
+          "sha256": "71fc9484b2fb0ca0aedcf16aebeb8bb0f6e4bf22d36ed0d13c3ff322a944aa85",
+          "size": 26973
+        },
+        {
+          "path": "tests/integration/test_dev_test_workflow.py",
+          "sha256": "7372f6161d466ffc50882d0e3ac5907a2b4a392d14ceda661faa464e8918b7bb",
+          "size": 23860
+        },
+        {
+          "path": "tests/integration/test_headless_validation.py",
+          "sha256": "5fbc50f23a884b839b95c7e9e9f95d30183ac1b7f2e0d71de3f766e14dadc272",
+          "size": 10238
+        },
+        {
+          "path": "tests/integration/test_installed_cli.py",
+          "sha256": "a68879859efc8d8c49c74875f843cf015febb09ff7ed63f8ce44a7490cc32c75",
+          "size": 2843
+        },
+        {
+          "path": "tests/integration/test_isolated_consumer.py",
+          "sha256": "59adceae0fe0330fcda70d81084e1d5ccf287696b54a6037ba14192f7b098ff2",
+          "size": 16423
+        },
+        {
+          "path": "tests/integration/test_offline_workflows.py",
+          "sha256": "a972a88ea34d3581717cb25d5dedbce32e8292d4e5460e96b7229f969994bf2b",
+          "size": 7443
+        },
+        {
+          "path": "tests/integration/test_real_tools.py",
+          "sha256": "08ea20f2500fe910d76cc2fa358ca23615c53b6b89cde3e3011656d1bb6340b9",
+          "size": 11526
+        },
+        {
+          "path": "tests/integration/test_release_packaging.py",
+          "sha256": "a158ad53a298cb4743f6be57f2eee4c40cec7135f9f53a4450a2e4d8c7f86c09",
+          "size": 14164
+        },
+        {
+          "path": "tests/integration/test_scaffold_basic.py",
+          "sha256": "2ef0f17bfbef65c734ff9a73a35d3585e4dd0250cc106a58c6bfa7b29f625149",
+          "size": 28102
+        },
+        {
+          "path": "tests/integration/test_skill_real.py",
+          "sha256": "30c90e40952a2013d55c715cfdc18c9823af68e38222784a70a28d4aa8127f58",
+          "size": 15037
+        },
+        {
+          "path": "tests/integration/test_templates_real.py",
+          "sha256": "57357d358ef7fb3c2291bebd7d842018ba5d17f28950345fb08dea6b9fec7f69",
+          "size": 37584
+        },
+        {
+          "path": "tests/integration/test_verify_managers.py",
+          "sha256": "f0e5cff4d656595aca10cebd4f21b1e9755f2e6fc16b107403272de1e4844ccd",
+          "size": 42105
+        },
+        {
+          "path": "tests/integration/test_verify_native.py",
+          "sha256": "444b74c71c0fc04b5aafebb382be197fb4a769a79ba4d50a1474835736ce8329",
+          "size": 12632
+        },
+        {
+          "path": "tests/support/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/support/git_http.py",
+          "sha256": "a9777543427b25c107d5c040cd3429a5edf3a4963197fcd42284e0c27cbe72b4",
+          "size": 7111
+        },
+        {
+          "path": "tests/support/mcp_stdio.py",
+          "sha256": "0e83f7e2aa662419da5cbe3a5440d5dbf1892511bb2d84ad0690979df210fd0b",
+          "size": 7222
+        },
+        {
+          "path": "tests/support/verify_assets.py",
+          "sha256": "6aa4ea4cdfd24265c6a5762abd5a5a8b14b2010a3efb12498ae8dc18140162f5",
+          "size": 4846
+        },
+        {
+          "path": "tests/support/verify_helpers.py",
+          "sha256": "86cca40d04142d7e4f1d33afe3ee4ad6fc5aab4d7098dcb074c2c8bc89f58ed3",
+          "size": 8908
+        },
+        {
+          "path": "tests/templates/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/unit/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "tests/unit/test_adapters.py",
+          "sha256": "20fef6abc7a3250ef96c8454c5dd17db6dcf613f292f1454206adf0a914b1fa2",
+          "size": 18537
+        },
+        {
+          "path": "tests/unit/test_bootstrap.py",
+          "sha256": "2f209ab45a37b28db5a204d91cde5f35db03febf8c6a60daf097a4c73d835f52",
+          "size": 6941
+        },
+        {
+          "path": "tests/unit/test_build_artifacts.py",
+          "sha256": "1973a7e10863f3d3159fbe93309f5fcf74d1990d57280ec6b98d52c27ca8fa45",
+          "size": 5315
+        },
+        {
+          "path": "tests/unit/test_checks_workflows.py",
+          "sha256": "8e5f22b5397dbd53c477db2183a26a66fc1ee85e16cc5b3d328c8dc7c09cb5c8",
+          "size": 16325
+        },
+        {
+          "path": "tests/unit/test_cli.py",
+          "sha256": "47b792746fd96cc30d7b40dd7f8957e787baf396676b2e7aa7994b6357930b0e",
+          "size": 8020
+        },
+        {
+          "path": "tests/unit/test_config.py",
+          "sha256": "40da3162d6a0149230aa1bdc3543370daf5964fe84e8f728212670d70a61b227",
+          "size": 1612
+        },
+        {
+          "path": "tests/unit/test_doctor.py",
+          "sha256": "257b0a3fed25e8a79c921b99542144b32e6231491bc55c74f2dae08a1d118de8",
+          "size": 11108
+        },
+        {
+          "path": "tests/unit/test_isolated_env.py",
+          "sha256": "518057a6847f78ff263ac1480ef5dcb69bcd6c41fdd2fd733d40add5f61e253f",
+          "size": 4240
+        },
+        {
+          "path": "tests/unit/test_manifest_render.py",
+          "sha256": "4cf9465cf1d1f00405f712714e9ba6382b7f8b7ea5d2d0b2866825b9a9c9e6dd",
+          "size": 20200
+        },
+        {
+          "path": "tests/unit/test_mcp_config.py",
+          "sha256": "2462aafc84553b644ee7836b9412013d3606e32575888cacfcedd2057f6c17e8",
+          "size": 4403
+        },
+        {
+          "path": "tests/unit/test_mirror_fixture.py",
+          "sha256": "84a68a931108a8f7982bd2ec295e38a8592e4614d10bf227ea9083b0e104a3dc",
+          "size": 2262
+        },
+        {
+          "path": "tests/unit/test_naming.py",
+          "sha256": "45c7d44cece62e038505828372a52a040309cbb1dd678bb36e6a92e37103b3dd",
+          "size": 1461
+        },
+        {
+          "path": "tests/unit/test_paths.py",
+          "sha256": "125f29de364f0f3e964e736498b9e61a9c85d44990b9a9628855fc9058e10050",
+          "size": 4742
+        },
+        {
+          "path": "tests/unit/test_publish_workflow.py",
+          "sha256": "4cfd77fd8ab37dd4bdbc0a3581129196b03155bb35334d20e4ded59f2da6bd4e",
+          "size": 13623
+        },
+        {
+          "path": "tests/unit/test_reproducible_workflows.py",
+          "sha256": "f921e7dde6730f6de548c275beaf84c37326d675e293af576c11dfa24f857a1c",
+          "size": 44403
+        },
+        {
+          "path": "tests/unit/test_result_output.py",
+          "sha256": "99d21246d11662cfdc7a54182ec2285cd3f644f3f6624aebd46d8d39227b3a81",
+          "size": 2696
+        },
+        {
+          "path": "tests/unit/test_runner.py",
+          "sha256": "dc8a756803fb1341bd3c394e29480b5715f2a2dddedc0e425d420d9972f4a9f4",
+          "size": 6774
+        },
+        {
+          "path": "tests/unit/test_scaffold_safety.py",
+          "sha256": "06d1bbbda4fa2622295e5c71e6bb458aeee8722260080955cbd03ee9706bd54b",
+          "size": 7588
+        },
+        {
+          "path": "tests/unit/test_skill_installer.py",
+          "sha256": "34a969c2d4bfa757391d3450b128be9d3663158055739a837bd63550bccfd5c5",
+          "size": 17445
+        },
+        {
+          "path": "tests/unit/test_template_catalog.py",
+          "sha256": "234c8fffbb396a3360815f7d55541d1406c7a329458bfd50bde174b871030977",
+          "size": 12901
+        },
+        {
+          "path": "tests/unit/test_test_runner_workflow.py",
+          "sha256": "6426a75bd2c3273f57b86f3493dc7671258ffe2c3cbbcca9040462cc172d1d53",
+          "size": 11226
+        },
+        {
+          "path": "tests/unit/test_verify_workflow.py",
+          "sha256": "06c6eeb743edc10f569329f9c4f856431796f2d13155fa1bc93191e40fbd134d",
+          "size": 25644
+        },
+        {
+          "path": "uv.lock",
+          "sha256": "8e6645d704caec63b48264fb9c8c2fcf88f77c918a4ee2e59560f75443e90fc4",
+          "size": 93077
+        }
+      ]
+    },
+    {
+      "name": "cockpit",
+      "source_commit": "a95bbbabdb3724644414c5d92b94bab0d9bf24ad",
+      "source_branch": "main",
+      "import_prefix": "lua/nvim-pilot/cockpit/",
+      "license": "MIT",
+      "license_source": "LICENSE",
+      "license_target": "lua/nvim-pilot/cockpit/LICENSE",
+      "dirty_tracked": [],
+      "dirty_diff_sha256": null,
+      "untracked": [],
+      "files": [
+        {
+          "path": ".agents/rules/architecture.md",
+          "sha256": "093b226d516733ff7749c242d17075c82078324635e86dac9f81cec79d089c4a",
+          "size": 4614
+        },
+        {
+          "path": ".agents/rules/debugging.md",
+          "sha256": "3d75f2ad146ea3b30f99ba1aec5dca7592e27a4dadb06f0475d27d52a52b6e19",
+          "size": 5950
+        },
+        {
+          "path": ".agents/rules/dependencies.md",
+          "sha256": "ca4ac903951e00372c72b1d9cffa5dbf02888b48d731d0d26ee15e3d74d12207",
+          "size": 3181
+        },
+        {
+          "path": ".agents/rules/lua-style.md",
+          "sha256": "9e381753f60bd8a665ae37507451587ad73d41e3e9113600fea97004cf5d5e14",
+          "size": 1473
+        },
+        {
+          "path": ".agents/rules/neovim-api.md",
+          "sha256": "a2ed2586298e75848332fa1c2c918af2aaa343a3309104f35dffe4e10813bee8",
+          "size": 1591
+        },
+        {
+          "path": ".agents/rules/testing.md",
+          "sha256": "af7210f559c6d897afafa38b6f2d1189a387584fbd72167fab9cfdb49e216e83",
+          "size": 5153
+        },
+        {
+          "path": ".agents/skills/generate-safe-nvim-lua/SKILL.md",
+          "sha256": "f9ce0de1e13d585980f72b7af379d53bdba7ce4fc96537f5ba02c011c75df6ba",
+          "size": 14143
+        },
+        {
+          "path": ".agents/skills/generate-safe-nvim-lua/lint_rules.py",
+          "sha256": "01d2bea9e153bf1fb301926852c22a7aa7489e2a4a7037787ac44eb5d842b7b9",
+          "size": 19055
+        },
+        {
+          "path": ".agents/skills/generate-safe-nvim-lua/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/generate-safe-nvim-lua/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/generate-safe-nvim-lua/templates.json",
+          "sha256": "6bb140f8ab66253e12e98c6ef24660d1b57c3300c106703347c2326476e1e0d6",
+          "size": 979
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/SKILL.md",
+          "sha256": "b880823dd8222e259668c1047dc09a6f2b7f72f612317b542dfa3317afa26b31",
+          "size": 11958
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".agents/skills/nvim-config-fix/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".agents/skills/nvim-context/SKILL.md",
+          "sha256": "23ebc406334c0437b02b3fa2b9f3bfb42f6ae80cbeb27dbaa78adb4df5615e4a",
+          "size": 12128
+        },
+        {
+          "path": ".agents/skills/nvim-context/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-context/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-debug/SKILL.md",
+          "sha256": "db7453a9c4ba209e8a8b06af0f986920afe02a3cab2c77201acabded5f2db2c6",
+          "size": 7255
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/async-execution.md",
+          "sha256": "8d2407ad3f767cfc9f6d56f9b9462932c02d9bc77c3e086e91deded2b8b1f4aa",
+          "size": 5004
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/live-debug.md",
+          "sha256": "3b61462e578b708c107d173aad796346869eed50d6e21fb4e7a636b14c6e3140",
+          "size": 14765
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/plugin-state.md",
+          "sha256": "0fc56c78c90545bfd261f47787276c0baac5ef4590f3091a7cf5973ec94db393",
+          "size": 5142
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/symptoms.md",
+          "sha256": "b1d99cdce5632f95ab9f6e62eeca3d383d1b580c107f5bbc72972b44509a0dd6",
+          "size": 4384
+        },
+        {
+          "path": ".agents/skills/nvim-debug/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".agents/skills/nvim-lsp-debug/SKILL.md",
+          "sha256": "b0282422113e01f8c26af194a31b15495d25ed5fd94cef49b68bdcc3e19bc0f9",
+          "size": 8001
+        },
+        {
+          "path": ".agents/skills/nvim-lsp-debug/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-lsp-debug/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-lsp-debug/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".agents/skills/nvim-performance/SKILL.md",
+          "sha256": "cc9abbe5cd5e64111e763814a7566d6dcd811840c3de3acf132881046ec16409",
+          "size": 8156
+        },
+        {
+          "path": ".agents/skills/nvim-performance/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-performance/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-performance/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".agents/skills/nvim-performance/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/SKILL.md",
+          "sha256": "26138b0c5a614b36f976d0e490d5f29797e8c74a905b1e74ce3e774b772d7ae8",
+          "size": 20109
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/async-execution.md",
+          "sha256": "8d2407ad3f767cfc9f6d56f9b9462932c02d9bc77c3e086e91deded2b8b1f4aa",
+          "size": 5004
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".agents/skills/nvim-pilot/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/SKILL.md",
+          "sha256": "4b735c18a913da1e644e4b07001d48d854f62fc0110857328e9126767582a3fd",
+          "size": 29168
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/exploration.md",
+          "sha256": "d8066d557c807e7b9023297a182e9960b752dff6c45c2090290160f941c15bef",
+          "size": 4725
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/live-debug.md",
+          "sha256": "3b61462e578b708c107d173aad796346869eed50d6e21fb4e7a636b14c6e3140",
+          "size": 14765
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/mini-test.md",
+          "sha256": "89e6137432c1e63106b5f6d1f4b41fe9cd1aed1416a6f194545aed0a4e357eaa",
+          "size": 6000
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/regression.md",
+          "sha256": "2d564b0003da7835c78ed303a65c828539aa2d929262d56d9937f17e821ab43a",
+          "size": 8390
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/references/ui-testing.md",
+          "sha256": "4b371d4c5ce54afeee9577602ee95b36a58af52165c7db06af7311f5b1115c18",
+          "size": 4087
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/templates/minimal_init.lua",
+          "sha256": "2f1227d189fd2389f0723bf5636d1a7ad55e75bea7b6bdc29bba36df61ff3cee",
+          "size": 1960
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/templates/run_regression.lua",
+          "sha256": "af338f079e7d14c642b09216e3ee2543f22ae56e59173fac48e6344612c802a0",
+          "size": 5758
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/templates/test_plugin.lua",
+          "sha256": "98e0e815b6839f62113bfb035599ce7b81bbc59d1b98efbcb1f6bb08f010e764",
+          "size": 2013
+        },
+        {
+          "path": ".agents/skills/nvim-plugin-dev/templates/test_ui.lua",
+          "sha256": "b546db4b230f8b177893e2e219711d3ef27621b23452cf76a37b017aee9f71b4",
+          "size": 1969
+        },
+        {
+          "path": ".agents/skills/nvim-theme-dev/SKILL.md",
+          "sha256": "cb4175ec7dbdaebe39ed1d43118f438121dfc947b983201cefc4481d7cf3ebb3",
+          "size": 9267
+        },
+        {
+          "path": ".agents/skills/nvim-theme-dev/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/nvim-theme-dev/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".agents/skills/nvim-theme-dev/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".agents/skills/rewrite-unsafe-nvim-lua/SKILL.md",
+          "sha256": "f148f66ed7a0ba1deb51f81094a5a8c68c3dd71bcec949874d64196ead781f4d",
+          "size": 14360
+        },
+        {
+          "path": ".agents/skills/rewrite-unsafe-nvim-lua/lint_rules.py",
+          "sha256": "97720b7d3588d6c064681c05625f897757207077d231ddc244b30012f457f268",
+          "size": 15919
+        },
+        {
+          "path": ".agents/skills/rewrite-unsafe-nvim-lua/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".agents/skills/rewrite-unsafe-nvim-lua/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/generate-safe-nvim-lua/SKILL.md",
+          "sha256": "f9ce0de1e13d585980f72b7af379d53bdba7ce4fc96537f5ba02c011c75df6ba",
+          "size": 14143
+        },
+        {
+          "path": ".claude/skills/generate-safe-nvim-lua/lint_rules.py",
+          "sha256": "01d2bea9e153bf1fb301926852c22a7aa7489e2a4a7037787ac44eb5d842b7b9",
+          "size": 19055
+        },
+        {
+          "path": ".claude/skills/generate-safe-nvim-lua/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/generate-safe-nvim-lua/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/generate-safe-nvim-lua/templates.json",
+          "sha256": "6bb140f8ab66253e12e98c6ef24660d1b57c3300c106703347c2326476e1e0d6",
+          "size": 979
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/SKILL.md",
+          "sha256": "b880823dd8222e259668c1047dc09a6f2b7f72f612317b542dfa3317afa26b31",
+          "size": 11958
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".claude/skills/nvim-config-fix/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".claude/skills/nvim-context/SKILL.md",
+          "sha256": "23ebc406334c0437b02b3fa2b9f3bfb42f6ae80cbeb27dbaa78adb4df5615e4a",
+          "size": 12128
+        },
+        {
+          "path": ".claude/skills/nvim-context/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-context/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-debug/SKILL.md",
+          "sha256": "db7453a9c4ba209e8a8b06af0f986920afe02a3cab2c77201acabded5f2db2c6",
+          "size": 7255
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/async-execution.md",
+          "sha256": "8d2407ad3f767cfc9f6d56f9b9462932c02d9bc77c3e086e91deded2b8b1f4aa",
+          "size": 5004
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/live-debug.md",
+          "sha256": "3b61462e578b708c107d173aad796346869eed50d6e21fb4e7a636b14c6e3140",
+          "size": 14765
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/plugin-state.md",
+          "sha256": "0fc56c78c90545bfd261f47787276c0baac5ef4590f3091a7cf5973ec94db393",
+          "size": 5142
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/symptoms.md",
+          "sha256": "b1d99cdce5632f95ab9f6e62eeca3d383d1b580c107f5bbc72972b44509a0dd6",
+          "size": 4384
+        },
+        {
+          "path": ".claude/skills/nvim-debug/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".claude/skills/nvim-lsp-debug/SKILL.md",
+          "sha256": "b0282422113e01f8c26af194a31b15495d25ed5fd94cef49b68bdcc3e19bc0f9",
+          "size": 8001
+        },
+        {
+          "path": ".claude/skills/nvim-lsp-debug/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-lsp-debug/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-lsp-debug/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".claude/skills/nvim-performance/SKILL.md",
+          "sha256": "cc9abbe5cd5e64111e763814a7566d6dcd811840c3de3acf132881046ec16409",
+          "size": 8156
+        },
+        {
+          "path": ".claude/skills/nvim-performance/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-performance/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-performance/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".claude/skills/nvim-performance/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/SKILL.md",
+          "sha256": "26138b0c5a614b36f976d0e490d5f29797e8c74a905b1e74ce3e774b772d7ae8",
+          "size": 20109
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/async-execution.md",
+          "sha256": "8d2407ad3f767cfc9f6d56f9b9462932c02d9bc77c3e086e91deded2b8b1f4aa",
+          "size": 5004
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/authorized-repair.md",
+          "sha256": "ab8b37a8e65a85d77b49b958f402853cb92e5f1f14ab07f7d9b7034732ca07a9",
+          "size": 4521
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".claude/skills/nvim-pilot/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/SKILL.md",
+          "sha256": "4b735c18a913da1e644e4b07001d48d854f62fc0110857328e9126767582a3fd",
+          "size": 29168
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/exploration.md",
+          "sha256": "d8066d557c807e7b9023297a182e9960b752dff6c45c2090290160f941c15bef",
+          "size": 4725
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/interaction-state.md",
+          "sha256": "b33f38513e0e43377bbd1d42f5b7f4b597f09cfec79024260e9a3557334743f7",
+          "size": 11068
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/live-debug.md",
+          "sha256": "3b61462e578b708c107d173aad796346869eed50d6e21fb4e7a636b14c6e3140",
+          "size": 14765
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/lua-runtime-debug.md",
+          "sha256": "9d3368873c4650ee9112501d73c293ad379ee68bc6790814d0b66aeb08d406ca",
+          "size": 9288
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/mini-test.md",
+          "sha256": "89e6137432c1e63106b5f6d1f4b41fe9cd1aed1416a6f194545aed0a4e357eaa",
+          "size": 6000
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/regression.md",
+          "sha256": "2d564b0003da7835c78ed303a65c828539aa2d929262d56d9937f17e821ab43a",
+          "size": 8390
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/references/ui-testing.md",
+          "sha256": "4b371d4c5ce54afeee9577602ee95b36a58af52165c7db06af7311f5b1115c18",
+          "size": 4087
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/templates/minimal_init.lua",
+          "sha256": "2f1227d189fd2389f0723bf5636d1a7ad55e75bea7b6bdc29bba36df61ff3cee",
+          "size": 1960
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/templates/run_regression.lua",
+          "sha256": "af338f079e7d14c642b09216e3ee2543f22ae56e59173fac48e6344612c802a0",
+          "size": 5758
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/templates/test_plugin.lua",
+          "sha256": "98e0e815b6839f62113bfb035599ce7b81bbc59d1b98efbcb1f6bb08f010e764",
+          "size": 2013
+        },
+        {
+          "path": ".claude/skills/nvim-plugin-dev/templates/test_ui.lua",
+          "sha256": "b546db4b230f8b177893e2e219711d3ef27621b23452cf76a37b017aee9f71b4",
+          "size": 1969
+        },
+        {
+          "path": ".claude/skills/nvim-theme-dev/SKILL.md",
+          "sha256": "cb4175ec7dbdaebe39ed1d43118f438121dfc947b983201cefc4481d7cf3ebb3",
+          "size": 9267
+        },
+        {
+          "path": ".claude/skills/nvim-theme-dev/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/nvim-theme-dev/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".claude/skills/nvim-theme-dev/references/ui-automation.md",
+          "sha256": "c91f6364fe8ed224347b92727fc98cbaa60f7768d59dac9d56fc3b6faf95c96c",
+          "size": 20364
+        },
+        {
+          "path": ".claude/skills/rewrite-unsafe-nvim-lua/SKILL.md",
+          "sha256": "f148f66ed7a0ba1deb51f81094a5a8c68c3dd71bcec949874d64196ead781f4d",
+          "size": 14360
+        },
+        {
+          "path": ".claude/skills/rewrite-unsafe-nvim-lua/lint_rules.py",
+          "sha256": "97720b7d3588d6c064681c05625f897757207077d231ddc244b30012f457f268",
+          "size": 15919
+        },
+        {
+          "path": ".claude/skills/rewrite-unsafe-nvim-lua/references/connection-operations.md",
+          "sha256": "a90e627bbd618234fafaf42e648d17479716975533eda92249a2c88dd3399ba0",
+          "size": 8267
+        },
+        {
+          "path": ".claude/skills/rewrite-unsafe-nvim-lua/references/connection-safety.md",
+          "sha256": "45827b7554147d9cfa60dff977d449129a1fd7d72184da5a4dae57ed012cc8c9",
+          "size": 16937
+        },
+        {
+          "path": ".codex/config.toml",
+          "sha256": "2dc1736fc3653cccde15bb5e0137a571ceafd6a3dddc141eccf2f98b52685485",
+          "size": 71
+        },
+        {
+          "path": ".gitignore",
+          "sha256": "acb26eca3a8d0748ea9bcafa3cd5bd65a6ab8843f57135358505c00871c31f8e",
+          "size": 128
+        },
+        {
+          "path": ".luarc.json",
+          "sha256": "110b7a9d841fa30242b48053b4d47c6a86d295a2e5c4d1335ac193b23dff459a",
+          "size": 379
+        },
+        {
+          "path": ".mcp.json",
+          "sha256": "85566308d30b0bbcdd14820bf6525048f9106b719df468bbc39784a61c4cb69f",
+          "size": 160
+        },
+        {
+          "path": "AGENTS.md",
+          "sha256": "20877bbed27127058e7603a353366ce7e387144dc8f7f1b62b9417b10a2a7463",
+          "size": 8608
+        },
+        {
+          "path": "CLAUDE.md",
+          "sha256": "20877bbed27127058e7603a353366ce7e387144dc8f7f1b62b9417b10a2a7463",
+          "size": 8608
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "30d70d0401754b1e696bd904186cbaa2ace4e75a6ce36a94a67ff61e64526ac3",
+          "size": 1082
+        },
+        {
+          "path": "README.md",
+          "sha256": "67d987e7453cd9ee13cdc0c05c101fd9e36adee4728a9f7677b69469d208cda5",
+          "size": 30668
+        },
+        {
+          "path": "REPORT.md",
+          "sha256": "4668b2055f9cf10d8c09c0cf0e505a9a544160331e6ea7efeff3c553f955ac04",
+          "size": 14694
+        },
+        {
+          "path": "THIRD_PARTY.md",
+          "sha256": "f9b8359163f8abbf03341f64041e32e33e097cef46ac6ee6ab3f840aac7a7f4f",
+          "size": 1106
+        },
+        {
+          "path": "doc/nvim_cockpit.txt",
+          "sha256": "3b16c1d94378781ce250c6d9fb6b7ccbaa09a342acc45450b55c087ebfb7f638",
+          "size": 16943
+        },
+        {
+          "path": "doc/tags",
+          "sha256": "72a7786e59aabaf099c08b6e026594359da17b264a15740eebf39f054e4b5a85",
+          "size": 754
+        },
+        {
+          "path": "docs/notes/dependency-decision.md",
+          "sha256": "8a21d3547517bd88eac732ed2100207e28f13b1aba183ebb9de1dd958172a089",
+          "size": 1542
+        },
+        {
+          "path": "docs/notes/lume-lurker-study.md",
+          "sha256": "b6edaac9d98dff6c2e0e8decfb33a8e7ebcf4ceaa5c94996ea46ef419da9afa1",
+          "size": 3900
+        },
+        {
+          "path": "docs/plans/nvim-cockpit-development-plan.md",
+          "sha256": "ed6e7a3d2c278e8ac910dc70045f40b18df0f2b4506b11aca15009898af40463",
+          "size": 28283
+        },
+        {
+          "path": "docs/reports/d01-consumer-check.json",
+          "sha256": "4dd2881f0a82fbf96cfcac1492a7476f412c33be0b8949436ebeafbd64d27ec3",
+          "size": 15701
+        },
+        {
+          "path": "docs/reports/d03-build-install.json",
+          "sha256": "5d21af0ab71d907db614442ebcf2ad96de591cfc47ed0d4928e81ea3229be20b",
+          "size": 10117
+        },
+        {
+          "path": "docs/reports/docs-check.txt",
+          "sha256": "f8e736fcce61d715fbbfd15b2e2be186a973c54b6d131aa8649a65bf29a8e141",
+          "size": 66
+        },
+        {
+          "path": "docs/reports/forge-build-d03.json",
+          "sha256": "27a449d233239ec836bd59edf0bcdbf7c9f861d6a40361a978fdf927b287fe09",
+          "size": 2576
+        },
+        {
+          "path": "docs/reports/forge-check.json",
+          "sha256": "9d511a33b9059a69affccfb9ddd851fa7dfff32bf1fecfeae6545c2df10f520d",
+          "size": 2237
+        },
+        {
+          "path": "docs/reports/forge-test-all.json",
+          "sha256": "3ef87a45fd49c16993d1b83e9abddbf5a459dd076c9c74b1a2d90d3c8071d0a8",
+          "size": 16901
+        },
+        {
+          "path": "docs/reports/forge-test-smoke.json",
+          "sha256": "bf844bbabb0d1ff753dbef94436145763c2d892d9f5d75815bff07701d7a0de8",
+          "size": 456
+        },
+        {
+          "path": "docs/reports/linux-0.13.0-all.json",
+          "sha256": "f8c25921c66566c6e27f486636ac40029c615fcc08fbd2ddb9bdf18dc216ac2e",
+          "size": 13821
+        },
+        {
+          "path": "docs/reports/linux-0.13.0-platform.txt",
+          "sha256": "0abe7e21267fea7b66ef432ba02f6713875a0cc7c5f83c0b9f5242be6e4bee99",
+          "size": 130
+        },
+        {
+          "path": "docs/reports/linux-0.13.0-smoke.txt",
+          "sha256": "2ade45f27c6157e0c746c3a30a6660a3d727d6d2b3d1a0c630dbc1f520c20a28",
+          "size": 10
+        },
+        {
+          "path": "docs/reports/performance.json",
+          "sha256": "bd6bb4a0042fcc9e1db92ed51ed5db03edb588b18e59d5b6d838eda04130da62",
+          "size": 1241
+        },
+        {
+          "path": "docs/reports/pilot-p01-p02.md",
+          "sha256": "0f50f67e38da45c84cbf434c0127b3ef89585e0fb6d534bcf27a87657d9658ea",
+          "size": 5577
+        },
+        {
+          "path": "docs/reports/platform-matrix.md",
+          "sha256": "5243c51a0d637d70957c2a3a5985c0b454c8a1ea418ec3805fad3df0d85e24b5",
+          "size": 1476
+        },
+        {
+          "path": "docs/reports/publish-dry-run.json",
+          "sha256": "4dcce420f9c18f11a986f3208dab2110128071f911009aba5222d82c5b8ac87f",
+          "size": 3008
+        },
+        {
+          "path": "docs/reports/publish-plan.json",
+          "sha256": "0a701ae4b1b33801534d803e0c23c64e27976c01ad121bdc30cc007294b1f932",
+          "size": 2984
+        },
+        {
+          "path": "docs/reports/selene.txt",
+          "sha256": "d31d02899ef090c313b9378dd9bde6e81dc955c97cc278ea71e3a8c1693a9325",
+          "size": 89
+        },
+        {
+          "path": "docs/reports/verify-gate.json",
+          "sha256": "32f870773518ecbbfdb583a3080c0d67ab167b76d64a625f676a9a4e085534bd",
+          "size": 426
+        },
+        {
+          "path": "docs/reports/verify-git-raw.json",
+          "sha256": "d92d4844f812bcf6d5ba73d37d25966429afb7e7bf5a4753df39d78384afc58f",
+          "size": 12594
+        },
+        {
+          "path": "docs/reports/verify-git.json",
+          "sha256": "ca2c5734165532f3bfc69ad09c2ec3425eaa1ddf4dd13b8b4f18497ce1eddb17",
+          "size": 9927
+        },
+        {
+          "path": "docs/reports/verify-local.json",
+          "sha256": "0b099754b97c8750f800c8d3eed7a941820d841ab94baecda52a8023fbd6e3c6",
+          "size": 7354
+        },
+        {
+          "path": "lua/nvim_cockpit/blackbox.lua",
+          "sha256": "5792201aadbbb71b3012db9468f3748b60dedcddea648622e67f91282ee38afb",
+          "size": 6399
+        },
+        {
+          "path": "lua/nvim_cockpit/config.lua",
+          "sha256": "bd62945500b376f2b842f10c3978104dbb37e71c228dcd3d0e18eb5249a5b593",
+          "size": 6876
+        },
+        {
+          "path": "lua/nvim_cockpit/events.lua",
+          "sha256": "9c3f02d29aa1bd3013eae633a869175b648fd834f219e7faa1e8bb48ba629178",
+          "size": 13434
+        },
+        {
+          "path": "lua/nvim_cockpit/export.lua",
+          "sha256": "a63d78c0e8c56337d5dbb4ad7461b90a1d532b47ce49fc89b95d6267a511ff6c",
+          "size": 2199
+        },
+        {
+          "path": "lua/nvim_cockpit/health.lua",
+          "sha256": "ac41e8fb7660b0d5ef7911dacd72edfff6468e85a814933288418cb02fe2b436",
+          "size": 4045
+        },
+        {
+          "path": "lua/nvim_cockpit/init.lua",
+          "sha256": "62c59e4f63d5f95382f795d5d865586780d3c6d705a32ff3a6e727934f5cf322",
+          "size": 8222
+        },
+        {
+          "path": "lua/nvim_cockpit/reload.lua",
+          "sha256": "ec30f2aa11a53263cbf766c8d8aed8e3402bb5cfb5ebe647c2ff88f041b9d1ba",
+          "size": 33763
+        },
+        {
+          "path": "lua/nvim_cockpit/resources.lua",
+          "sha256": "796bc45d65e991a87b0c297d2fa78e14808d7291320a64a06186f22f7071f8fc",
+          "size": 12123
+        },
+        {
+          "path": "lua/nvim_cockpit/ring.lua",
+          "sha256": "cd0759976c26c5bb7a3770d75576d612721a79132d108eff19707a7ec0f10db2",
+          "size": 4730
+        },
+        {
+          "path": "lua/nvim_cockpit/runs.lua",
+          "sha256": "fae4df287003bc174e3550c2c4fb3033e5ba0011ff2927122f26c2d865b32bae",
+          "size": 3381
+        },
+        {
+          "path": "lua/nvim_cockpit/scheduler.lua",
+          "sha256": "374696085858bc80c3b4e29149367bd00734c501d72c57df7aa98e26d829ecc7",
+          "size": 3685
+        },
+        {
+          "path": "lua/nvim_cockpit/scope.lua",
+          "sha256": "039caefca3ed0ff2d7a1b211dd386fa5b4328ded1cc50674f03e4cc9b724e0c9",
+          "size": 17356
+        },
+        {
+          "path": "lua/nvim_cockpit/targets.lua",
+          "sha256": "33c214774f6bdbc3806c865777ef6f729fa87b08d42d329989e413d500e6a759",
+          "size": 8878
+        },
+        {
+          "path": "lua/nvim_cockpit/ui/jump.lua",
+          "sha256": "f97ba9cfdc8c76d9cd1746e4c1c61cc21b193f23b52dcb3cbeb4a8caea11af36",
+          "size": 3056
+        },
+        {
+          "path": "lua/nvim_cockpit/ui/panel.lua",
+          "sha256": "9094a9ec2b74f3059ce5526a35042cf9b58e1d1d343864dbd5e2c994331e3c0b",
+          "size": 17692
+        },
+        {
+          "path": "lua/nvim_cockpit/util.lua",
+          "sha256": "8d81824958e568c3723f49fdbb00f0e098d33082788f18be67aa5c2b0cb1ed9b",
+          "size": 8918
+        },
+        {
+          "path": "lux.lock",
+          "sha256": "1cae91719bcc504a6228b34010cbc2e5d6dec0fad52777682a402f9318826d86",
+          "size": 1651
+        },
+        {
+          "path": "lux.toml",
+          "sha256": "19dff44011c7e46c2f1b466bb0ff56cecdc869814d2d714dd2ccfb36280f3da4",
+          "size": 1522
+        },
+        {
+          "path": "plugin/nvim_cockpit.lua",
+          "sha256": "79c7cf9643c453dd560e9318f5bfb4dea8d7ca8a61850a5dcd2f705815c7282b",
+          "size": 4035
+        },
+        {
+          "path": "scripts/bench.lua",
+          "sha256": "1ea8152ee384b7d3be87ad81d1632e9ae63d55d561177ba4522f190a4693040f",
+          "size": 8977
+        },
+        {
+          "path": "scripts/d01_check.lua",
+          "sha256": "424d5f03ec0d7f489e8c593e3770c110b448b3ab23f7f62e910ec021d3b747be",
+          "size": 12313
+        },
+        {
+          "path": "scripts/d03_check.lua",
+          "sha256": "25ca6c079446fc2a650338f5f8416cb4c150cd31af43e9f9249138c797473aac",
+          "size": 8930
+        },
+        {
+          "path": "scripts/dev.lua",
+          "sha256": "66c7eabf7d330e8370cc7dc35c2731ed2d7fe39caf5c781f3645e8f933faa519",
+          "size": 3516
+        },
+        {
+          "path": "scripts/lib/dependencies.lua",
+          "sha256": "2f0d59d9af6aa1312cbde83e75f8036827427b73337ac45dc8428a1df28b0b30",
+          "size": 6616
+        },
+        {
+          "path": "scripts/test.lua",
+          "sha256": "a76a17bbe70e29a7ea818bea723773a0df352ade7fae707e9839556a1dbe02fb",
+          "size": 7039
+        },
+        {
+          "path": "scripts/verify.lua",
+          "sha256": "4829d0a94b206d818fdb5117bc413b2e3307c49f72e3421edb1dfe2f6b812e11",
+          "size": 9228
+        },
+        {
+          "path": "scripts/verify/feature.lua",
+          "sha256": "b3a1b0bdc00be634aed89e4e76c740b542b00becb7daf0b074cbee8a6d878e66",
+          "size": 5383
+        },
+        {
+          "path": "scripts/verify/managers.lua",
+          "sha256": "6fd6acb7bc230dbd343e442d3ae77ae07820cc7b21fed1e76bf68443095401a8",
+          "size": 114826
+        },
+        {
+          "path": "selene.toml",
+          "sha256": "2cb04b5593259c7ee8c7df9c2a24f945e2725c4c5f4e83d7742d5ed85e911b3a",
+          "size": 75
+        },
+        {
+          "path": "stylua.toml",
+          "sha256": "378344c468aa43f583d7334247aea016e990c8c5e8e8294f81645d3e8a39d20a",
+          "size": 142
+        },
+        {
+          "path": "tests/fixtures/demo_panel/lua/demo_panel/init.lua",
+          "sha256": "486ee3b5b54f322d9755d93df2f4ae18aaece70f56e8e6582ac8213007eb87e3",
+          "size": 4593
+        },
+        {
+          "path": "tests/fixtures/demo_panel/lua/demo_panel/ui.lua",
+          "sha256": "040aa949ce3ed88c0b7598643548138791f93d8c1557795bfa47cca856188e49",
+          "size": 149
+        },
+        {
+          "path": "tests/helpers/child_api.lua",
+          "sha256": "20293123fce844b8a3066aa7ace8b437f50f36330ed9d5488bd1c48e6dea51c2",
+          "size": 9831
+        },
+        {
+          "path": "tests/helpers/cockpit.lua",
+          "sha256": "ef2f135bdb8fc6dfcb47313a5252ecfe206c06ff5adc61f849a49f1ee9f5bf59",
+          "size": 3523
+        },
+        {
+          "path": "tests/integration/test_blackbox.lua",
+          "sha256": "5b1adecdb087c0ecf5e490ce2c52e9ef73c4188aec2a7ba80c40be15862ed2a7",
+          "size": 12049
+        },
+        {
+          "path": "tests/integration/test_commands.lua",
+          "sha256": "dc167bd7cb941023ab60437fee2d08deba2b644857a7170190cf95aa8477e761",
+          "size": 8035
+        },
+        {
+          "path": "tests/integration/test_hot_reload.lua",
+          "sha256": "2b7537d0b20d2ae0e6d2d22621b8d31569549cd9c8d6fcea234ebe22702f7f5b",
+          "size": 25899
+        },
+        {
+          "path": "tests/integration/test_lifecycle.lua",
+          "sha256": "834d1864b6725e6dbaca0368909e5bb84848e109c08c57a2f362042cf37688a8",
+          "size": 27755
+        },
+        {
+          "path": "tests/integration/test_plugin.lua",
+          "sha256": "640a81718a8bbc2d3d57b0609186ed6ed9c14b3423d8d3e7a551157c0667afd7",
+          "size": 3157
+        },
+        {
+          "path": "tests/minimal_init.lua",
+          "sha256": "56fe9af462a1d9decf3459bffb182318313b15a9d0291c00791a233f786e22d2",
+          "size": 3071
+        },
+        {
+          "path": "tests/screenshots/status_ui.txt",
+          "sha256": "6606117357fc95a3c1bc0b94293d1077137a1ad4b8a64ecb34b2e8f63ac1bce4",
+          "size": 4201
+        },
+        {
+          "path": "tests/smoke.lua",
+          "sha256": "1c5012b64203320e06a9b27833028a704aa47b3e256699e761d888ed3d3ac889",
+          "size": 7658
+        },
+        {
+          "path": "tests/ui/test_panel_ui.lua",
+          "sha256": "eecccac7e2f0a1309a2e2a65bf7dfe456162f31b70d3a36a378d52c3dfb76f0b",
+          "size": 11910
+        },
+        {
+          "path": "tests/ui/test_status_ui.lua",
+          "sha256": "c2c03cfc0054b898bcf9a0290daa8af68499fa48598fc16b0f1b3b480eb5cf2e",
+          "size": 2761
+        },
+        {
+          "path": "tests/unit/test_config.lua",
+          "sha256": "60fdd5364bae17ca940cda8762c4b858de7e36c1647319819ef77b660ba620df",
+          "size": 4513
+        },
+        {
+          "path": "tests/unit/test_events.lua",
+          "sha256": "07f58871ec4315400a261e3c95712f86b32c756e8cdc0f0b0074d6d803be325a",
+          "size": 8178
+        },
+        {
+          "path": "tests/unit/test_health.lua",
+          "sha256": "ecee78c0ef38b80db0411017f75e1fbcc3ce01d8fc49418d567acd8646901b2a",
+          "size": 1851
+        },
+        {
+          "path": "tests/unit/test_reference_boundaries.lua",
+          "sha256": "af43fde6d3d7ab5f62051029576c136b140c84d31e89216bef8f007f95ecb095",
+          "size": 2488
+        },
+        {
+          "path": "tests/unit/test_ring.lua",
+          "sha256": "bf41ad75096e63ccddaa194c1a938e3074a22332d06b79c850bd7577788285bd",
+          "size": 3544
+        },
+        {
+          "path": "tests/unit/test_runs.lua",
+          "sha256": "2a54ec590f0b948f726725adb01f8cef2820e673388a0c4880a440b90b914d99",
+          "size": 2359
+        },
+        {
+          "path": "tests/unit/test_scheduler.lua",
+          "sha256": "5de4a68838eee45517689e72d18da7ee1049f59a06afa0b9040a9633383fdd8d",
+          "size": 3857
+        },
+        {
+          "path": "tests/unit/test_scope.lua",
+          "sha256": "b584783fa10fe67dfd53c67195d4322a61c41aa2416f1daf9746c6871e17a8aa",
+          "size": 6501
+        },
+        {
+          "path": "vim.yml",
+          "sha256": "741445950f33f893867ca0b91dfa1701f88b358536ea98f242de1f44dd9570a0",
+          "size": 164
+        }
+      ]
+    }
+  ]
+}

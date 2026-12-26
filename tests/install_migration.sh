@@ -265,4 +265,86 @@ for needle in "migration" "release" "0.8.0-rc.1"; do
 done
 ok "migration guide and README document backup, switch and rollback"
 
+# --- 7. Component source preservation (Plan 1 U1) ---------------------------
+manifest="$repo_root/docs/migration/sources.json"
+[ -f "$manifest" ] || fail "docs/migration/sources.json missing"
+python3 -I - "$manifest" <<'PY' || fail "component manifest incomplete"
+import json
+import sys
+
+data = json.load(open(sys.argv[1]))
+assert data["schema_version"] == 1
+components = {item["name"]: item for item in data["components"]}
+for name, commit in {
+    "forge": "20aade73a59af5c954611ede7a7c466f31ef8d6e",
+    "cockpit": "a95bbbabdb3724644414c5d92b94bab0d9bf24ad",
+}.items():
+    entry = components[name]
+    assert entry["source_commit"] == commit, (name, entry["source_commit"])
+    assert entry["license"] == "MIT"
+    assert entry["files"] and all(len(item["sha256"]) == 64 for item in entry["files"])
+    paths = {item["path"] for item in entry["files"]}
+    assert entry["license_source"] in paths, (name, "license missing from files")
+PY
+for needle in "forge" "cockpit" "sources.json" "restore" "回退路径"; do
+  grep -qF -- "$needle" "$repo_root/docs/migration.md" || fail "migration guide lacks component mapping: $needle"
+done
+for needle in "nvim-forge" "nvim-cockpit" "MIT" "forge/LICENSE" "lua/nvim-pilot/cockpit/LICENSE"; do
+  grep -qF -- "$needle" "$repo_root/NOTICE" || fail "NOTICE lacks component notice: $needle"
+done
+[ -f "$repo_root/forge/LICENSE" ] || fail "forge/LICENSE missing"
+[ -f "$repo_root/lua/nvim-pilot/cockpit/LICENSE" ] || fail "cockpit LICENSE missing"
+
+restore_dir="$work/restore"
+bash "$repo_root/scripts/preserve-sources.sh" restore --component forge --dest "$restore_dir/forge" >"$work/restore-forge.out" \
+  || fail "forge snapshot restore failed"
+bash "$repo_root/scripts/preserve-sources.sh" restore --component cockpit --dest "$restore_dir/cockpit" >"$work/restore-cockpit.out" \
+  || fail "cockpit snapshot restore failed"
+grep -q "match manifest" "$work/restore-forge.out" || fail "forge restore did not report manifest match"
+grep -q "match manifest" "$work/restore-cockpit.out" || fail "cockpit restore did not report manifest match"
+ok "recorded component snapshots restore from history and match digests"
+
+# Dirty source fixture: an untracked file that is not recorded must block the
+# switch without deleting anything from the source checkout.
+dirty_src="$work/dirty-source"
+mkdir -p "$dirty_src"
+printf 'keep me\n' >"$dirty_src/source.lua"
+(
+  cd "$dirty_src"
+  git init -q
+  git config user.email test@example.com
+  git config user.name Test
+  git add source.lua
+  git commit -qm "fixture"
+)
+dirty_commit="$(git -C "$dirty_src" rev-parse HEAD)"
+dirty_sha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$dirty_src/source.lua")"
+cat >"$work/dirty-manifest.json" <<EOF
+{"schema_version":1,"components":[{"name":"fixture","source_commit":"$dirty_commit","import_prefix":"fixture/","dirty_tracked":[],"untracked":[],"files":[{"path":"source.lua","sha256":"$dirty_sha"}]}]}
+EOF
+printf 'unaccounted\n' >"$dirty_src/stray.txt"
+if bash "$repo_root/scripts/preserve-sources.sh" check --manifest "$work/dirty-manifest.json" \
+  --component fixture --source "$dirty_src" >"$work/dirty.out" 2>"$work/dirty.err"; then
+  fail "unaccounted untracked file did not block the switch"
+fi
+grep -q "unaccounted untracked file stray.txt" "$work/dirty.err" || fail "missing unaccounted-file diagnosis"
+[ -f "$dirty_src/source.lua" ] || fail "blocked check deleted a source file"
+[ -f "$dirty_src/stray.txt" ] || fail "blocked check deleted the unaccounted file"
+ok "unaccounted dirty files block import without deleting source files"
+
+stray_sha="$(printf 'unaccounted\n' | python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+cat >"$work/accounted-manifest.json" <<EOF
+{"schema_version":1,"components":[{"name":"fixture","source_commit":"$dirty_commit","import_prefix":"fixture/","dirty_tracked":[],"untracked":[{"path":"stray.txt","sha256":"$stray_sha","classification":"excluded_session_state"}],"files":[{"path":"source.lua","sha256":"$dirty_sha"}]}]}
+EOF
+bash "$repo_root/scripts/preserve-sources.sh" check --manifest "$work/accounted-manifest.json" \
+  --component fixture --source "$dirty_src" >"$work/accounted.out" || fail "classified untracked file still blocked"
+grep -q "accounted: fixture untracked stray.txt" "$work/accounted.out" || fail "classified file not reported"
+printf 'changed\n' >>"$dirty_src/source.lua"
+if bash "$repo_root/scripts/preserve-sources.sh" check --manifest "$work/accounted-manifest.json" \
+  --component fixture --source "$dirty_src" >"$work/modify.out" 2>"$work/modify.err"; then
+  fail "modified tracked file did not block the switch"
+fi
+grep -q "differs from manifest" "$work/modify.err" || fail "missing modified-file diagnosis"
+ok "classified untracked files are accounted and tracked drift is blocked"
+
 printf '\ninstall_migration: all checks passed\n'

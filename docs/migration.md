@@ -262,3 +262,68 @@ Neovim 全部退出后，可按需从文件系统清理它们。旧的 `NvimMcpD
 
 如果旧服务和新服务使用同一端口，先确认新服务已停止；不要把两者同时指向同一个
 端口或让两个插件在同一次 Neovim 会话中同时注册 socket。
+
+## 9. 组件迁移：nvim-forge 与 nvim-cockpit
+
+Nvim Pilot 0.8.0 之后把原来的两个独立仓库作为组件并入本仓库，并保留各自的
+源提交历史、版权与许可证。合并前的行为基线以以下提交为准，完整快照（每个
+文件的 SHA-256、未跟踪文件清单与归类）记录在 `docs/migration/sources.json`：
+
+| 组件 | 源仓库 | 源提交 | 许可证 | 导入前缀 | 合并时最终位置 |
+| --- | --- | --- | --- | --- | --- |
+| `forge` | `pittcat/nvim-forge` (`master`) | `20aade73a59af5c954611ede7a7c466f31ef8d6e` | MIT（`forge/LICENSE`） | `forge/` | `forge/` |
+| `cockpit` | `pittcat/nvim-cockpit` (`main`) | `a95bbbabdb3724644414c5d92b94bab0d9bf24ad` | MIT（`lua/nvim-pilot/cockpit/LICENSE`） | `lua/nvim-pilot/cockpit/` | `lua/nvim-pilot/cockpit/*.lua`、`plugin/nvim_pilot_cockpit.lua`、`tests/cockpit/`、`doc/`、`scripts/cockpit/` |
+
+根目录继续使用 Apache-2.0；两个组件的 MIT 许可证全文分别保存在
+`forge/LICENSE` 与 `lua/nvim-pilot/cockpit/LICENSE`，原第三方声明同时保留
+（Cockpit 的 `THIRD_PARTY.md` 说明 rxlua 0.0.3 与仅测试用的 mini.nvim）。
+源仓库的提交历史通过两次与大仓库的合并提交保留在 `git log` 中；导入时先
+按前缀放入完整文件树，再在“嵌入 Cockpit”单元中按上表重排路径，原路径仍可
+在历史中追溯。
+
+### 路径映射
+
+Forge 保持原目录结构：源路径 `P` → `forge/P`。
+
+Cockpit 的源路径到最终路径映射如下（第一步先整体落在
+`lua/nvim-pilot/cockpit/`，随后重排）：
+
+| 源路径 | 最终路径 |
+| --- | --- |
+| `lua/nvim_cockpit/**` | `lua/nvim-pilot/cockpit/**`（模块名 `nvim-pilot.cockpit.*`） |
+| `plugin/nvim_cockpit.lua` | `plugin/nvim_pilot_cockpit.lua` |
+| `tests/**` | `tests/cockpit/**` |
+| `scripts/test.lua`、`scripts/dev.lua`、`scripts/lib/dependencies.lua`、`scripts/verify*.lua` 等 | `scripts/cockpit/**` |
+| `doc/nvim_cockpit.txt` | `doc/nvim-pilot-cockpit.txt` |
+| `lux.toml` / `lux.lock` | 合并进根目录 `lux.toml` / `lux.lock` |
+| `LICENSE`、`THIRD_PARTY.md` | `lua/nvim-pilot/cockpit/LICENSE`、`lua/nvim-pilot/cockpit/THIRD_PARTY.md` |
+| 其余仓库元数据（`.agents/`、`.claude/`、`.codex/`、`docs/reports/` 等） | 仅保留在 Git 历史，不进入最终运行时目录 |
+
+### 导入前核对与还原
+
+`scripts/preserve-sources.sh` 是导入前的核对与回退工具：
+
+```bash
+# 1) 核对源工作区与清单完全一致；任何未追踪且未在清单中归类的文件都会阻止切换
+scripts/preserve-sources.sh check --component forge \
+  --source /path/to/nvim-forge
+scripts/preserve-sources.sh check --component cockpit \
+  --source /path/to/nvim-cockpit
+
+# 2) 从本仓库历史中还原两个组件的迁移前快照，并与清单逐文件摘要对照
+scripts/preserve-sources.sh restore --component forge --dest /tmp/restore-forge
+scripts/preserve-sources.sh restore --component cockpit --dest /tmp/restore-cockpit
+```
+
+`check` 只读，不会删除或改写源仓库；存在未归属的已修改文件或未跟踪文件时
+返回非零并保留全部源文件。导入时 `forge` 的 `session_control.json` 属于临时
+会话状态，已在清单中归类为 `excluded_session_state`，不随组件导入。
+
+### 回退路径
+
+源仓库不在迁移过程中被删除或改写。如需回到合并前的状态：
+
+1. 在 Nvim Pilot 中检出导入前的提交（或直接使用原仓库工作区继续工作）；
+2. 若只回退某个组件，使用 `preserve-sources.sh restore` 从清单记录的历史快照
+   导出到独立目录核对后替换；
+3. 已安装的旧版 CLI/Skill 按发布文档使用上一版本二进制与 Skills 目录恢复。
