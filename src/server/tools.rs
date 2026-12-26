@@ -2311,6 +2311,13 @@ mod tests {
             "tests/scenarios/panel.md",
             "tests/scenarios/stream.md",
             "lux.toml",
+            "nvim-pilot.toml",
+            "references/managed-development.md",
+            "docs/managed-development.md",
+            "precheck_failed",
+            "recovered_old_revision",
+            "restart_required",
+            "tests/accept_cockpit.py",
         ]
         .into_iter()
         .collect();
