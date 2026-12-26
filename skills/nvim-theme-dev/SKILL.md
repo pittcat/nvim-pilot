@@ -29,7 +29,14 @@ behavior of read-only screen resources, read `references/ui-automation.md`.
    column, the zero-based screen position when a UI is attached (otherwise
    null with a reason), the window's highlight mapping, every layer at that
    position and link-resolved definitions. Use the returned `source` and
-   `basis` on each record.
+   `basis` on each record. Treesitter layers carry `capture`, `language` and
+   half-open byte `range` (`start_row`/`start_col`/`end_row`/`end_col`,
+   `coordinate_system: zero_based_row_and_utf8_byte_column`), including
+   recursive injections, and top-level `parser_attached` (true/false/null)
+   and `highlighter_active` report parser attachment and highlight state
+   separately. Null `parser_attached` means attachment is unknown (for
+   example a wrapped parser accessor), never proof that no parser is
+   attached, and the probe never creates one.
 3. **Resolve groups and shared colors.** Call `theme_get_highlight` with a
    bounded `names` list to inspect raw definitions, link chains, resolved
    foreground/background/special colors, text styles and separate terminal

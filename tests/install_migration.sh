@@ -137,6 +137,8 @@ if grep -q 'nvim-mcp\|NVIM_MCP' "$unit"; then fail "unit contains old identifier
 [ -f "$home/.local/bin/nvim-pilot" ] || fail "new binary not installed"
 grep -q "systemctl --user enable nvim-pilot.service" "$home/log" || fail "new service not enabled"
 if grep -q 'nvim-mcp' "$home/log"; then fail "fresh install touched nvim-mcp"; fi
+grep -q "nvim-pilot service status" "$home/install.out" || fail "print_info lacks service status hint"
+grep -q "nvim-pilot service restart" "$home/install.out" || fail "print_info lacks service restart hint"
 ok "fresh install creates only new systemd service"
 
 printf 'n\n' | PATH="$stub:$PATH" HOME="$home" STUB_STATE="$home/state" \

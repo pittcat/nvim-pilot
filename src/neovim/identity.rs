@@ -90,6 +90,88 @@ struct ProbeResult {
     version: Option<String>,
 }
 
+/// Local-only process liveness and start-time fingerprint used to detect
+/// confirmed process exit or PID reuse. Never interpreted for remote targets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProcessEvidence {
+    pub pid_alive: bool,
+    pub start_marker: Option<String>,
+}
+
+/// Probe local process state without sending any signal (signal 0 check).
+pub fn probe_local_process(pid: u64) -> LocalProcessEvidence {
+    #[cfg(unix)]
+    {
+        if pid == 0 || pid > i32::MAX as u64 {
+            return LocalProcessEvidence {
+                pid_alive: false,
+                start_marker: None,
+            };
+        }
+        let sig_ok = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+        let exists = if sig_ok {
+            true
+        } else {
+            std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+        };
+        if !exists {
+            return LocalProcessEvidence {
+                pid_alive: false,
+                start_marker: None,
+            };
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                && let Some(close) = stat.rfind(')')
+            {
+                let fields: Vec<&str> = stat[close + 1..].split_whitespace().collect();
+                // fields[0] is field 3 (state); fields[19] is field 22 (starttime).
+                let state = fields.first().copied().unwrap_or("");
+                let alive = !matches!(state, "Z" | "X");
+                return LocalProcessEvidence {
+                    pid_alive: alive,
+                    start_marker: fields.get(19).map(|start| format!("proc-start:{start}")),
+                };
+            }
+        }
+
+        let mut cmd = std::process::Command::new("ps");
+        cmd.args(["-o", "lstart=,stat=", "-p", &pid.to_string()]);
+        cmd.env("LC_ALL", "C");
+        if let Ok(output) = cmd.output()
+            && output.status.success()
+        {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let line = text.lines().next().unwrap_or("").trim_end();
+            if line.len() >= 24 {
+                let marker = line[..24].to_string();
+                let stat = line[24..].split_whitespace().next().unwrap_or("");
+                let alive = !stat.starts_with('Z') && !stat.starts_with('X');
+                return LocalProcessEvidence {
+                    pid_alive: alive,
+                    start_marker: Some(format!("ps-start:{marker}")),
+                };
+            }
+        }
+
+        LocalProcessEvidence {
+            pid_alive: true,
+            start_marker: None,
+        }
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        LocalProcessEvidence {
+            pid_alive: true,
+            start_marker: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +220,23 @@ mod tests {
             version: None,
         };
         assert!(!local.is_same_instance(&remote));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_process_probe_distinguishes_live_and_reaped_process() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = u64::from(child.id());
+        let live = probe_local_process(pid);
+        assert!(live.pid_alive);
+        assert!(live.start_marker.is_some());
+        child.kill().expect("kill");
+        child.wait().expect("reap");
+        let dead = probe_local_process(pid);
+        assert!(!dead.pid_alive);
     }
 
     #[test]

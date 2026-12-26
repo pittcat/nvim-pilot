@@ -12,7 +12,10 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use dashmap::DashMap;
-use rmcp::ErrorData as McpError;
+use rmcp::{
+    ErrorData as McpError,
+    model::{CallToolResult, Content},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, watch};
@@ -23,7 +26,6 @@ use crate::neovim::NeovimError;
 use crate::server::core::{ConnectionRecord, SharedNeovimClient};
 use crate::server::debug::recording::drain_for_exec_lua_session;
 use crate::server::debug::session::DebugSession;
-use crate::server::lua_tools::convert_nvim_value_to_json;
 use crate::server::tools::interpret_editor_mode;
 
 /// Maximum records retained per MCP session.
@@ -93,6 +95,14 @@ impl ResultFormat {
             _ => None,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ResultFormat::Auto => "auto",
+            ResultFormat::Debug => "debug",
+            ResultFormat::Json => "json",
+        }
+    }
 }
 
 /// Lifecycle state exposed for one execution.
@@ -136,6 +146,7 @@ pub struct ExecutionSnapshot {
     pub fallback_reason: Option<String>,
     pub error: Option<Value>,
     pub error_type: Option<String>,
+    pub extra: Option<Value>,
     pub terminal_at: Option<Instant>,
 }
 
@@ -150,6 +161,7 @@ pub(crate) struct SnapshotInner {
     fallback_reason: Option<String>,
     error: Option<Value>,
     error_type: Option<String>,
+    extra: Option<Value>,
     terminal_at: Option<Instant>,
 }
 
@@ -198,6 +210,7 @@ impl ExecutionRecord {
             fallback_reason: None,
             error: None,
             error_type: None,
+            extra: None,
             terminal_at: None,
         };
         let initial = ExecutionSnapshot {
@@ -214,6 +227,7 @@ impl ExecutionRecord {
             fallback_reason: None,
             error: None,
             error_type: None,
+            extra: None,
             terminal_at: None,
         };
         let (tx, _) = watch::channel(initial);
@@ -282,6 +296,7 @@ impl ExecutionRecord {
             fallback_reason: inner.fallback_reason.clone(),
             error: inner.error.clone(),
             error_type: inner.error_type.clone(),
+            extra: inner.extra.clone(),
             terminal_at: inner.terminal_at,
         }
     }
@@ -490,6 +505,7 @@ impl ExecutionRecord {
         inner.result = None;
         inner.result_format = None;
         inner.fallback_reason = None;
+        inner.extra = None;
         inner.action = json!({
             "attempted": false,
             "performed": false,
@@ -532,6 +548,16 @@ impl ExecutionRecord {
         }
         if let Some(error_type) = snapshot.error_type {
             payload["error_type"] = json!(error_type);
+        }
+        if let Some(extra) = snapshot.extra.as_ref().and_then(Value::as_object) {
+            for (key, value) in extra {
+                if !matches!(
+                    key.as_str(),
+                    "status" | "execution_id" | "connection_id" | "generation" | "revision"
+                ) {
+                    payload[key] = value.clone();
+                }
+            }
         }
         if snapshot.terminal_at.is_some() {
             payload["terminal"] = json!(true);
@@ -941,7 +967,8 @@ async fn run_execution(task: ExecutionTask) {
         return;
     }
 
-    let call = client.execute_lua_bounded(&code, Vec::new(), remaining);
+    let call =
+        client.execute_lua_bounded(EXEC_LUA_BOOTSTRAP, exec_lua_args(&code, format), remaining);
     tokio::pin!(call);
     let result = tokio::select! {
         biased;
@@ -956,16 +983,17 @@ async fn run_execution(task: ExecutionTask) {
     };
 
     match result {
-        Ok(value) => {
+        Ok(raw_value) => {
             drain_for_exec_lua_session(&debug_session, &record.connection_id, &client).await;
-            match format_result(&value, format) {
-                Ok(formatted) => {
-                    if serialized_fits(&formatted.value, MAX_RESULT_BYTES) {
+            match decode_exec_lua_result(&raw_value) {
+                Ok(UserExecOutcome::Success(success)) => {
+                    if serialized_fits(&success.result, MAX_RESULT_BYTES) {
                         registry.complete(&record, |inner| {
                             inner.status = ExecutionStatus::Succeeded;
-                            inner.result = Some(formatted.value);
-                            inner.result_format = formatted.result_format.map(str::to_string);
-                            inner.fallback_reason = formatted.fallback_reason.map(str::to_string);
+                            inner.result = Some(success.result.clone());
+                            inner.result_format = success.result_format.map(str::to_string);
+                            inner.fallback_reason = success.fallback_reason.clone();
+                            inner.extra = Some(success.extra_map());
                             inner.error = None;
                             inner.error_type = None;
                         });
@@ -975,6 +1003,7 @@ async fn run_execution(task: ExecutionTask) {
                             inner.result = None;
                             inner.result_format = None;
                             inner.fallback_reason = None;
+                            inner.extra = None;
                             inner.error = Some(json!({
                                 "error_type": "result_too_large",
                                 "message": format!("the serialized result exceeded {MAX_RESULT_BYTES} bytes and was not retained"),
@@ -983,6 +1012,11 @@ async fn run_execution(task: ExecutionTask) {
                             inner.error_type = Some("result_too_large".to_string());
                         });
                     }
+                }
+                Ok(UserExecOutcome::Failure(failure)) => {
+                    registry.complete(&record, |inner| {
+                        apply_failure_terminal(inner, &failure);
+                    });
                 }
                 Err(message) => {
                     registry.complete(&record, |inner| {
@@ -1512,6 +1546,10 @@ fn set_terminal(
     message: &str,
 ) {
     inner.status = status;
+    inner.result = None;
+    inner.result_format = None;
+    inner.fallback_reason = None;
+    inner.extra = None;
     inner.error = Some(json!({
         "error_type": error_type,
         "message": message,
@@ -1530,67 +1568,265 @@ fn bounded_message(message: &str, max_bytes: usize) -> String {
     format!("{}…[truncated]", &message[..end])
 }
 
+pub(crate) fn apply_failure_terminal(inner: &mut SnapshotInner, failure: &ExecFailure) {
+    inner.status = failure.status;
+    inner.result = None;
+    inner.result_format = None;
+    inner.fallback_reason = failure.fallback_reason.clone();
+    inner.error = Some(failure.error_object());
+    inner.error_type = Some(failure.error_type.clone());
+    inner.extra = Some(failure.extra_map());
+}
+
+pub(crate) fn exec_lua_call_result(
+    payload: &Value,
+    is_error: bool,
+) -> Result<CallToolResult, McpError> {
+    let mut result = CallToolResult::success(vec![Content::json(payload)?]);
+    result.is_error = Some(is_error);
+    result.structured_content = Some(payload.clone());
+    Ok(result)
+}
+
 fn serialized_fits(value: &Value, max_bytes: usize) -> bool {
     serde_json::to_vec(value)
         .map(|bytes| bytes.len() <= max_bytes)
         .unwrap_or(false)
 }
 
-/// One formatted RPC value plus optional automatic-fallback metadata.
+/// Bootstrap Lua chunk shared by direct and monitored user `exec_lua`.
+/// Receives `(code, format)` via RPC args and returns one safe JSON string.
+pub const EXEC_LUA_BOOTSTRAP: &str = include_str!("lua/exec_lua.lua");
+
+pub fn exec_lua_args(code: &str, format: ResultFormat) -> Vec<rmpv::Value> {
+    vec![
+        rmpv::Value::from(code.to_string()),
+        rmpv::Value::from(format.as_str()),
+    ]
+}
+
+/// Successful user execution outcome decoded from the bootstrap JSON string.
 #[derive(Debug, Clone, PartialEq)]
-pub struct FormattedResult {
-    pub value: Value,
+pub struct ExecSuccess {
+    pub result: Value,
     pub result_format: Option<&'static str>,
-    pub fallback_reason: Option<&'static str>,
+    pub fallback_reason: Option<String>,
+    pub path: Option<String>,
+    pub value_type: Option<String>,
+    pub truncated: Option<bool>,
 }
 
-/// Convert one original RPC value using the same formats for legacy and
-/// monitored `exec_lua`. Automatic mode keeps the original RPC value for a
-/// Debug fallback when JSON conversion fails; strict JSON returns the error.
-pub fn format_result(value: &rmpv::Value, format: ResultFormat) -> Result<FormattedResult, String> {
-    match format {
-        ResultFormat::Debug => Ok(FormattedResult {
-            value: json!(format!("{:?}", value)),
-            result_format: None,
-            fallback_reason: None,
-        }),
-        ResultFormat::Json => convert_nvim_value_to_json(value.clone())
-            .map(|value| FormattedResult {
-                value,
-                result_format: None,
-                fallback_reason: None,
-            })
-            .map_err(|error| format!("Failed to convert Lua result to JSON: {error}")),
-        ResultFormat::Auto => match convert_nvim_value_to_json(value.clone()) {
-            Ok(value) => Ok(FormattedResult {
-                value,
-                result_format: None,
-                fallback_reason: None,
-            }),
-            Err(error) => Ok(FormattedResult {
-                value: json!(format!("{:?}", value)),
-                result_format: Some("debug"),
-                fallback_reason: Some(fallback_reason(&error)),
-            }),
-        },
+impl ExecSuccess {
+    pub fn extra_map(&self) -> Value {
+        let mut map = serde_json::Map::new();
+        if let Some(path) = &self.path {
+            map.insert("path".to_string(), json!(path));
+        }
+        if let Some(vtype) = &self.value_type {
+            map.insert("type".to_string(), json!(vtype));
+        }
+        if let Some(truncated) = self.truncated {
+            map.insert("truncated".to_string(), json!(truncated));
+        }
+        Value::Object(map)
+    }
+
+    pub fn direct_payload(&self) -> Value {
+        let mut payload = json!({ "result": self.result });
+        if let Some(result_format) = self.result_format {
+            payload["result_format"] = json!(result_format);
+        }
+        if let Some(reason) = &self.fallback_reason {
+            payload["fallback_reason"] = json!(reason);
+        }
+        if let Some(extra) = self.extra_map().as_object() {
+            for (key, value) in extra {
+                payload[key] = value.clone();
+            }
+        }
+        payload
     }
 }
 
-/// Finite category for an automatic conversion fallback; never includes the
-/// original value.
-fn fallback_reason(error: &NeovimError) -> &'static str {
-    let NeovimError::Api(message) = error else {
-        return "conversion_error";
+/// Script or encoding failure outcome shared by direct and monitored paths.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExecFailure {
+    pub error_type: String,
+    pub status: ExecutionStatus,
+    pub message: String,
+    pub line: Option<i64>,
+    pub traceback: Option<String>,
+    pub executed: bool,
+    pub side_effects: String,
+    pub fallback_reason: Option<String>,
+    pub path: Option<String>,
+    pub value_type: Option<String>,
+    pub hint: Option<Value>,
+}
+
+impl ExecFailure {
+    fn stage(&self) -> &'static str {
+        match self.error_type.as_str() {
+            "syntax_precheck" => "compile",
+            "result_encoding" => "encode",
+            _ => "runtime",
+        }
+    }
+
+    fn recovery_note(&self) -> &'static str {
+        match self.error_type.as_str() {
+            "syntax_precheck" => {
+                "Fix the Lua syntax and call again explicitly; the script never ran and produced no side effects."
+            }
+            "result_encoding" => {
+                "The chunk already ran and returned; only result encoding failed. Inspect state with an explicit call or format debug/auto; never replay the original script automatically."
+            }
+            _ => {
+                "The script started and failed partway through; earlier side effects remain in Neovim. Inspect current state before acting and never replay automatically."
+            }
+        }
+    }
+
+    pub fn error_object(&self) -> Value {
+        let mut error = json!({
+            "error_type": self.error_type,
+            "message": self.message,
+        });
+        if let Some(hint) = &self.hint {
+            error["hint"] = hint.clone();
+        }
+        error
+    }
+
+    pub fn extra_map(&self) -> Value {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "line".to_string(),
+            self.line.map(Value::from).unwrap_or(Value::Null),
+        );
+        map.insert("executed".to_string(), json!(self.executed));
+        map.insert("side_effects".to_string(), json!(self.side_effects));
+        map.insert("stage".to_string(), json!(self.stage()));
+        map.insert("auto_retry".to_string(), json!(false));
+        map.insert("recovery_note".to_string(), json!(self.recovery_note()));
+        if let Some(tb) = &self.traceback {
+            map.insert("traceback".to_string(), json!(tb));
+        }
+        if let Some(path) = &self.path {
+            map.insert("path".to_string(), json!(path));
+        }
+        if let Some(vtype) = &self.value_type {
+            map.insert("type".to_string(), json!(vtype));
+        }
+        if let Some(hint) = &self.hint {
+            map.insert("hint".to_string(), hint.clone());
+        }
+        Value::Object(map)
+    }
+
+    pub fn direct_payload(&self) -> Value {
+        let mut payload = json!({
+            "error_type": self.error_type,
+            "message": self.message,
+            "error": self.error_object(),
+        });
+        if let Some(extra) = self.extra_map().as_object() {
+            for (key, value) in extra {
+                payload[key] = value.clone();
+            }
+        }
+        if let Some(reason) = &self.fallback_reason {
+            payload["fallback_reason"] = json!(reason);
+        }
+        payload
+    }
+}
+
+pub(crate) fn exec_outcome_is_error(snapshot: &ExecutionSnapshot) -> bool {
+    matches!(
+        snapshot.status,
+        ExecutionStatus::LuaError | ExecutionStatus::ConversionFailed
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum UserExecOutcome {
+    Success(ExecSuccess),
+    Failure(ExecFailure),
+}
+
+/// Decode the bootstrap's single JSON string without re-running Lua.
+pub fn decode_exec_lua_result(raw: &rmpv::Value) -> Result<UserExecOutcome, String> {
+    let text = raw
+        .as_str()
+        .ok_or_else(|| "exec_lua bootstrap returned a non-string RPC value".to_string())?;
+    let envelope: Value = serde_json::from_str(text)
+        .map_err(|e| format!("exec_lua bootstrap returned invalid JSON: {e}"))?;
+    let ok = envelope
+        .get("ok")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| "exec_lua bootstrap envelope is missing boolean ok".to_string())?;
+    let opt_string = |key: &str| {
+        envelope
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
     };
-    match message.as_str() {
-        "Binary values not supported" => "binary_value",
-        "Invalid UTF-8 string" | "Invalid UTF-8 key" => "invalid_utf8",
-        "Map keys must be strings" => "non_string_key",
-        "Invalid float value" => "non_finite_float",
-        "Integer value out of range" => "integer_out_of_range",
-        "Extension values not supported" => "extension_value",
-        _ => "conversion_error",
+    if ok {
+        let result_format = match envelope.get("result_format").and_then(Value::as_str) {
+            Some("debug") => Some("debug"),
+            _ => None,
+        };
+        return Ok(UserExecOutcome::Success(ExecSuccess {
+            result: envelope.get("result").cloned().unwrap_or(Value::Null),
+            result_format,
+            fallback_reason: opt_string("fallback_reason"),
+            path: opt_string("path"),
+            value_type: opt_string("type"),
+            truncated: envelope.get("truncated").and_then(Value::as_bool),
+        }));
     }
+
+    let raw_type = opt_string("error_type").unwrap_or_else(|| "runtime_error".to_string());
+    let error_type = match raw_type.as_str() {
+        "syntax_precheck" | "runtime_error" | "result_encoding" => raw_type,
+        _ => "runtime_error".to_string(),
+    };
+    let message = opt_string("message").unwrap_or_else(|| "Lua execution failed".to_string());
+    let executed = envelope
+        .get("executed")
+        .and_then(Value::as_bool)
+        .unwrap_or(error_type != "syntax_precheck");
+    let side_effects = opt_string("side_effects").unwrap_or_else(|| {
+        if error_type == "syntax_precheck" {
+            "none".to_string()
+        } else {
+            "partial_possible".to_string()
+        }
+    });
+    let hint = if error_type == "runtime_error" {
+        lua_module_load_hint(&message)
+    } else {
+        None
+    };
+    let status = if error_type == "result_encoding" {
+        ExecutionStatus::ConversionFailed
+    } else {
+        ExecutionStatus::LuaError
+    };
+    Ok(UserExecOutcome::Failure(ExecFailure {
+        error_type,
+        status,
+        message,
+        line: envelope.get("line").and_then(Value::as_i64),
+        traceback: opt_string("traceback"),
+        executed,
+        side_effects,
+        fallback_reason: opt_string("fallback_reason"),
+        path: opt_string("path"),
+        value_type: opt_string("type"),
+        hint,
+    }))
 }
 
 fn unix_ms() -> u64 {
@@ -2044,149 +2280,169 @@ mod tests {
 
     #[test]
     fn test_result_format_and_size_limit_helpers() {
-        let map = rmpv::Value::Map(vec![(rmpv::Value::from("n"), rmpv::Value::from(7))]);
-        let debug = format_result(&map, ResultFormat::Debug).expect("debug format");
-        assert!(
-            debug
-                .value
-                .as_str()
-                .is_some_and(|text| text.contains("Map"))
-        );
-        assert!(debug.result_format.is_none());
-        assert!(debug.fallback_reason.is_none());
-        let json_value = format_result(&map, ResultFormat::Json).expect("json format");
-        assert_eq!(json_value.value, json!({"n": 7}));
-        let auto_value = format_result(&map, ResultFormat::Auto).expect("auto format");
-        assert_eq!(auto_value.value, json!({"n": 7}));
-        assert!(auto_value.result_format.is_none());
-        assert!(auto_value.fallback_reason.is_none());
+        let success = |value: serde_json::Value| {
+            let env = json!({ "ok": true, "result": value });
+            let raw = rmpv::Value::from(serde_json::to_string(&env).unwrap());
+            match decode_exec_lua_result(&raw).expect("decode") {
+                UserExecOutcome::Success(s) => s,
+                other => panic!("expected success, got {other:?}"),
+            }
+        };
 
-        // Primitives, arrays, nested maps and nil keep JSON semantics in auto.
-        for (raw, expected) in [
-            (rmpv::Value::from("line1\nline2"), json!("line1\nline2")),
-            (rmpv::Value::from(true), json!(true)),
+        for (raw_val, expected) in [
+            (json!(42), json!(42)),
+            (json!(false), json!(false)),
+            (Value::Null, Value::Null),
+            (json!([]), json!([])),
+            (json!({}), json!({})),
             (
-                rmpv::Value::Array(vec![rmpv::Value::from(1), rmpv::Value::from("x")]),
-                json!([1, "x"]),
+                json!({"n": 7, "list": [1, "x"]}),
+                json!({"n": 7, "list": [1, "x"]}),
             ),
-            (
-                rmpv::Value::Map(vec![(
-                    rmpv::Value::from("health"),
-                    rmpv::Value::Map(vec![(
-                        rmpv::Value::from("backend"),
-                        rmpv::Value::from("s2t"),
-                    )]),
-                )]),
-                json!({"health": {"backend": "s2t"}}),
-            ),
-            (rmpv::Value::Nil, Value::Null),
         ] {
-            let result = format_result(&raw, ResultFormat::Auto).expect("auto value");
-            assert_eq!(result.value, expected);
-            assert!(result.result_format.is_none());
-            assert!(result.fallback_reason.is_none());
+            let decoded = success(raw_val);
+            assert_eq!(decoded.result, expected);
+            assert!(decoded.result_format.is_none());
+            assert!(decoded.fallback_reason.is_none());
+            assert_eq!(decoded.direct_payload()["result"], expected);
         }
 
-        // Conversion failures: strict JSON errors; auto keeps Debug text with
-        // a finite reason and never includes the original value.
-        let binary = rmpv::Value::Binary(vec![1, 2, 3]);
-        let strict = format_result(&binary, ResultFormat::Json).expect_err("strict json");
-        assert!(strict.contains("Failed to convert Lua result to JSON"));
-        let fallback = format_result(&binary, ResultFormat::Auto).expect("auto fallback");
+        // Auto fallback keeps bounded debug text, reason and path/type metadata.
+        let auto_env = json!({
+            "ok": true,
+            "result": "{\n u = \"<userdata>\"\n}",
+            "result_format": "debug",
+            "fallback_reason": "userdata_value",
+            "path": "result.u",
+            "type": "userdata",
+            "truncated": false,
+        });
+        let raw = rmpv::Value::from(serde_json::to_string(&auto_env).unwrap());
+        let UserExecOutcome::Success(fallback) = decode_exec_lua_result(&raw).unwrap() else {
+            panic!("expected success fallback");
+        };
         assert_eq!(fallback.result_format, Some("debug"));
-        assert_eq!(fallback.fallback_reason, Some("binary_value"));
-        assert!(
-            fallback
-                .value
-                .as_str()
-                .is_some_and(|text| text.contains("Binary"))
-        );
-        let debug_binary = format_result(&binary, ResultFormat::Debug).expect("debug");
-        assert_eq!(fallback.value, debug_binary.value);
-        assert!(debug_binary.result_format.is_none());
+        assert_eq!(fallback.fallback_reason.as_deref(), Some("userdata_value"));
+        assert_eq!(fallback.path.as_deref(), Some("result.u"));
+        assert_eq!(fallback.value_type.as_deref(), Some("userdata"));
+        let fp = fallback.direct_payload();
+        assert_eq!(fp["path"], "result.u");
+        assert_eq!(fp["type"], "userdata");
 
-        // Invalid UTF-8 strings and keys, non-string keys, non-finite floats
-        // and extension values each have a distinct finite category.
-        assert_eq!(
-            fallback_reason(&NeovimError::Api("Invalid UTF-8 string".to_string())),
-            "invalid_utf8"
-        );
-        assert_eq!(
-            fallback_reason(&NeovimError::Api("Invalid UTF-8 key".to_string())),
-            "invalid_utf8"
-        );
-        assert_eq!(
-            fallback_reason(&NeovimError::Api("Integer value out of range".to_string())),
-            "integer_out_of_range"
-        );
-        let non_string_key = rmpv::Value::Map(vec![(rmpv::Value::from(1), rmpv::Value::from(2))]);
-        assert_eq!(
-            format_result(&non_string_key, ResultFormat::Auto)
-                .expect("auto")
-                .fallback_reason,
-            Some("non_string_key")
-        );
-        let non_finite = rmpv::Value::F64(f64::NAN);
-        assert_eq!(
-            format_result(&non_finite, ResultFormat::Auto)
-                .expect("auto")
-                .fallback_reason,
-            Some("non_finite_float")
-        );
-        let extension = rmpv::Value::Ext(1, vec![2]);
-        assert_eq!(
-            format_result(&extension, ResultFormat::Auto)
-                .expect("auto")
-                .fallback_reason,
-            Some("extension_value")
-        );
-        assert!(format_result(&extension, ResultFormat::Json).is_err());
+        // Strict json result_encoding failure decodes to ConversionFailed.
+        let enc_env = json!({
+            "ok": false,
+            "error_type": "result_encoding",
+            "message": "chunk returned, encoding failed at result[2]",
+            "line": Value::Null,
+            "fallback_reason": "non_string_key",
+            "path": "result[2]",
+            "type": "number",
+        });
+        let raw = rmpv::Value::from(serde_json::to_string(&enc_env).unwrap());
+        let UserExecOutcome::Failure(enc) = decode_exec_lua_result(&raw).unwrap() else {
+            panic!("expected encoding failure");
+        };
+        assert_eq!(enc.status, ExecutionStatus::ConversionFailed);
+        assert_eq!(enc.error_type, "result_encoding");
+        assert_eq!(enc.path.as_deref(), Some("result[2]"));
+        assert_eq!(enc.fallback_reason.as_deref(), Some("non_string_key"));
+        assert_eq!(enc.side_effects, "partial_possible");
+        assert!(enc.hint.is_none());
+        let ep = enc.direct_payload();
+        assert_eq!(ep["error_type"], "result_encoding");
+        assert_eq!(ep["error"]["error_type"], "result_encoding");
 
-        assert!(serialized_fits(&json_value.value, MAX_RESULT_BYTES));
+        // Runtime module-load failure carries hint; syntax error never does.
+        let rt_env = json!({
+            "ok": false,
+            "error_type": "runtime_error",
+            "message": "exec_lua:2: loop or previous error loading module 'broken_mod'",
+            "line": 2,
+            "traceback": "trace",
+            "side_effects": "partial_possible",
+        });
+        let raw = rmpv::Value::from(serde_json::to_string(&rt_env).unwrap());
+        let UserExecOutcome::Failure(rt) = decode_exec_lua_result(&raw).unwrap() else {
+            panic!("expected runtime failure");
+        };
+        assert_eq!(rt.line, Some(2));
+        assert_eq!(rt.hint.as_ref().unwrap()["type"], LUA_MODULE_LOAD_FAILED);
+        assert_eq!(rt.hint.as_ref().unwrap()["module"], "broken_mod");
+
+        let syn_env = json!({
+            "ok": false,
+            "error_type": "syntax_precheck",
+            "message": "exec_lua:1: syntax error",
+            "line": 1,
+            "side_effects": "none",
+            "executed": false,
+        });
+        let raw = rmpv::Value::from(serde_json::to_string(&syn_env).unwrap());
+        let UserExecOutcome::Failure(syn) = decode_exec_lua_result(&raw).unwrap() else {
+            panic!("expected syntax failure");
+        };
+        assert_eq!(syn.side_effects, "none");
+        assert!(!syn.executed);
+        assert!(syn.hint.is_none());
+
+        assert!(decode_exec_lua_result(&rmpv::Value::Nil).is_err());
+        assert!(decode_exec_lua_result(&rmpv::Value::from("not json")).is_err());
+
+        assert!(serialized_fits(&json!(1), MAX_RESULT_BYTES));
         let huge = Value::String("x".repeat(MAX_RESULT_BYTES + 1));
         assert!(!serialized_fits(&huge, MAX_RESULT_BYTES));
         let exact = Value::String("x".repeat(MAX_RESULT_BYTES - 2));
-        let exact_bytes = serde_json::to_vec(&exact).expect("serialize exact");
-        assert_eq!(exact_bytes.len(), MAX_RESULT_BYTES);
+        assert_eq!(serde_json::to_vec(&exact).unwrap().len(), MAX_RESULT_BYTES);
         assert!(serialized_fits(&exact, MAX_RESULT_BYTES));
+    }
 
-        // The 1 MiB boundary applies to the Debug fallback value itself.
-        let base = rmpv::Value::Map(vec![
-            (rmpv::Value::from(1), rmpv::Value::from(2)),
-            (rmpv::Value::from("pad"), rmpv::Value::from("")),
-        ]);
-        let base_fallback = format_result(&base, ResultFormat::Auto).expect("fallback");
-        assert_eq!(base_fallback.result_format, Some("debug"));
-        assert_eq!(base_fallback.fallback_reason, Some("non_string_key"));
-        let base_len = serde_json::to_vec(&base_fallback.value)
-            .expect("serialize base fallback")
-            .len();
-        let pad = MAX_RESULT_BYTES - base_len;
-        let exact_raw = rmpv::Value::Map(vec![
-            (rmpv::Value::from(1), rmpv::Value::from(2)),
-            (rmpv::Value::from("pad"), rmpv::Value::from("x".repeat(pad))),
-        ]);
-        let exact_fallback = format_result(&exact_raw, ResultFormat::Auto).expect("fallback");
-        assert_eq!(exact_fallback.result_format, Some("debug"));
-        assert_eq!(
-            serde_json::to_vec(&exact_fallback.value).unwrap().len(),
-            MAX_RESULT_BYTES
-        );
-        assert!(serialized_fits(&exact_fallback.value, MAX_RESULT_BYTES));
+    #[test]
+    fn test_failure_snapshot_extra_fields_merge_and_clear_on_unavailable() {
+        let registry = ExecutionRegistry::new();
+        let now = Instant::now();
+        let record = registry
+            .reserve(
+                "c1",
+                1,
+                InteractionMode::Observe,
+                now,
+                Duration::from_secs(30),
+            )
+            .expect("reserve");
+        let failure = ExecFailure {
+            error_type: "runtime_error".to_string(),
+            status: ExecutionStatus::LuaError,
+            message: "exec_lua:2: boom".to_string(),
+            line: Some(2),
+            traceback: Some("tb text".to_string()),
+            executed: true,
+            side_effects: "partial_possible".to_string(),
+            fallback_reason: None,
+            path: None,
+            value_type: None,
+            hint: None,
+        };
+        let snap = registry.complete(&record, |inner| apply_failure_terminal(inner, &failure));
+        let payload = record.response_payload(snap);
+        assert_eq!(payload["status"], "lua_error");
+        assert_eq!(payload["error_type"], "runtime_error");
+        assert_eq!(payload["line"], 2);
+        assert_eq!(payload["traceback"], "tb text");
+        assert_eq!(payload["side_effects"], "partial_possible");
+        assert_eq!(payload["auto_retry"], false);
+        assert_eq!(payload["error"]["message"], "exec_lua:2: boom");
+        assert!(exec_outcome_is_error(&record.snapshot()));
+        assert!(list_safe(&record.list_entry()));
 
-        let over_raw = rmpv::Value::Map(vec![
-            (rmpv::Value::from(1), rmpv::Value::from(2)),
-            (
-                rmpv::Value::from("pad"),
-                rmpv::Value::from("x".repeat(pad + 1)),
-            ),
-        ]);
-        let over_fallback = format_result(&over_raw, ResultFormat::Auto).expect("fallback");
-        assert_eq!(over_fallback.result_format, Some("debug"));
-        assert_eq!(
-            serde_json::to_vec(&over_fallback.value).unwrap().len(),
-            MAX_RESULT_BYTES + 1
-        );
-        assert!(!serialized_fits(&over_fallback.value, MAX_RESULT_BYTES));
+        let snap = record.mark_unavailable("replaced");
+        let cleared = record.response_payload(snap);
+        assert_eq!(cleared["status"], "unavailable");
+        assert!(cleared.get("traceback").is_none());
+        assert!(cleared.get("line").is_none());
+    }
+
+    fn list_safe(entry: &Value) -> bool {
+        entry.get("traceback").is_none() && entry.get("result").is_none()
     }
 }

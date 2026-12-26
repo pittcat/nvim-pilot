@@ -2279,3 +2279,51 @@ async fn test_fast_mode_probe_timeout_does_not_break_later_probe_or_hide_disconn
     assert_eq!(error.kind(), "connection_lost", "{error}");
     let _ = busy.await;
 }
+
+#[tokio::test]
+#[traced_test]
+async fn test_u3_wrapper_transports_safe_string_while_raw_execute_lua_stays_raw() {
+    use crate::server::execution::{EXEC_LUA_BOOTSTRAP, ResultFormat, exec_lua_args};
+
+    let ipc = generate_random_ipc_path();
+    let (client, _guard) = setup_auto_connected_client_ipc(&ipc).await;
+
+    let code = "vim.g.__u3_raw_count = (vim.g.__u3_raw_count or 0) + 1; return { ok = true, n = vim.g.__u3_raw_count }";
+    for expected_n in [1, 2] {
+        let raw = client
+            .execute_lua_bounded(
+                EXEC_LUA_BOOTSTRAP,
+                exec_lua_args(code, ResultFormat::Auto),
+                std::time::Duration::from_secs(5),
+            )
+            .await
+            .expect("wrapper RPC");
+        let text = raw
+            .as_str()
+            .expect("wrapper returns a single msgpack string");
+        let env: serde_json::Value = serde_json::from_str(text).expect("wrapper JSON");
+        assert_eq!(env["ok"], serde_json::json!(true), "{env}");
+        assert_eq!(env["result"]["n"], serde_json::json!(expected_n), "{env}");
+    }
+
+    // Unencodable userdata result still crosses RPC as a safe string (never codec failure).
+    let raw = client
+        .execute_lua_bounded(
+            EXEC_LUA_BOOTSTRAP,
+            exec_lua_args("return io.stdout", ResultFormat::Json),
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("wrapper encodes failure to string");
+    let env: serde_json::Value = serde_json::from_str(raw.as_str().unwrap()).unwrap();
+    assert_eq!(env["ok"], serde_json::json!(false));
+    assert_eq!(env["error_type"], serde_json::json!("result_encoding"));
+    assert_eq!(env["fallback_reason"], serde_json::json!("userdata_value"));
+
+    // Internal raw execute_lua keeps native msgpack return types unchanged.
+    let native = client
+        .execute_lua("return vim.g.__u3_raw_count + 0")
+        .await
+        .expect("raw execute_lua");
+    assert_eq!(native, rmpv::Value::from(2));
+}

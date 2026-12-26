@@ -29,8 +29,19 @@ pub const CACHE_TTL: Duration = Duration::from_secs(60);
 pub const DEFAULT_PAGE_LIMIT: usize = 50;
 pub const MAX_PAGE_LIMIT: usize = 200;
 
-const LUA_DIAGNOSIS: &str = include_str!("lua/debug/diagnosis.lua");
-const TOPICS: [&str; 6] = ["keymap", "option", "command", "plugin", "autocmd", "lsp"];
+const LUA_DIAGNOSIS: &str = concat!(
+    include_str!("lua/treesitter_probe.lua"),
+    include_str!("lua/debug/diagnosis.lua")
+);
+const TOPICS: [&str; 7] = [
+    "keymap",
+    "option",
+    "command",
+    "plugin",
+    "autocmd",
+    "lsp",
+    "treesitter",
+];
 const MODES: [&str; 8] = ["n", "i", "v", "x", "s", "o", "c", "t"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -56,10 +67,10 @@ pub struct DiagnoseRequest {
     /// Action: sample (default), expand a frozen evidence id, or page a frozen revision
     #[serde(default)]
     pub action: Option<DiagnoseAction>,
-    /// Topic: keymap, option, command, plugin, autocmd or lsp (required for sample)
+    /// Topic: keymap, option, command, plugin, autocmd, lsp or treesitter (required for sample)
     #[serde(default)]
     pub topic: Option<String>,
-    /// Topic target: keymap mode/lhs; option/command/plugin name; autocmd event; lsp buffer
+    /// Topic target: keymap mode/lhs; option/command/plugin name; autocmd event; lsp buffer; treesitter optional language/query_kind (or query) and verify_disk
     #[serde(default)]
     pub target: Option<Value>,
     /// Optional fixed scalar expectations compared against observed fields
@@ -361,6 +372,9 @@ struct ParsedTarget {
     module: Option<String>,
     event: Option<String>,
     group: Option<String>,
+    language: Option<String>,
+    query_kind: Option<Vec<String>>,
+    verify_disk: bool,
 }
 
 fn allowed_target_fields(topic: &str) -> &'static [&'static str] {
@@ -371,6 +385,14 @@ fn allowed_target_fields(topic: &str) -> &'static [&'static str] {
         "plugin" => &["name", "module", "filter"],
         "autocmd" => &["event", "group", "buffer"],
         "lsp" => &["buffer"],
+        "treesitter" => &[
+            "language",
+            "query",
+            "query_kind",
+            "buffer",
+            "window",
+            "verify_disk",
+        ],
         _ => &[],
     }
 }
@@ -409,6 +431,72 @@ fn target_string(
     }
 }
 
+fn target_bool(map: &Map<String, Value>, key: &str) -> Result<Option<bool>, McpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(invalid_params(format!("target.{key} must be a boolean"))),
+    }
+}
+
+fn ts_safe_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn parse_ts_query_kinds(map: &Map<String, Value>) -> Result<Option<Vec<String>>, McpError> {
+    let qk = map.get("query_kind").filter(|v| !v.is_null());
+    let q = map.get("query").filter(|v| !v.is_null());
+    if qk.is_some() && q.is_some() && qk != q {
+        return Err(invalid_params(
+            "target.query and target.query_kind cannot specify different values",
+        ));
+    }
+    let Some(value) = qk.or(q) else {
+        return Ok(None);
+    };
+    let mut out: Vec<String> = Vec::new();
+    match value {
+        Value::String(text) => {
+            if !ts_safe_name(text) {
+                return Err(invalid_params(
+                    "target.query_kind must be a safe query name",
+                ));
+            }
+            out.push(text.clone());
+        }
+        Value::Array(items) => {
+            if items.is_empty() || items.len() > 8 {
+                return Err(invalid_params(
+                    "target.query_kind array must contain 1..8 query names",
+                ));
+            }
+            for item in items {
+                let Some(text) = item.as_str() else {
+                    return Err(invalid_params("target.query_kind items must be strings"));
+                };
+                if !ts_safe_name(text) {
+                    return Err(invalid_params(
+                        "target.query_kind must be a safe query name",
+                    ));
+                }
+                if !out.iter().any(|existing| existing == text) {
+                    out.push(text.to_string());
+                }
+            }
+        }
+        _ => {
+            return Err(invalid_params(
+                "target.query_kind must be a string or string array",
+            ));
+        }
+    }
+    Ok(Some(out))
+}
+
 fn parse_target(topic: &str, target: Option<&Value>) -> Result<ParsedTarget, McpError> {
     let value = match target {
         Some(Value::Object(_)) => target.cloned().unwrap_or(Value::Null),
@@ -433,6 +521,9 @@ fn parse_target(topic: &str, target: Option<&Value>) -> Result<ParsedTarget, Mcp
     let mut module = None;
     let mut event = None;
     let group = target_string(map, "group", 128)?;
+    let mut language = None;
+    let mut query_kind = None;
+    let verify_disk = target_bool(map, "verify_disk")?.unwrap_or(false);
     match topic {
         "keymap" => {
             let mode_value = target_string(map, "mode", 8)?
@@ -472,6 +563,17 @@ fn parse_target(topic: &str, target: Option<&Value>) -> Result<ParsedTarget, Mcp
                 return Err(invalid_params("lsp target requires buffer"));
             }
         }
+        "treesitter" => {
+            language = target_string(map, "language", 64)?;
+            if let Some(lang) = language.as_deref()
+                && !ts_safe_name(lang)
+            {
+                return Err(invalid_params(
+                    "target.language must contain only letters, digits, _ or -",
+                ));
+            }
+            query_kind = parse_ts_query_kinds(map)?;
+        }
         _ => return Err(invalid_params(format!("unknown topic '{topic}'"))),
     }
     let canonical = serde_json::to_string(&json!({
@@ -484,6 +586,9 @@ fn parse_target(topic: &str, target: Option<&Value>) -> Result<ParsedTarget, Mcp
         "module": module,
         "event": event,
         "group": group,
+        "language": language,
+        "query_kind": query_kind,
+        "verify_disk": verify_disk,
     }))
     .unwrap_or_default();
     Ok(ParsedTarget {
@@ -497,6 +602,9 @@ fn parse_target(topic: &str, target: Option<&Value>) -> Result<ParsedTarget, Mcp
         module,
         event,
         group,
+        language,
+        query_kind,
+        verify_disk,
     })
 }
 
@@ -535,6 +643,13 @@ fn expected_fields(topic: &str) -> &'static [&'static str] {
         ],
         "autocmd" => &["matched", "pattern", "event"],
         "lsp" => &["attached", "client", "definition_available"],
+        "treesitter" => &[
+            "active_failures",
+            "unverified_queries",
+            "healthy",
+            "shadowed_count",
+            "parser_loaded",
+        ],
         _ => &[],
     }
 }
@@ -701,6 +816,7 @@ async fn raw_probe(
     client: &dyn crate::neovim::NeovimClientTrait,
     topic: &str,
     target: &ParsedTarget,
+    process_start_sec: Option<i64>,
     deadline: Instant,
 ) -> Result<RawTopic, ProbeFailure> {
     let mut gaps = Vec::new();
@@ -885,6 +1001,69 @@ async fn raw_probe(
                 "plugin": plugin_data,
                 "layers": layers_data,
             })
+        }
+        "treesitter" => {
+            let remaining_ms = remaining(deadline)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(50)
+                .clamp(50, 5000);
+            let params = json!({
+                "op": "treesitter",
+                "language": target.language,
+                "query_kind": target.query_kind,
+                "buffer": target.buffer,
+                "process_start_sec": process_start_sec,
+                "budget_ms": remaining_ms,
+            });
+            let full = match probe_until(client, LUA_DIAGNOSIS, &params, deadline).await {
+                Ok((data, _)) => data,
+                Err(ProbeFailure::Timeout) => {
+                    gaps.push(json!({"kind": "timeout", "collector": "treesitter"}));
+                    Value::Null
+                }
+                Err(error) => return Err(error),
+            };
+            if full.is_null() {
+                complete = false;
+                Value::Null
+            } else {
+                complete = full
+                    .get("complete")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let mut stable_queries = Vec::new();
+                if let Some(items) = full.get("queries").and_then(Value::as_array) {
+                    for item in items {
+                        stable_queries.push(json!({
+                            "language": item.get("language"),
+                            "query_kind": item.get("query_kind"),
+                            "source_kind": item.get("source_kind"),
+                            "live_status": item.get("live_status"),
+                            "healthy": item.get("healthy"),
+                            "query_present": item.get("query_present"),
+                            "active_file_count": item.get("active_file_count"),
+                            "shadowed_count": item.get("shadowed_count"),
+                            "active_files": item.get("active_files"),
+                            "explicit_override": item.get("explicit_override"),
+                            "file": item.get("file"),
+                            "local_line": item.get("local_line"),
+                            "column": item.get("column"),
+                            "node_name": item.get("node_name"),
+                            "error_message": item.get("error_message"),
+                            "attribution": item.get("attribution"),
+                        }));
+                    }
+                }
+                let fingerprint = json!({
+                    "parsers": full.get("parsers").cloned().unwrap_or(Value::Null),
+                    "queries": stable_queries,
+                    "shadowed_queries": full.get("shadowed_queries").cloned().unwrap_or(Value::Null),
+                    "active_failures": full.get("active_failures").cloned().unwrap_or(Value::Null),
+                    "unverified_queries": full.get("unverified_queries").cloned().unwrap_or(Value::Null),
+                });
+                extra = full;
+                fingerprint
+            }
         }
         other => {
             return Err(ProbeFailure::Error(invalid_params(format!(
@@ -1863,6 +2042,497 @@ fn build_lsp(
     raw.complete
 }
 
+fn local_process_start_epoch_sec(pid: u64) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        let output = std::process::Command::new("ps")
+            .args(["-o", "lstart=", "-p", &pid.to_string()])
+            .env("LC_ALL", "C")
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let naive =
+            chrono::NaiveDateTime::parse_from_str(text.trim(), "%a %b %e %H:%M:%S %Y").ok()?;
+        chrono::TimeZone::from_local_datetime(&chrono::Local, &naive)
+            .single()
+            .map(|dt| dt.timestamp())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+fn parser_digest_stats(candidates: &Value) -> (usize, bool) {
+    let mut digests = BTreeSet::new();
+    if let Some(items) = candidates.as_array() {
+        for item in items {
+            if let Some(d) = item.get("digest").and_then(Value::as_str) {
+                digests.insert(d.to_string());
+            }
+        }
+    }
+    (digests.len(), digests.len() > 1)
+}
+
+fn build_treesitter(
+    target: &ParsedTarget,
+    raw: &RawTopic,
+    set: &mut EvidenceSet,
+    inferred: &mut Vec<Value>,
+    unknown: &mut Vec<Value>,
+) -> bool {
+    let data = if raw.extra.is_object() && raw.extra.get("queries").is_some() {
+        &raw.extra
+    } else {
+        &raw.data
+    };
+    if data.is_null() || !data.is_object() {
+        return false;
+    }
+
+    let mut parser_entries: Vec<&Value> = data
+        .get("parsers")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().collect())
+        .unwrap_or_default();
+    parser_entries.sort_by_key(|entry| {
+        entry
+            .get("language")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    });
+
+    let mut parser_cand_ev_ids = Vec::new();
+    let mut newer_parser_ev_ids = Vec::new();
+    let mut newer_query_ev_ids = Vec::new();
+    let mut failed_query_ev_ids = Vec::new();
+    let mut all_query_ev_ids = Vec::new();
+    let mut loaded_by_lang: BTreeMap<String, bool> = BTreeMap::new();
+    let mut unverified_by_lang: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+
+    for parser in parser_entries {
+        let lang = parser.get("language").and_then(Value::as_str).unwrap_or("");
+        if lang.is_empty() {
+            continue;
+        }
+        loaded_by_lang.insert(
+            lang.to_string(),
+            parser
+                .get("loaded")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+        let candidates = parser
+            .get("parser_candidates")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
+        let (distinct_digests, differ) = parser_digest_stats(&candidates);
+        let mut lang_cand_ids = Vec::new();
+        if let Some(items) = candidates.as_array() {
+            for cand in items {
+                let canonical = cand
+                    .get("canonical_path")
+                    .or_else(|| cand.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let eid = set.add(
+                    short_id("ts_parser", &format!("{lang}|{canonical}")),
+                    "treesitter_parser_candidate",
+                    format!("candidate parser binary on runtimepath for language {lang}"),
+                    "nvim_get_runtime_file parser/<lang>.* (never loaded by probe)",
+                    json!({
+                        "language": lang,
+                        "path": cand.get("path"),
+                        "canonical_path": cand.get("canonical_path"),
+                        "runtime_index": cand.get("runtime_index"),
+                        "preferred_by_runtime": cand.get("preferred_by_runtime"),
+                        "size": cand.get("size"),
+                        "mtime_sec": cand.get("mtime_sec"),
+                        "digest": cand.get("digest"),
+                        "newer_than_process": cand.get("newer_than_process").and_then(Value::as_bool).unwrap_or(false),
+                        "loaded_in_memory": parser.get("loaded").and_then(Value::as_bool).unwrap_or(false),
+                    }),
+                    json!({
+                        "distinct_digest_count": distinct_digests,
+                        "parser_candidates_differ": differ,
+                        "digest_skipped": cand.get("digest_skipped"),
+                        "basis": "runtimepath order only; Neovim does not expose the loaded parser library path; digest is SHA-256 of base64 content",
+                    }),
+                );
+                if cand.get("newer_than_process").and_then(Value::as_bool) == Some(true) {
+                    newer_parser_ev_ids.push(eid.clone());
+                }
+                parser_cand_ev_ids.push(eid.clone());
+                lang_cand_ids.push(eid);
+            }
+        }
+        if differ {
+            inferred.push(json!({
+                "claim": format!("{lang} has {distinct_digests} distinct parser binary contents on disk runtimepath; loaded memory symbols and disk candidates are separate evidence"),
+                "evidence": lang_cand_ids,
+            }));
+        }
+
+        let memory = parser.get("memory").cloned().unwrap_or(Value::Null);
+        let loaded = parser
+            .get("loaded")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        set.add(
+            short_id("ts_memory", lang),
+            "treesitter_parser_memory",
+            if loaded {
+                format!("in-memory parser symbol evidence for loaded language {lang}")
+            } else {
+                format!("language {lang} is not loaded in memory; memory symbols unobserved")
+            },
+            if loaded { "observed" } else { "unknown" },
+            json!({
+                "language": lang,
+                "loaded": loaded,
+                "state_count": memory.get("state_count").cloned().unwrap_or(Value::Null),
+                "abi_version": memory.get("abi_version").cloned().unwrap_or(Value::Null),
+                "symbol_count": memory.get("symbol_count").cloned().unwrap_or(Value::Null),
+                "named_symbol_count": memory.get("named_symbol_count").cloned().unwrap_or(Value::Null),
+                "named_symbol_fingerprint": memory.get("named_symbol_fingerprint").cloned().unwrap_or(Value::Null),
+            }),
+            json!({
+                "named_symbols": memory.get("named_symbols").cloned().unwrap_or(Value::Null),
+                "basis": memory.get("basis"),
+            }),
+        );
+    }
+
+    let mut query_entries: Vec<&Value> = data
+        .get("queries")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().collect())
+        .unwrap_or_default();
+    query_entries.sort_by(|a, b| {
+        let la = a.get("language").and_then(Value::as_str).unwrap_or("");
+        let lb = b.get("language").and_then(Value::as_str).unwrap_or("");
+        la.cmp(lb).then_with(|| {
+            let ka = a.get("query_kind").and_then(Value::as_str).unwrap_or("");
+            let kb = b.get("query_kind").and_then(Value::as_str).unwrap_or("");
+            ka.cmp(kb)
+        })
+    });
+
+    let mut shadowed_count = 0usize;
+    let mut unverified_count = 0usize;
+    for item in query_entries {
+        let lang = item.get("language").and_then(Value::as_str).unwrap_or("");
+        let kind = item.get("query_kind").and_then(Value::as_str).unwrap_or("");
+        let source_kind = item
+            .get("source_kind")
+            .and_then(Value::as_str)
+            .unwrap_or("disk_files");
+        let live_status = item
+            .get("live_status")
+            .and_then(Value::as_str)
+            .unwrap_or("unverified");
+        let active_files = item
+            .get("active_files")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
+        if let Some(files) = active_files.as_array() {
+            for file in files {
+                let canonical = file
+                    .get("canonical_path")
+                    .or_else(|| file.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let eid = set.add(
+                    short_id("ts_qfile", &format!("{lang}|{kind}|{canonical}")),
+                    "treesitter_query_file",
+                    format!("active query file in {lang}/{kind} chain (inherits/extends preserved)"),
+                    "vim.treesitter.query.get_files",
+                    json!({
+                        "language": lang,
+                        "query_kind": kind,
+                        "path": file.get("path"),
+                        "canonical_path": file.get("canonical_path"),
+                        "order": file.get("order"),
+                        "role": file.get("role"),
+                        "inherits": file.get("inherits"),
+                        "extends": file.get("extends"),
+                        "size": file.get("size"),
+                        "mtime_sec": file.get("mtime_sec"),
+                        "digest": file.get("digest"),
+                        "in_active_chain": true,
+                        "newer_than_process": file.get("newer_than_process").and_then(Value::as_bool).unwrap_or(false),
+                    }),
+                    json!({ "basis": "active chain returned by query.get_files; inherits and extends files are included, never marked shadowed" }),
+                );
+                if file.get("newer_than_process").and_then(Value::as_bool) == Some(true) {
+                    newer_query_ev_ids.push(eid);
+                }
+            }
+        }
+
+        let qeid = set.add(
+            short_id("ts_query", &format!("{lang}|{kind}|{source_kind}")),
+            "treesitter_query_health",
+            match live_status {
+                "failed" => format!("{lang}/{kind} active query failed to compile"),
+                "unverified" => format!("{lang}/{kind} live query health unverified (language not loaded)"),
+                _ => format!("{lang}/{kind} active query compiled healthy"),
+            },
+            if live_status == "unverified" { "unknown" } else { "observed" },
+            json!({
+                "language": lang,
+                "query_kind": kind,
+                "source_kind": source_kind,
+                "live_status": live_status,
+                "healthy": item.get("healthy").cloned().unwrap_or(Value::Null),
+                "query_present": item.get("query_present").cloned().unwrap_or(Value::Null),
+                "file": item.get("file").cloned().unwrap_or(Value::Null),
+                "local_line": item.get("local_line").cloned().unwrap_or(Value::Null),
+                "column": item.get("column").cloned().unwrap_or(Value::Null),
+                "node_name": item.get("node_name").cloned().unwrap_or(Value::Null),
+                "error_message": item.get("error_message").cloned().unwrap_or(Value::Null),
+                "attribution": item.get("attribution").cloned().unwrap_or(Value::Null),
+                "active_file_count": item.get("active_file_count").cloned().unwrap_or(Value::Null),
+            }),
+            json!({
+                "similar_symbols": item.get("similar_symbols").cloned().unwrap_or(Value::Null),
+                "node_is_symbol": item.get("node_is_symbol").cloned().unwrap_or(Value::Null),
+                "active_file_paths": active_files.as_array().map(|arr| arr.iter().filter_map(|f| f.get("path").cloned()).collect::<Vec<_>>()),
+                "basis": item.get("basis"),
+            }),
+        );
+        all_query_ev_ids.push(qeid.clone());
+        if live_status == "failed" {
+            failed_query_ev_ids.push(qeid.clone());
+            let attribution = item
+                .get("attribution")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if attribution != "mapped_file" {
+                unknown.push(json!({
+                    "kind": "unattributed_query_error",
+                    "claim": "query failed but file attribution is unavailable (explicit override, unread file or missing position); original error and candidate files preserved without inventing a path",
+                    "error_message": item.get("error_message").cloned().unwrap_or(Value::Null),
+                    "candidates": active_files.as_array().map(|arr| arr.iter().filter_map(|f| f.get("path").cloned()).collect::<Vec<_>>()),
+                    "evidence": [qeid],
+                }));
+            }
+        } else if live_status == "unverified" {
+            unverified_count += 1;
+            let entry = unverified_by_lang
+                .entry(lang.to_string())
+                .or_insert_with(|| (Vec::new(), Vec::new()));
+            entry.0.push(qeid.clone());
+            if let Some(files) = active_files.as_array() {
+                for f in files {
+                    if let Some(p) = f.get("path").and_then(Value::as_str)
+                        && !entry.1.iter().any(|existing| existing == p)
+                    {
+                        entry.1.push(p.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut shadowed_items: Vec<&Value> = data
+        .get("shadowed_queries")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().collect())
+        .unwrap_or_default();
+    shadowed_items.sort_by_key(|item| {
+        let lang = item.get("language").and_then(Value::as_str).unwrap_or("");
+        let kind = item.get("query_kind").and_then(Value::as_str).unwrap_or("");
+        let canon = item
+            .get("canonical_path")
+            .or_else(|| item.get("path"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        (lang.to_string(), kind.to_string(), canon.to_string())
+    });
+    for item in shadowed_items {
+        let lang = item.get("language").and_then(Value::as_str).unwrap_or("");
+        let kind = item.get("query_kind").and_then(Value::as_str).unwrap_or("");
+        let canonical = item
+            .get("canonical_path")
+            .or_else(|| item.get("path"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        set.add(
+            short_id("ts_shadowed", &format!("{lang}|{kind}|{canonical}")),
+            "treesitter_shadowed_query",
+            format!(
+                "shadowed base query for {lang}/{kind}; not compiled or counted in active failures"
+            ),
+            "runtimepath static candidate minus query.get_files",
+            json!({
+                "language": lang,
+                "query_kind": kind,
+                "path": item.get("path"),
+                "canonical_path": item.get("canonical_path"),
+                "runtime_index": item.get("runtime_index"),
+                "size": item.get("size"),
+                "mtime_sec": item.get("mtime_sec"),
+                "digest": item.get("digest"),
+                "shadowed_by": item.get("shadowed_by"),
+                "role": item.get("role"),
+            }),
+            json!({
+                "compiled_on_target": false,
+                "counted_in_active_failures": false,
+                "reason": item.get("reason"),
+                "basis": "shadowed_queries are listed separately and never compiled in isolation",
+            }),
+        );
+        shadowed_count += 1;
+    }
+
+    let active_failures = failed_query_ev_ids.len();
+    let summary_healthy = active_failures == 0 && unverified_count == 0;
+    let summary_id = set.add(
+        short_id("ts_summary", &target.canonical),
+        "treesitter_summary",
+        format!("treesitter summary: {active_failures} active failure(s), {unverified_count} unverified query check(s), {shadowed_count} shadowed base file(s)"),
+        "diagnose treesitter evidence mapping",
+        json!({
+            "active_failures": active_failures,
+            "unverified_queries": unverified_count,
+            "shadowed_count": shadowed_count,
+            "healthy": summary_healthy,
+            "query_checks": all_query_ev_ids.len(),
+            "unchecked_languages": data.get("unchecked_languages").cloned().unwrap_or(Value::Array(Vec::new())),
+        }),
+        json!({ "languages": data.get("languages"), "query_kinds": data.get("query_kinds") }),
+    );
+    let _ = summary_id;
+    set.fact(
+        "active_failures",
+        json!(active_failures),
+        &failed_query_ev_ids,
+    );
+    set.fact(
+        "unverified_queries",
+        json!(unverified_count),
+        &all_query_ev_ids,
+    );
+    set.fact("shadowed_count", json!(shadowed_count), &[]);
+    set.fact("healthy", json!(summary_healthy), &all_query_ev_ids);
+    if let Some(lang) = target.language.as_deref()
+        && let Some(loaded) = loaded_by_lang.get(lang)
+    {
+        set.fact("parser_loaded", json!(loaded), &parser_cand_ev_ids);
+    }
+
+    if active_failures > 0 {
+        inferred.push(json!({
+            "claim": format!("{active_failures} active treesitter query failure(s) on loaded language(s); expand query health evidence for node name, file and local line"),
+            "evidence": failed_query_ev_ids,
+        }));
+    }
+    if !newer_parser_ev_ids.is_empty() {
+        inferred.push(json!({
+            "claim": "one or more parser binaries on disk have mtime newer than target process start time; the running process may hold an older mapped image",
+            "evidence": newer_parser_ev_ids,
+        }));
+    }
+    if !newer_query_ev_ids.is_empty() {
+        inferred.push(json!({
+            "claim": "one or more active query files on disk have mtime newer than target process start time; running editor may use older content or cache",
+            "evidence": newer_query_ev_ids,
+        }));
+    }
+
+    for (lang, (ids, candidates)) in &unverified_by_lang {
+        unknown.push(json!({
+            "kind": "unverified_live_query",
+            "claim": format!("live query health unverified for {lang} because the language is not loaded in target; probe never loaded a parser"),
+            "candidates": candidates,
+            "evidence": ids,
+        }));
+    }
+
+    let unchecked = data
+        .get("unchecked_languages")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+        .unwrap_or_default();
+    if !unchecked.is_empty() {
+        unknown.push(json!({
+            "kind": "unchecked_languages",
+            "claim": format!("language limit or budget skipped {} language candidate(s); narrow target.language to inspect them", unchecked.len()),
+            "languages": unchecked,
+            "evidence": [summary_id],
+        }));
+    }
+
+    if let Some(sb) = data.get("sandbox_verification") {
+        if sb.get("available").and_then(Value::as_bool) == Some(true) {
+            let mut sb_ids = Vec::new();
+            let mut sb_failures = 0usize;
+            let mut sb_items: Vec<&Value> = sb
+                .get("results")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().collect())
+                .unwrap_or_default();
+            sb_items.sort_by_key(|item| {
+                let l = item.get("language").and_then(Value::as_str).unwrap_or("");
+                let k = item.get("query_kind").and_then(Value::as_str).unwrap_or("");
+                (l.to_string(), k.to_string())
+            });
+            for item in sb_items {
+                let lang = item.get("language").and_then(Value::as_str).unwrap_or("");
+                let kind = item.get("query_kind").and_then(Value::as_str).unwrap_or("");
+                if item.get("status").and_then(Value::as_str) == Some("failed") {
+                    sb_failures += 1;
+                }
+                let eid = set.add(
+                    short_id("ts_sbx", &format!("{lang}|{kind}")),
+                    "treesitter_sandbox_verification",
+                    format!("isolated sandbox disk reproduction for {lang}/{kind} (not live target evidence)"),
+                    "inferred",
+                    json!({
+                        "language": lang,
+                        "query_kind": kind,
+                        "evidence_origin": "isolated_sandbox",
+                        "status": item.get("status"),
+                        "healthy": item.get("healthy").cloned().unwrap_or(Value::Null),
+                        "node_name": item.get("node_name").cloned().unwrap_or(Value::Null),
+                        "file": item.get("file").cloned().unwrap_or(Value::Null),
+                        "local_line": item.get("local_line").cloned().unwrap_or(Value::Null),
+                        "error_message": item.get("error_message").cloned().unwrap_or(Value::Null),
+                    }),
+                    json!({
+                        "active_files": item.get("active_files"),
+                        "basis": "fresh isolated headless Neovim with target progpath and explicit runtimepath; target process never loaded this language",
+                    }),
+                );
+                sb_ids.push(eid);
+            }
+            if sb_failures > 0 {
+                inferred.push(json!({
+                    "claim": format!("isolated sandbox disk reproduction (verify_disk) found {sb_failures} query failure(s) on disk; counted separately from live active_failures"),
+                    "evidence": sb_ids,
+                }));
+            }
+        } else {
+            unknown.push(json!({
+                "kind": "sandbox_disk_verification_unavailable",
+                "claim": "verify_disk was requested but isolated sandbox verification did not produce results; not counted as live or disk pass",
+                "reason": sb.get("error").cloned().unwrap_or(Value::Null),
+                "evidence": [summary_id],
+            }));
+        }
+    }
+
+    raw.complete
+}
+
 fn evaluate_expected(
     expected: &BTreeMap<String, Value>,
     set: &EvidenceSet,
@@ -2198,8 +2868,30 @@ async fn sample(
         }
         Err(error) => return Err(error.into_error()),
     };
+    let process_start_sec = context
+        .as_ref()
+        .and_then(|c| c.get("pid"))
+        .and_then(Value::as_u64)
+        .filter(|_| {
+            client
+                .target()
+                .as_deref()
+                .map(|t| {
+                    crate::server::core::identity_scope_for(t)
+                        == crate::neovim::IdentityScope::Local
+                })
+                .unwrap_or(false)
+        })
+        .and_then(local_process_start_epoch_sec);
     let raw_result = if context.is_some() {
-        raw_probe(client.as_ref(), &topic, &target, deadline).await
+        raw_probe(
+            client.as_ref(),
+            &topic,
+            &target,
+            process_start_sec,
+            deadline,
+        )
+        .await
     } else {
         Ok(RawTopic {
             data: Value::Null,
@@ -2208,7 +2900,7 @@ async fn sample(
             gaps: Vec::new(),
         })
     };
-    let raw = match raw_result {
+    let mut raw = match raw_result {
         Ok(raw) => raw,
         Err(ProbeFailure::Timeout) => RawTopic {
             data: Value::Null,
@@ -2219,6 +2911,74 @@ async fn sample(
         Err(error) => return Err(error.into_error()),
     };
     gaps.extend(raw.gaps.clone());
+
+    if topic == "treesitter" && target.verify_disk && raw.extra.is_object() {
+        let mut verify_langs: Vec<String> = Vec::new();
+        if let Some(items) = raw.extra.get("queries").and_then(Value::as_array) {
+            for item in items {
+                if item.get("live_status").and_then(Value::as_str) == Some("unverified")
+                    && let Some(lang) = item.get("language").and_then(Value::as_str)
+                    && !verify_langs
+                        .iter()
+                        .any(|existing| existing.as_str() == lang)
+                {
+                    verify_langs.push(lang.to_string());
+                }
+            }
+        }
+        if !verify_langs.is_empty() {
+            let progpath = raw
+                .extra
+                .get("progpath")
+                .and_then(Value::as_str)
+                .unwrap_or("nvim")
+                .to_string();
+            let rtp: Vec<String> = raw
+                .extra
+                .get("runtimepath")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let kinds: Vec<String> = target
+                .query_kind
+                .clone()
+                .or_else(|| {
+                    raw.extra
+                        .get("query_kinds")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        })
+                })
+                .unwrap_or_else(|| vec!["highlights".to_string()]);
+            let sb_budget = remaining(deadline)
+                .unwrap_or(Duration::from_millis(3000))
+                .min(Duration::from_secs(6));
+            let outcome = crate::server::debug::sandbox::run_treesitter_disk_check(
+                &progpath,
+                &rtp,
+                &verify_langs,
+                &kinds,
+                sb_budget,
+            )
+            .await;
+            if let Some(obj) = raw.extra.as_object_mut() {
+                let value = match outcome {
+                    Ok(v) => v,
+                    Err(reason) => json!({ "available": false, "error": reason }),
+                };
+                obj.insert("sandbox_verification".to_string(), value);
+            }
+        }
+    }
 
     let mut set = EvidenceSet::new();
     let mut inferred: Vec<Value> = Vec::new();
@@ -2237,6 +2997,7 @@ async fn sample(
             build_autocmd(&target, &raw, ctx, &mut set, &mut inferred, &mut unknown)
         }
         "lsp" => build_lsp(&target, &raw, &mut set, &mut inferred, &mut unknown),
+        "treesitter" => build_treesitter(&target, &raw, &mut set, &mut inferred, &mut unknown),
         _ => false,
     };
     complete = complete && topic_complete;
@@ -2276,7 +3037,15 @@ async fn sample(
                 Err(ProbeFailure::Error(error)) => return Err(redacted_error(error)),
             }
             if remaining(deadline).is_some() {
-                match raw_probe(client.as_ref(), &topic, &target, deadline).await {
+                match raw_probe(
+                    client.as_ref(),
+                    &topic,
+                    &target,
+                    process_start_sec,
+                    deadline,
+                )
+                .await
+                {
                     Ok(raw_after) if !raw_after.data.is_null() => {
                         if raw_after.data != raw.data {
                             return Err(context_changed_error(
@@ -2615,7 +3384,7 @@ pub async fn handle_diagnose(
 impl NvimPilotServer {
     #[tool(
         name = "diagnose",
-        description = "Read-only: explain a keymap, option, command, plugin, autocmd or LSP question for a fixed target with stable evidence ids, bounded summary, expandable evidence, paged full snapshots and revision diffs. It never runs callbacks, plugin setup, health checks, arbitrary Lua expressions or repairs; context changes and stale connections discard mixed snapshots",
+        description = "Read-only: explain a keymap, option, command, plugin, autocmd, LSP or treesitter question for a fixed target with stable evidence ids, bounded summary, expandable evidence, paged full snapshots and revision diffs. Topic treesitter lists parser candidates, loaded memory symbol evidence, active query health, shadowed base queries (never compiled or counted in active_failures) and optional verify_disk isolated-sandbox reproduction; it never loads a parser on the target, clears query caches or runs user config. Other probes never run callbacks or plugin setup, and context changes and stale connections discard mixed snapshots",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Diagnose", read_only_hint = true)
     )]
@@ -2701,5 +3470,256 @@ mod tests {
         let forged: String = forged.into_iter().collect();
         assert_ne!(forged, cursor);
         assert!(cache.decode_cursor("rev-r1", &forged).is_none());
+    }
+
+    fn u4_ts_raw(data: Value) -> RawTopic {
+        RawTopic {
+            data,
+            extra: Value::Null,
+            complete: true,
+            gaps: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn u4_treesitter_target_and_expected_whitelists() {
+        let parsed = parse_target(
+            "treesitter",
+            Some(&json!({"language": "lua", "query_kind": "highlights", "verify_disk": true})),
+        )
+        .unwrap();
+        assert_eq!(parsed.language.as_deref(), Some("lua"));
+        assert_eq!(
+            parsed.query_kind.as_ref().unwrap(),
+            &vec!["highlights".to_string()]
+        );
+        assert!(parsed.verify_disk);
+
+        let parsed2 = parse_target(
+            "treesitter",
+            Some(&json!({"query": ["injections", "locals"]})),
+        )
+        .unwrap();
+        assert_eq!(parsed2.query_kind.as_ref().unwrap().len(), 2);
+
+        assert!(parse_target("treesitter", Some(&json!({"language": "../bad"}))).is_err());
+        assert!(parse_target("treesitter", Some(&json!({"language": "a*b"}))).is_err());
+        assert!(parse_target("treesitter", Some(&json!({"bogus": 1}))).is_err());
+        assert!(
+            parse_target(
+                "treesitter",
+                Some(&json!({"query": "highlights", "query_kind": "folds"})),
+            )
+            .is_err()
+        );
+
+        assert!(
+            parse_expected(
+                "treesitter",
+                Some(&json!({"active_failures": 0, "healthy": true}))
+            )
+            .is_ok()
+        );
+        assert!(parse_expected("treesitter", Some(&json!({"attached": true}))).is_err());
+    }
+
+    fn snapshot_from_set(set: &EvidenceSet) -> Snapshot {
+        Snapshot {
+            revision: "r-test".to_string(),
+            session_id: "s".to_string(),
+            connection_id: "c".to_string(),
+            generation: 1,
+            topic: "treesitter".to_string(),
+            target_key: "k".to_string(),
+            created: Instant::now(),
+            status: "healthy".to_string(),
+            complete: true,
+            observed: Vec::new(),
+            inferred: Vec::new(),
+            unknown: Vec::new(),
+            evidence: set.evidence.clone(),
+            evidence_by_id: set.by_id.clone(),
+            facts: set.facts.clone(),
+            size_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn u4_treesitter_evidence_ids_stable_and_shadowed_excluded_from_failures() {
+        let target = parse_target("treesitter", Some(&json!({"language": "vim"}))).unwrap();
+        let make_data = |digest: &str| {
+            json!({
+                "languages": ["vim"],
+                "query_kinds": ["highlights"],
+                "unchecked_languages": [],
+                "parsers": [{
+                    "language": "vim",
+                    "loaded": true,
+                    "parser_candidates": [
+                        {"path": "/a/parser/vim.so", "canonical_path": "/a/parser/vim.so", "runtime_index": 1, "digest": digest, "mtime_sec": 100, "newer_than_process": false},
+                        {"path": "/b/parser/vim.so", "canonical_path": "/b/parser/vim.so", "runtime_index": 2, "digest": "other-digest", "mtime_sec": 101, "newer_than_process": false}
+                    ],
+                    "memory": {"loaded": true, "named_symbols": ["dictionary"], "basis": "loaded"}
+                }],
+                "queries": [{
+                    "language": "vim", "query_kind": "highlights", "source_kind": "disk_files",
+                    "live_status": "healthy", "healthy": true, "query_present": true,
+                    "active_files": [{"path": "/a/queries/vim/highlights.scm", "canonical_path": "/a/queries/vim/highlights.scm", "order": 1, "role": "base", "extends": false, "inherits": false}],
+                    "active_file_count": 1, "shadowed_count": 1, "basis": "fresh parse"
+                }, {
+                    "language": "vim", "query_kind": "u4ext", "source_kind": "disk_files",
+                    "live_status": "healthy", "healthy": true, "query_present": true,
+                    "active_files": [{"path": "/b/queries/vim/u4ext.scm", "canonical_path": "/b/queries/vim/u4ext.scm", "order": 2, "role": "extends", "extends": true, "inherits": false}],
+                    "active_file_count": 1, "shadowed_count": 0, "basis": "extends"
+                }],
+                "shadowed_queries": [{
+                    "language": "vim", "query_kind": "highlights", "path": "/b/queries/vim/highlights.scm",
+                    "canonical_path": "/b/queries/vim/highlights.scm", "runtime_index": 2, "role": "base", "shadowed_by": "/a/queries/vim/highlights.scm"
+                }],
+                "active_failures": 0, "unverified_queries": 0, "complete": true
+            })
+        };
+
+        let run_build = |data: Value| {
+            let mut set = EvidenceSet::new();
+            let mut inferred = Vec::new();
+            let mut unknown = Vec::new();
+            let complete = build_treesitter(
+                &target,
+                &u4_ts_raw(data),
+                &mut set,
+                &mut inferred,
+                &mut unknown,
+            );
+            assert!(complete);
+            (set, inferred, unknown)
+        };
+
+        let (set1, _, _) = run_build(make_data("digest-A"));
+        let (set2, _, _) = run_build(make_data("digest-A"));
+        let (set_changed_digest, inf_changed, _) = run_build(make_data("digest-A-new"));
+
+        assert_eq!(set1.facts["active_failures"], json!(0));
+        assert_eq!(set1.facts["shadowed_count"], json!(1));
+        assert_eq!(set1.facts["healthy"], json!(true));
+        assert!(
+            !inf_changed
+                .iter()
+                .any(|i| i.to_string().contains("active treesitter query failure"))
+        );
+
+        assert_eq!(
+            set1.by_id.keys().collect::<Vec<_>>(),
+            set2.by_id.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            set1.by_id.keys().collect::<Vec<_>>(),
+            set_changed_digest.by_id.keys().collect::<Vec<_>>()
+        );
+
+        let diff_same = compute_diff(&snapshot_from_set(&set1), &snapshot_from_set(&set2));
+        assert_eq!(diff_same["added"], json!([]));
+        assert_eq!(diff_same["changed"], json!([]));
+        assert_eq!(diff_same["removed"], json!([]));
+
+        let diff_digest = compute_diff(
+            &snapshot_from_set(&set1),
+            &snapshot_from_set(&set_changed_digest),
+        );
+        let changed = diff_digest["changed"].as_array().unwrap();
+        assert_eq!(
+            changed.len(),
+            1,
+            "only parser candidate with changed digest should change: {diff_digest}"
+        );
+        assert_eq!(diff_digest["added"], json!([]));
+
+        let shadowed_records: Vec<_> = set1
+            .evidence
+            .iter()
+            .filter(|r| r["kind"] == json!("treesitter_shadowed_query"))
+            .collect();
+        assert_eq!(shadowed_records.len(), 1);
+        assert_eq!(
+            shadowed_records[0]["details"]["compiled_on_target"],
+            json!(false)
+        );
+        assert_eq!(
+            shadowed_records[0]["value"]["path"],
+            json!("/b/queries/vim/highlights.scm")
+        );
+
+        let (_, inf_differ, _) = run_build(make_data("another"));
+        assert!(inf_differ.iter().any(|i| {
+            i["claim"]
+                .as_str()
+                .unwrap_or("")
+                .contains("distinct parser binary")
+        }));
+        assert_eq!(
+            parser_digest_stats(&json!([{"digest": "a"}, {"digest": "b"}, {"digest": null}])).0,
+            2
+        );
+    }
+
+    #[test]
+    fn u4_treesitter_unverified_and_unattributed_never_fabricate_health_or_path() {
+        let target = parse_target("treesitter", Some(&json!({"language": "u4unloaded"}))).unwrap();
+        let data = json!({
+            "languages": ["u4unloaded"],
+            "query_kinds": ["highlights"],
+            "unchecked_languages": [],
+            "parsers": [{"language": "u4unloaded", "loaded": false, "parser_candidates": [], "memory": {"loaded": false, "basis": "not loaded"}}],
+            "queries": [
+                {"language": "u4unloaded", "query_kind": "highlights", "source_kind": "disk_files", "live_status": "unverified", "healthy": null, "active_files": [{"path": "/a/q.scm", "canonical_path": "/a/q.scm"}], "basis": "not loaded"},
+                {"language": "u4unloaded", "query_kind": "highlights", "source_kind": "explicit_override", "live_status": "failed", "healthy": false, "error_message": "Query error at 1:2. Invalid node type \"bad\"", "attribution": "explicit_override", "active_files": [{"path": "/a/q.scm", "canonical_path": "/a/q.scm"}], "basis": "override"}
+            ],
+            "shadowed_queries": [],
+            "active_failures": 1, "unverified_queries": 1, "complete": true
+        });
+        let mut set = EvidenceSet::new();
+        let mut inferred = Vec::new();
+        let mut unknown = Vec::new();
+        build_treesitter(
+            &target,
+            &u4_ts_raw(data),
+            &mut set,
+            &mut inferred,
+            &mut unknown,
+        );
+
+        assert_eq!(set.facts["active_failures"], json!(1));
+        assert_eq!(set.facts["parser_loaded"], json!(false));
+        assert_eq!(set.facts["healthy"], json!(false));
+        assert!(
+            unknown
+                .iter()
+                .any(|u| u["kind"] == json!("unverified_live_query"))
+        );
+        assert!(
+            unknown
+                .iter()
+                .any(|u| u["kind"] == json!("unattributed_query_error"))
+        );
+
+        let health_rec = set
+            .evidence
+            .iter()
+            .find(|r| {
+                r["kind"] == json!("treesitter_query_health")
+                    && r["value"]["live_status"] == json!("unverified")
+            })
+            .unwrap();
+        assert_eq!(health_rec["value"]["healthy"], Value::Null);
+        assert_eq!(health_rec["source"], json!("unknown"));
+
+        let expected = parse_expected(
+            "treesitter",
+            Some(&json!({"active_failures": 1, "parser_loaded": false})),
+        )
+        .unwrap();
+        let (ok, missing) = evaluate_expected(&expected, &set, &mut inferred);
+        assert_eq!(ok, Some(true));
+        assert!(missing.is_empty());
     }
 }

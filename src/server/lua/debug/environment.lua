@@ -129,10 +129,41 @@ local function messages()
     }
 end
 
+local function messages_chrono()
+    local output = vim.api.nvim_exec2("messages", { output = true }).output or ""
+    local all = vim.split(output, "\n", { plain = true })
+    local chrono = {}
+    for _, line in ipairs(all) do
+        if line ~= "" then
+            table.insert(chrono, line)
+        end
+    end
+    local truncated = #chrono > MAX_LINES
+    if truncated then
+        local tail = {}
+        for index = #chrono - MAX_LINES + 1, #chrono do
+            table.insert(tail, chrono[index])
+        end
+        chrono = tail
+        table.insert(warnings, ("message history was truncated to the newest %d lines"):format(MAX_LINES))
+    end
+    return {
+        data = {
+            lines_chrono = chrono,
+            truncated = truncated,
+            source = "observed",
+            basis = ":messages output in original chronological order; lines kept verbatim without level guessing",
+        },
+        warnings = warnings,
+    }
+end
+
 local op = opt(params.op) or "environment"
 if op == "environment" then
     return environment()
 elseif op == "messages" then
     return messages()
+elseif op == "messages_chrono" then
+    return messages_chrono()
 end
 return { error = { code = "invalid_params", message = "unknown op: " .. tostring(op) } }

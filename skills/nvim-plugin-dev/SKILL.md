@@ -182,6 +182,17 @@ it; do not substitute tools that do not exist.
 
 ## Source, loaded module and residual side effects
 
+To locate a function without running it, prefer read-only
+`debug_inspect_function` on the sandbox/target connection: `language: "lua"`
+for an already-loaded global or module dotted path (`name`), `language:
+"vimscript"` for a Vimscript function (`definition`, `script_source`,
+`script_line`). Lua returns `line_range` and source location without calling
+`require`, invoking the function or reading upvalue values; C functions and
+dynamic chunks have explicit missing-body `kind`. Never evaluate a function
+just to find out where it is defined. To capture tracebacks with messages use
+`debug_get_messages` `group_tracebacks: true` with `contains` or `pattern`
+(mutually exclusive).
+
 Keep these three states separate when a plugin change appears not to take
 effect:
 

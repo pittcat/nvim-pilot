@@ -17,4 +17,4 @@ pub use client::{
 
 pub use discovery::{DiscoveryOptions, discover_instances};
 pub use error::NeovimError;
-pub use identity::{IdentityScope, InstanceIdentity, probe_identity};
+pub use identity::{IdentityScope, InstanceIdentity, probe_identity, probe_local_process};

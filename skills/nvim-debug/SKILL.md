@@ -50,7 +50,7 @@ terminal → `references/ui-automation.md`; repair or async completion →
 | Message or startup error | `debug_get_messages` |
 | Compare two states | `debug_snapshot` |
 
-Prefer `diagnose` for the six topics (stable IDs, status, summary, `expand`/`page`, `since_revision` diffs); fall back when absent. Re-read on `revision_invalidated`/`context_changed`, stop on denial.
+Prefer `diagnose` for all seven topics including `treesitter` (stable IDs, summary, `expand`/`page`, `since_revision`); fall back when absent. Re-read on `revision_invalidated`/`context_changed`; stop on denial. For Tree-sitter fields and `diagnose` treesitter rules read `references/treesitter-probes.md` before concluding. Use `debug_inspect_function` (read-only: no call/`require`/upvalue reads) to locate functions, and `debug_get_messages` `contains`/`pattern` (exclusive) with `group_tracebacks` for blocks. `debug_inspect_function` is denied (`tool_group_denied`) in the `diagnostics` group.
 
 ## Lua module load failures
 
@@ -109,6 +109,6 @@ The named reference holds the full contract. Key requirements:
 - Report the effective value, definition location, source instance, probe `basis`, truncation, pagination, `warnings`, remaining hypothesis and next check. Separate persistent config, current effective value, restart-only confirmation and original function result.
 - A static probe cannot prove a callback ran; use `debug_trace` or
   `debug_session`. P0 capture does not name the callback. Plugin state uses the
-  manager's table; unsupported managers yield directory evidence with unknown
-  load state. Highlight and Tree-sitter use only attached parsers; never modify
-  the live instance to create one. Never merge results across editors.
+  manager's table; unsupported managers yield directory evidence only.
+  Tree-sitter views report `parser_attached` (null = unknown) and
+  `highlighter_active` separately; never create parsers or merge instances.

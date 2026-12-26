@@ -307,49 +307,95 @@ older batches are evicted to release their indices.
 
 ## Code Execution
 
-- **`exec_lua`**: Execute Lua code in Neovim
-  - Parameters: `connection_id` (string), `code` (string) - Lua code to execute
-  - Optional: `format` (`auto`, `debug` or `json`; default `auto`),
-    `timeout_ms` (give up waiting after this many milliseconds),
-    `interaction` (`observe` or `auto_dismiss`) - monitored execution mode;
-    omit for the legacy path
-  - Returns: `result`. Omitted format and `auto` return native JSON for
-    strings, numbers, booleans, arrays, nested objects and nil; when the RPC
-    value cannot be represented (for example binary values, invalid UTF-8,
-    non-string keys, non-finite floats or extension values), `auto` keeps the
-    Debug text and adds sibling `result_format: "debug"` and a finite
-    `fallback_reason` category without the original value. `debug` always
-    returns the Debug rendering; `json` is strict and reports a conversion
-    error for unrepresentable values. Unknown formats return `invalid_params`
-    before executing Lua, listing all three allowed values
-  - Errors: a timeout only means the caller stopped waiting; the code may
-    still be running and is never retried automatically. The error payload
-    carries `error_type` (`timeout`, `connection_lost`, `conversion_error`
-    or `api_error`). Lua errors and timeouts never trigger format fallback.
-    When a Lua API error reports `loop or previous error loading module`,
-    the original message and `error_type` are kept and `hint` is added with
-    `type: "lua_module_load_failed"`, advice to inspect the first load
-    failure, dependency initialization and circular `require()` calls, and
-    `module` when the name can be extracted reliably. Monitored executions
-    attach the same `hint` to the terminal `error` object, readable from the
-    initial response or `execution_status`. Other errors, conversion failures
-    and successful results never carry the hint
+- **`exec_lua`**: Execute Lua code in Neovim at most once
+  - Parameters: `connection_id`, `code`, `format`, `timeout_ms`, `interaction`
+  - Optional: `format` (`auto` default, `debug` or `json`), `timeout_ms` (give up
+    waiting after this many milliseconds), `interaction` (`observe` or
+    `auto_dismiss`) - monitored execution mode; omit for the direct path.
+    Unknown `format` values return `invalid_params` before any Lua runs.
+  - User code and `format` are passed as RPC arguments to a shared Lua wrapper
+    that compiles the user chunk once (`loadstring` on LuaJIT, `load` otherwise,
+    fixed chunk name, global environment), runs it once under `xpcall` with a
+    pre-unwind error handler (traceback captured before stack unwinding), keeps
+    the first return value and returns one sanitized JSON string over RPC.
+    Internal `execute_lua` callers are unchanged
+  - Returns (`isError: false`): `{ "result": ... }` in text content (and matching
+    `structuredContent`). `auto` returns native JSON for strings, finite
+    numbers, booleans, arrays, string-keyed objects, `null` and empty tables
+    (empty list `[]` for `{}`, empty object `{}` for `vim.empty_dict()`);
+    `return nil` gives `result: null` and `return 1, 2` keeps the first value
+    `1`. When a result is not JSON-representable (for example userdata such as
+    `io.stdout`, non-string or mixed keys, invalid UTF-8, non-finite floats,
+    cycles, depth/node limits or function/thread values), `auto` returns
+    bounded Lua inspect text as `result` with `result_format: "debug"`,
+    `fallback_reason` (for example `userdata_value` or `non_string_key`), `path`
+    (such as `result.u` or numeric key path `result[2]`), `type` and `truncated`.
+    Explicit `debug` always returns bounded Lua inspect text with `truncated`
+    (depth, item count, per-line width and total bytes bounded before inspect;
+    user `__tostring`/`__index`/`__pairs` metamethods are never invoked).
+    Explicit `json` returns native JSON on success and fails on unencodable values
+  - Failures (`isError: true`): syntax (`syntax_precheck`), runtime
+    (`runtime_error`) and strict JSON encoding (`result_encoding`) failures
+    return a normal MCP tool result with `isError: true`, equivalent JSON text
+    in `content` and the same object in `structuredContent`:
+    - `syntax_precheck`: `line`, `message`, `stage: "compile"`, `executed: false`,
+      `side_effects: "none"` — compilation failed before any statement ran, so
+      buffers and globals are unchanged
+    - `runtime_error`: `line`, `message`, `traceback`, `executed: true`,
+      `side_effects: "partial_possible"` — statements before the failure ran
+      once and their changes remain (verify with a fresh read). Non-string
+      error objects are reported safely; `hint` (`lua_module_load_failed` with
+      `advice` and `module` when extractable) is attached only for previous
+      module-load failures, both top-level and under `error.hint`
+    - `result_encoding`: `fallback_reason` category, `path`, `type`, `message`
+      and `executed: true`, `side_effects: "partial_possible"` — the chunk ran
+      and returned; only result encoding failed, so never rerun the script
+      just to get its value
+    All three carry `auto_retry: false` and `recovery_note`. Timeouts
+    (`timeout_ms` elapsed, protocol `error_type: "timeout"`) and post-send
+    connection loss (protocol `error_type: "connection_lost"`) stay JSON-RPC
+    protocol errors with `auto_retry: false` and unknown execution/side-effect
+    state; parameter, permission and connection-binding errors also stay on
+    their original protocol classifications
   - Monitored mode requires a finite `timeout_ms` between 1 and 600000. It
     preflights the editor baseline, refuses to send when an interactive prompt
     already exists or the baseline is unavailable (`status: "not_started"`),
-    sends the Lua once, and returns `execution_id`, `revision`, `status`,
-    `elapsed_ms`, `editor`, `action` and available `result` or `error`. Both
-    legacy and monitored execution use the same result conversion rules; in
-    monitored mode a `succeeded` auto fallback carries `result_format` and
-    `fallback_reason` at the same revision as `result`. Results over 1 MiB are
-    not retained, including fallback metadata, and report `result_too_large`
-    with the known `succeeded` status. The first return has a 2 second budget;
-    the original call stays owned until its own deadline and is never
-    resubmitted. `auto_dismiss` additionally requires local grants and
-    target-side guarded consumption; otherwise it observes and reports
-    `manual_required`. Omitting `interaction` keeps the legacy execution path;
-    omitting `format` selects `auto`. `interaction` belongs to `exec_lua`,
-    while `after_revision` and `wait_ms` belong to `execution_status`
+    sends the wrapper once via bounded execution and returns `execution_id`,
+    `revision`, `status`, `elapsed_ms`, `editor`, `action` and result/error
+    fields. Completion branches share the direct path's Lua result mapping
+    (including debug recording drain). Native JSON results over 1 MiB are not
+    retained (`result_too_large` with `succeeded` status). A first return that
+    is already terminal `lua_error` or `conversion_failed` also sets
+    `isError: true` and `structuredContent`. The original task stays owned
+    until its own deadline and is never resubmitted; timeout only changes
+    waiting state (`status: "result_unknown"`), never running the code twice.
+    `auto_dismiss` additionally requires local grants and target-side guarded
+    consumption; otherwise it observes and reports `manual_required`
+
+#### `exec_lua` client migration
+
+Older clients that only parse JSON-RPC `error` must also check
+`result.isError` and read `result.structuredContent` (or the equivalent JSON
+text in `result.content[0].text`):
+
+- Script errors (`syntax_precheck`, `runtime_error`) and JSON result encoding
+  errors (`result_encoding`) are tool errors (`isError: true`), not JSON-RPC
+  protocol errors. Runtime errors that previously surfaced as `api_error`
+  and strict-JSON conversion failures that surfaced as `conversion_error`
+  now use `error_type` `runtime_error` and `result_encoding`.
+- Explicit `format: "debug"` and `auto` fallback text changed from Rust
+  `Value` Debug (`Map(...)`/`Utf8String(...)`) to bounded Lua inspect text
+  with `truncated` metadata. Debug rendering of `{ a = 1 }` is Lua table
+  text, not `Map(...)`.
+- Unencodable userdata or mixed-key tables now run and return a structured
+  outcome instead of failing in msgpack conversion with `Cannot convert
+  userdata` or `Cannot convert given Lua table`.
+- To work against both an older server and this server: handle JSON-RPC
+  `error` (`api_error` / `conversion_error`) AND `result.isError` with
+  `structuredContent.error_type`. In both cases never auto-replay a failed
+  or timed-out write; `side_effects: "partial_possible"` or `result_unknown`
+  means read state first, and `syntax_precheck` (`side_effects: "none"`)
+  means nothing ran.
 
 - **`execution_status`**: Read or wait for a monitored execution
   - Parameters: `connection_id` (string), optional `execution_id` (string),
@@ -362,7 +408,7 @@ older batches are evicted to release their indices.
   - Omitting `execution_id` lists active and recent execution identifiers,
     elapsed and remaining time and status for the same connection and
     generation in this MCP session. List entries never include results,
-    `result_format` or `fallback_reason`
+    error body text, `result_format` or `fallback_reason`
   - Unknown, expired, invalidated or cross-session identifiers return
     `execution_unavailable`; no result is leaked and no Lua is replayed.
     Invalidation clears retained results and fallback metadata together
@@ -371,10 +417,11 @@ older batches are evicted to release their indices.
 
 ### `diagnose` (read-only, tool group `diagnostics`)
 
-`diagnose` answers a fixed-target question for one of six topics: `keymap`,
-`option`, `command`, `plugin`, `autocmd` or `lsp`. It is read-only: it never
-runs callbacks, plugin setup, health checks, arbitrary Lua expressions or
-repairs.
+`diagnose` answers a fixed-target question for one of seven topics: `keymap`,
+`option`, `command`, `plugin`, `autocmd`, `lsp` or `treesitter`. It is
+read-only: it never runs callbacks, plugin setup, health checks, arbitrary
+Lua expressions or repairs, and never loads a parser on the target or clears
+query caches.
 
 - Parameters: `connection_id` (string), optional `action` (`sample` default,
   `expand`, `page`), `topic` (required for `sample`), `target` (object:
@@ -405,9 +452,46 @@ repairs.
   Redaction runs before caching; responses, expanded evidence and diffs never
   contain credential-like values.
 - The server option `--tool-group diagnostics` restricts `tools/list` and
-  direct calls to discovery, connection, status, `diagnose`, the six topic
-  probes and runtime inspection. Tools outside the group are hidden and direct
-  calls return `tool_group_denied`.
+  direct calls to discovery, connection, status, `diagnose`, the seven topic
+  probes and listed runtime inspection probes. Tools outside the group
+  (including `debug_inspect_function`) are hidden and direct calls return
+  `tool_group_denied`.
+
+#### `treesitter` topic
+
+- `target` allows optional `language` (letters, digits, `_` or `-`), `query_kind`
+  or `query` (query name or array, up to 8 kinds; default highlights and
+  injections), `buffer`, `window` and `verify_disk` (boolean, default false).
+  Omitting `language` enumerates runtimepath query/parser candidates plus
+  attached languages up to a per-sample cap; skipped languages are listed in
+  `unchecked_languages` and marked unknown, never treated as passed.
+- Evidence kinds: `treesitter_parser_candidate` (path order, size, mtime,
+  content digest when within budget), `treesitter_parser_memory` (loaded
+  flag, node state count, symbol counts, named-symbol fingerprint and
+  expandable `named_symbols`), `treesitter_query_file` (active `get_files`
+  chain with `inherits`/`extends` roles preserved),
+  `treesitter_query_health`, `treesitter_shadowed_query` (separate lower-
+  priority non-extension base files, never compiled or counted in
+  `active_failures`), `treesitter_summary`, and `treesitter_sandbox_verification`
+  (only with `verify_disk: true`).
+- Live query health runs fresh C parsing of the current active file chain on
+  confirmed-loaded languages (`vim._ts_has_language` true) and also calls
+  protected `query.get` without clearing cache. Unloaded languages report
+  `live_status: "unverified"` and `healthy: null` and are never loaded by the
+  probe. `active_failures` counts verified live active failures only.
+- Failed query health records carry `error_message` (including `Invalid node
+  type ...`), `node_name`, `file` and local `line` (`local_line`), plus
+  `details.node_is_symbol` and `details.similar_symbols` to compare against
+  real memory symbols (e.g. `dictionnary` vs `dictionary`). Under explicit
+  `query.set` override, unread files or unmapped positions, `file` is null
+  and `unknown` items preserve original error and candidate paths.
+- Separate inferred warnings report distinct parser binary digests on disk
+  and disk mtime newer than process start. `verify_disk: true` runs an
+  isolated fresh headless Neovim (same target executable, explicit runtimepath,
+  `-u NONE --noplugin`) for unloaded languages and labels results
+  `evidence_origin: "isolated_sandbox"` (`source: "inferred"`); they never
+  count as live passes or live `active_failures`. Missing isolated
+  environment or parser is reported unverified, never as a pass.
 
 The `debug_*` tools show which configuration is in effect, why a plugin
 misbehaves, and reproduce a failure in an isolated instance. They fall into
@@ -417,7 +501,8 @@ three classes:
   `debug_get_environment`, `debug_get_messages`, `debug_inspect_keymap`,
   `debug_inspect_option`, `debug_inspect_autocmd`, `debug_inspect_command`,
   `debug_inspect_runtime`, `debug_inspect_plugin`, `debug_inspect_lsp`,
-  `debug_inspect_treesitter`, `debug_inspect_highlight`.
+  `debug_inspect_treesitter`, `debug_inspect_highlight`,
+  `debug_inspect_function`.
 - **Temporary observation** records what a live instance does for a limited
   time: `debug_trace` and `debug_snapshot`.
 - **Runs configuration** executes a copy of a configuration in a Neovim
@@ -449,14 +534,25 @@ markers. Truncated responses never claim to be complete.
 
 - **`debug_get_environment`**: Identify the target process
   - Parameters: `connection_id`
-  - Returns: PID, version, configuration root and entry, launch arguments,
-    working directory, window, buffer, cursor, mode and capabilities
+  - Returns: target Neovim PID, version, configuration root and entry, launch
+    arguments, working directory, window, buffer, cursor, mode and
+    capabilities, plus `server_build` for the MCP server process itself
+    (`version`, `git_sha`, `git_dirty`, `dirty` null when unknown, `built_time_utc`,
+    `built_time_source`, `catalog_version`, `catalog_digest`, `exe_path`,
+    `startup_exe_digest`, `current_exe_digest`, `stale_binary` and `basis`).
+    `stale_binary` compares process-start digest with current digest of the
+    executable file on disk and is null when startup evidence is missing
   - Side effects: none
 
 - **`debug_get_messages`**: Page through the message history, newest first
-  - Parameters: `connection_id`, `limit`, `cursor`
-  - Returns: message lines kept verbatim, without a guessed level
+  - Parameters: `connection_id`, `limit`, `cursor`, `contains` (literal filter, mutually exclusive with `pattern`), `pattern` (regex filter), `group_tracebacks` (merge traceback tab lines before filtering)
+  - Returns: message lines kept verbatim, without a guessed level; filtered and grouped queries also return `unfiltered_count` and `matched_count`
   - Side effects: none
+
+- **`debug_inspect_function`**: Locate a function definition without executing it
+  - Parameters: `connection_id`, `name`, `language` (`lua` or `vimscript`, default `lua`)
+  - Returns: for Vimscript, definition body lines, script source and script line from verbose function output; for Lua, source file and line range from debug info over raw global or loaded-module fields. Missing, built-in C and dynamic-chunk functions report explicit `kind` and `reason`; pipes and newlines in `name` are rejected
+  - Side effects: none; never calls `require` or the function and never reads upvalue values
 
 - **`debug_inspect_keymap`**: Explain a mapping
   - Parameters: `connection_id`, `mode` (n, i, v, x, s, o, c, t), `lhs`
@@ -518,23 +614,33 @@ markers. Truncated responses never claim to be complete.
 - **`debug_inspect_treesitter`**: Explain parser state at a position
   - Parameters: `connection_id`, `buffer`, `row` (zero-based), `col`
     (zero-based byte column)
-  - Returns: language, injections, parser availability, node and captures.
-    Read-only probes only use a parser already attached to the buffer via
-    the active highlighter; if none exists the answer is
-    `parser.available: false`, `parser.source: "unknown"` and a `basis`
-    explaining that no parser was created. Language availability is still
-    reported from `vim.treesitter.language.inspect` without creating one
+  - Returns: root language, recursive `injections`, `languages`, `parser`
+    (`available` and `parser_attached`), top-level `parser_attached` (true,
+    false or null when `get_parser` is wrapped/unverifiable and no active
+    highlighter holds a tree), `highlighter_active`, `node`, `captures` and
+    `captures_complete`. Captures cover the point over half-open byte ranges
+    (`range.start_row/start_col/end_row/end_col`, start inclusive and end
+    exclusive, `coordinate_system` `zero_based_row_and_utf8_byte_column`),
+    including multi-line ancestors and recursive injections, and keep
+    same-name captures with different ranges. Without a verifiable parser
+    `captures` is empty and `basis`/warnings state the reason rather than
+    claiming no match. Language availability (`parsers`) still uses
+    `vim.treesitter.language.inspect` without creating a parser
   - Side effects: none; no parser is created or installed on a live
     instance (only experiment instances may create and parse)
 
 - **`debug_inspect_highlight`**: Explain what highlights a position
   - Parameters: `connection_id`, `buffer`, `row`, `col` (byte column)
-  - Returns: syntax groups, treesitter captures, semantic tokens, extmarks
-    with namespace and priority, highlight definitions with links, per-window
-    differences, and the final layer when one clearly wins. When no parser
-    is already attached to the buffer, the treesitter layer is reported as
-    `data.treesitter = { available: false, source: "unknown", basis }` with
-    a warning; the probe never creates a parser
+  - Returns: syntax groups, treesitter capture layers covering the point
+    (same half-open byte `range`, `language`, `capture` and `priority` as
+    `debug_inspect_treesitter`), semantic tokens, extmarks with namespace
+    and priority, highlight definitions with links, per-window differences,
+    and the final layer when one clearly wins. `data.treesitter` and
+    `data.parser_attached` / `data.highlighter_active` separate probe
+    availability, parser attachment and highlight activation; when no
+    existing parser is verifiable the treesitter summary has
+    `available: false` and `parser_attached` true or null with basis, never
+    a fabricated absence
   - Side effects: none. Out-of-range positions are refused
 
 ### Temporary observation
@@ -1241,9 +1347,11 @@ index values; unknown colors keep a reason instead of inventing a value.
   - Returns the theme name, current window and buffer, cursor character and
     word, a zero-based buffer position, the zero-based screen position when a
     UI is attached (otherwise null with a reason) and the highlight layers,
-    link chains and per-attribute color sources at that point. Conflicting
-    equal-priority sources keep both candidates and report the color as
-    unknown
+    link chains and per-attribute color sources at that point. Also returns
+    `parser_attached` and `highlighter_active` (and `data.treesitter` summary)
+    plus treesitter capture layers with half-open byte `range` covering the
+    cursor across root and recursive injected trees. Conflicting equal-
+    priority sources keep both candidates and report the color as unknown
   - Side effects: none; the cursor is never moved
 
 - **`theme_get_highlight`**: Resolve highlight group definitions in a batch

@@ -14,7 +14,10 @@ use serde_json::{Map, Value, json};
 use super::core::NvimPilotServer;
 use super::debug::{DEFAULT_PROBE_TIMEOUT, MAX_RESPONSE_BYTES, envelope, run_probe, target_value};
 
-pub const LUA_THEME: &str = include_str!("lua/theme.lua");
+pub const LUA_THEME: &str = concat!(
+    include_str!("lua/treesitter_probe.lua"),
+    include_str!("lua/theme.lua")
+);
 
 /// Maximum highlight names accepted by one batch query.
 pub const MAX_HIGHLIGHT_NAMES: usize = 256;
@@ -2293,6 +2296,82 @@ mod contrast_tests {
                 .as_str()
                 .unwrap_or_default()
                 .contains("does not claim theme-wide")
+        );
+    }
+
+    #[tokio::test]
+    async fn u1_shared_probe_half_open_ranges_and_cursor_layers_over_rpc() {
+        use std::time::Duration;
+
+        use crate::neovim::NeovimClientTrait;
+        use crate::test_utils::{generate_random_ipc_path, setup_auto_connected_client_ipc};
+
+        let probe_lua = include_str!("lua/treesitter_probe.lua");
+        let table_cases_lua = format!(
+            r#"{probe_lua}
+            local cases = {{
+                {{ 0, 0, 0, 5, 0, 0, true }},
+                {{ 0, 0, 0, 5, 0, 4, true }},
+                {{ 0, 0, 0, 5, 0, 5, false }},
+                {{ 0, 0, 0, 5, 0, 6, false }},
+                {{ 0, 0, 2, 0, 1, 99, true }},
+                {{ 0, 0, 2, 0, 2, 0, false }},
+                {{ 0, 5, 0, 5, 0, 5, false }},
+                {{ 50, 0, 50, 17, 50, 16, true }},
+                {{ 50, 0, 50, 17, 50, 17, false }},
+                {{ 0, 6, 0, 12, 0, 11, true }},
+                {{ 0, 6, 0, 12, 0, 12, false }},
+            }}
+            local failures = {{}}
+            for i, c in ipairs(cases) do
+                local got = TSProbe.contains_point(c[1], c[2], c[3], c[4], c[5], c[6])
+                if got ~= c[7] then
+                    table.insert(failures, i)
+                end
+            end
+            return {{ failures = failures, total = #cases }}
+            "#
+        );
+
+        let ipc = generate_random_ipc_path();
+        let (client, _guard) = setup_auto_connected_client_ipc(&ipc).await;
+        let res = client
+            .execute_lua_bounded(&table_cases_lua, Vec::new(), Duration::from_secs(5))
+            .await
+            .expect("run interval cases");
+        let json_val = crate::server::lua_tools::convert_nvim_value_to_json(res).expect("json");
+        assert_eq!(
+            json_val["failures"],
+            json!([]),
+            "interval cases failed: {json_val}"
+        );
+        assert_eq!(json_val["total"], json!(11));
+
+        client
+            .execute_lua_bounded(
+                "vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'local x = 1' }) vim.bo.filetype = 'lua' vim.treesitter.start(0, 'lua') return true",
+                Vec::new(),
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("setup lua buffer");
+        let (data, _warnings) = run_probe(
+            &client,
+            LUA_THEME,
+            &json!({ "op": "inspect_cursor" }),
+            DEFAULT_PROBE_TIMEOUT,
+        )
+        .await
+        .expect("theme inspect_cursor probe");
+        assert_eq!(data["parser_attached"], json!(true));
+        assert_eq!(data["highlighter_active"], json!(true));
+        let layers = data["layers"].as_array().expect("layers array");
+        assert!(
+            layers.iter().any(|l| l["kind"] == json!("treesitter")
+                && l["language"] == json!("lua")
+                && l["range"]["start_row"] == json!(0)
+                && l["coordinate_system"] == json!("zero_based_row_and_utf8_byte_column")),
+            "expected treesitter capture layer with half-open byte range: {data}"
         );
     }
 

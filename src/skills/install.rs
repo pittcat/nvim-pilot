@@ -6,7 +6,10 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-use super::catalog::{SKILLS, Skill};
+use super::catalog::{
+    SKILLS, Skill, catalog_digest, catalog_version, content_hash, file_hashes_digest,
+    skill_content_digest,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -19,8 +22,13 @@ pub enum Action {
 pub struct PlannedFile {
     pub target: PathBuf,
     pub action: Action,
+    pub skill_name: &'static str,
     contents: &'static str,
 }
+
+/// Per-skill provenance manifest written atomically inside `<dir>/<skill>/`.
+pub const MANIFEST_FILE_NAME: &str = ".nvim-pilot-skill.json";
+pub const MANIFEST_FORMAT: &str = "nvim-pilot-skill-manifest/v1";
 
 #[derive(Debug)]
 pub struct InstallPlan {
@@ -218,6 +226,7 @@ pub fn plan(names: &[String], dir: &Path) -> Result<InstallPlan, InstallError> {
             files.push(PlannedFile {
                 target,
                 action,
+                skill_name: skill.name,
                 contents: file.contents,
             });
         }
@@ -275,6 +284,68 @@ fn write_atomic(target: &Path, contents: &str, action: Action) -> io::Result<()>
     }
 }
 
+pub fn default_skill_roots() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match home {
+        Some(home) => vec![home.join(".agents/skills"), home.join(".claude/skills")],
+        None => Vec::new(),
+    }
+}
+
+fn write_skill_manifest(dir: &Path, skill: &Skill) -> io::Result<()> {
+    let skill_dir = dir.join(skill.name);
+    let manifest_path = skill_dir.join(MANIFEST_FILE_NAME);
+    if let Ok(meta) = fs::symlink_metadata(&manifest_path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "refusing to write manifest over symlink '{}'",
+                manifest_path.display()
+            ),
+        ));
+    }
+
+    let mut files_map = serde_json::Map::new();
+    let mut map = std::collections::BTreeMap::new();
+    for file in skill.files {
+        let target = skill_dir.join(file.relative_path);
+        let Ok(meta) = fs::symlink_metadata(&target) else {
+            continue;
+        };
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(actual) = fs::read(&target) else {
+            continue;
+        };
+        if actual == file.contents.as_bytes() {
+            let hash = content_hash(file.contents);
+            map.insert(file.relative_path.to_string(), hash.clone());
+            files_map.insert(
+                file.relative_path.to_string(),
+                serde_json::Value::String(hash),
+            );
+        }
+    }
+    let content_digest = file_hashes_digest(&map);
+    let complete = map.len() == skill.files.len();
+    let manifest = serde_json::json!({
+        "format": MANIFEST_FORMAT,
+        "skill": skill.name,
+        "git_sha": env!("GIT_COMMIT_SHA"),
+        "catalog_version": catalog_version(),
+        "catalog_digest": catalog_digest(),
+        "content_digest": content_digest,
+        "files_complete": complete,
+        "files": serde_json::Value::Object(files_map),
+    });
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    write_atomic(&manifest_path, &text, Action::Replace)
+}
+
 pub fn execute(plan: &InstallPlan, force: bool) -> InstallReport {
     let mut report = InstallReport::default();
     if let Some(conflict) = plan.blocking_conflict(force) {
@@ -284,39 +355,188 @@ pub fn execute(plan: &InstallPlan, force: bool) -> InstallReport {
         });
         return report;
     }
-    for file in &plan.files {
-        match file.action {
-            Action::Skip => {
-                report.skipped.push(file.target.clone());
-                continue;
+
+    let mut touched: Vec<&'static str> = Vec::new();
+    let write_result: Result<(), WriteFailure> = (|| {
+        for file in &plan.files {
+            if !touched.contains(&file.skill_name) {
+                touched.push(file.skill_name);
             }
-            Action::Create | Action::Replace => {}
-        }
-        // Re-check the path between the plan and the write so a directory or
-        // link that appeared after the preview cannot redirect the write.
-        if let Err(error) = check_parents(&plan.dir, &file.target) {
-            report.failure = Some(WriteFailure {
-                path: file.target.clone(),
-                message: error.to_string(),
-            });
-            return report;
-        }
-        match write_atomic(&file.target, file.contents, file.action) {
-            Ok(()) => match file.action {
-                Action::Create => report.created.push(file.target.clone()),
-                Action::Replace => report.replaced.push(file.target.clone()),
-                Action::Skip => {}
-            },
-            Err(error) => {
-                report.failure = Some(WriteFailure {
+            match file.action {
+                Action::Skip => {
+                    report.skipped.push(file.target.clone());
+                    continue;
+                }
+                Action::Create | Action::Replace => {}
+            }
+            if let Err(error) = check_parents(&plan.dir, &file.target) {
+                return Err(WriteFailure {
                     path: file.target.clone(),
                     message: error.to_string(),
                 });
-                return report;
             }
+            match write_atomic(&file.target, file.contents, file.action) {
+                Ok(()) => match file.action {
+                    Action::Create => report.created.push(file.target.clone()),
+                    Action::Replace => report.replaced.push(file.target.clone()),
+                    Action::Skip => {}
+                },
+                Err(error) => {
+                    return Err(WriteFailure {
+                        path: file.target.clone(),
+                        message: error.to_string(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let Err(failure) = write_result {
+        report.failure = Some(failure);
+    }
+
+    // Manifests are written per touched skill from files actually completed on
+    // disk, so an interrupted batch never claims unwritten files.
+    for name in touched {
+        let Some(skill) = SKILLS.iter().find(|skill| skill.name == name) else {
+            continue;
+        };
+        if let Err(error) = write_skill_manifest(&plan.dir, skill)
+            && report.failure.is_none()
+        {
+            report.failure = Some(WriteFailure {
+                path: plan.dir.join(name).join(MANIFEST_FILE_NAME),
+                message: error.to_string(),
+            });
         }
     }
     report
+}
+
+/// Inspect one installed skill against its manifest and the running binary's
+/// bundled catalog. Legacy installs without a manifest report `unknown`.
+pub fn skill_install_status(dir: &Path, skill: &Skill) -> serde_json::Value {
+    let skill_dir = dir.join(skill.name);
+    let manifest_path = skill_dir.join(MANIFEST_FILE_NAME);
+    let current_digest = skill_content_digest(skill);
+    let current_sha = env!("GIT_COMMIT_SHA");
+    let current_version = catalog_version();
+
+    let base = |status: &str, reason: serde_json::Value| {
+        serde_json::json!({
+            "skill": skill.name,
+            "root_dir": dir.to_string_lossy(),
+            "status": status,
+            "reason": reason,
+            "current_git_sha": current_sha,
+            "current_catalog_version": current_version,
+            "current_content_digest": current_digest,
+        })
+    };
+
+    match fs::symlink_metadata(&skill_dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return base(
+                "not_installed",
+                serde_json::json!("skill directory is not installed"),
+            );
+        }
+        Err(error) => return base("unknown", serde_json::json!(error.to_string())),
+        Ok(_) => {}
+    }
+
+    let manifest_text = match fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return base(
+                "unknown",
+                serde_json::json!("manifest_missing: installed skill has no provenance manifest"),
+            );
+        }
+        Err(error) => return base("unknown", serde_json::json!(error.to_string())),
+    };
+    let manifest: serde_json::Value =
+        match serde_json::from_str::<serde_json::Value>(&manifest_text) {
+            Ok(value) if value.get("format").and_then(|v| v.as_str()) == Some(MANIFEST_FORMAT) => {
+                value
+            }
+            _ => return base("unknown", serde_json::json!("manifest_invalid")),
+        };
+    let Some(files_obj) = manifest.get("files").and_then(|f| f.as_object()) else {
+        return base("unknown", serde_json::json!("manifest_missing_files_map"));
+    };
+
+    let mut missing = Vec::new();
+    let mut modified = Vec::new();
+    for (rel, expected_hash) in files_obj {
+        let Some(expected_hash) = expected_hash.as_str() else {
+            modified.push(rel.clone());
+            continue;
+        };
+        let target = skill_dir.join(rel);
+        let Ok(meta) = fs::symlink_metadata(&target) else {
+            missing.push(rel.clone());
+            continue;
+        };
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            missing.push(rel.clone());
+            continue;
+        }
+        match fs::read(&target) {
+            Ok(bytes) if content_hash_bytes(&bytes) == expected_hash => {}
+            _ => modified.push(rel.clone()),
+        }
+    }
+
+    let mut out = base("unknown", serde_json::json!(""));
+    out["git_sha"] = manifest
+        .get("git_sha")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    out["catalog_version"] = manifest
+        .get("catalog_version")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    out["content_digest"] = manifest
+        .get("content_digest")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    out["files_complete"] =
+        manifest
+            .get("files_complete")
+            .cloned()
+            .unwrap_or(serde_json::Value::Bool(
+                files_obj.len() == skill.files.len(),
+            ));
+    out["modified_files"] = serde_json::json!(modified);
+    out["missing_files"] = serde_json::json!(missing);
+
+    if !missing.is_empty() || !modified.is_empty() {
+        out["status"] = serde_json::json!("modified");
+        out["reason"] = serde_json::json!("installed files differ from their recorded manifest");
+        return out;
+    }
+
+    let files_complete = out["files_complete"].as_bool().unwrap_or(false);
+    if !files_complete
+        || manifest.get("content_digest").and_then(|v| v.as_str()) != Some(current_digest.as_str())
+    {
+        out["status"] = serde_json::json!("outdated");
+        out["reason"] = serde_json::json!(if files_complete {
+            "manifest matches local files, but differs from the running binary catalog"
+        } else {
+            "manifest covers only partially completed files; rerun install to complete"
+        });
+    } else {
+        out["status"] = serde_json::json!("up_to_date");
+        out["reason"] =
+            serde_json::json!("manifest matches both local files and running binary catalog");
+    }
+    out
+}
+
+fn content_hash_bytes(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
 }
 
 pub fn render_plan(plan: &InstallPlan, force: bool) -> String {
@@ -403,6 +623,132 @@ mod tests {
         let report = execute(&plan, false);
         assert!(report.failure.is_none(), "{:?}", report.failure);
         plan
+    }
+
+    #[test]
+    fn u5_manifests_track_clean_partial_modified_legacy_and_failed_installs() {
+        use super::{SKILLS, skill_install_status};
+        let temp = TempDir::new().unwrap();
+        let pilot = SKILLS.iter().find(|s| s.name == "nvim-pilot").unwrap();
+
+        // Clean full install: every managed skill gets a valid manifest -> up_to_date.
+        let p_all = plan(&[], temp.path()).unwrap();
+        let rep = execute(&p_all, false);
+        assert!(rep.failure.is_none(), "{:?}", rep.failure);
+        for skill in SKILLS {
+            assert_eq!(
+                skill_install_status(temp.path(), skill)["status"],
+                "up_to_date",
+                "{}",
+                skill.name
+            );
+            let manifest: serde_json::Value = serde_json::from_str(
+                &fs::read_to_string(temp.path().join(skill.name).join(super::MANIFEST_FILE_NAME))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(manifest["git_sha"].as_str().is_some_and(|s| !s.is_empty()));
+            assert_eq!(
+                manifest["content_digest"],
+                super::skill_content_digest(skill)
+            );
+        }
+
+        // Local modification -> modified; conflict-blocked failure leaves manifest untouched.
+        let pilot_md = temp.path().join("nvim-pilot/SKILL.md");
+        fs::write(&pilot_md, "locally edited content").unwrap();
+        assert_eq!(
+            skill_install_status(temp.path(), pilot)["status"],
+            "modified"
+        );
+        let before_manifest = fs::read(
+            temp.path()
+                .join("nvim-pilot")
+                .join(super::MANIFEST_FILE_NAME),
+        )
+        .unwrap();
+        let blocked = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
+        let rep_blocked = execute(&blocked, false);
+        assert!(rep_blocked.failure.is_some());
+        assert_eq!(
+            fs::read(
+                temp.path()
+                    .join("nvim-pilot")
+                    .join(super::MANIFEST_FILE_NAME)
+            )
+            .unwrap(),
+            before_manifest
+        );
+        // Forced overwrite restores files and refreshes manifest.
+        let forced = plan(&names(&["nvim-pilot"]), temp.path()).unwrap();
+        let rep_forced = execute(&forced, true);
+        assert!(rep_forced.failure.is_none());
+        assert_eq!(
+            skill_install_status(temp.path(), pilot)["status"],
+            "up_to_date"
+        );
+
+        // Partial skill selection in a fresh root only writes that skill's manifest.
+        let part_root = TempDir::new().unwrap();
+        let part_plan = plan(&names(&["nvim-context"]), part_root.path()).unwrap();
+        assert!(execute(&part_plan, false).failure.is_none());
+        assert_eq!(
+            skill_install_status(
+                part_root.path(),
+                SKILLS.iter().find(|s| s.name == "nvim-context").unwrap()
+            )["status"],
+            "up_to_date"
+        );
+        assert_eq!(
+            skill_install_status(part_root.path(), pilot)["status"],
+            "not_installed"
+        );
+
+        // Legacy install without manifest -> unknown (never up_to_date), plain upgrade writes manifest.
+        let legacy = TempDir::new().unwrap();
+        for f in pilot.files {
+            let dst = legacy.path().join("nvim-pilot").join(f.relative_path);
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            fs::write(dst, f.contents).unwrap();
+        }
+        assert_eq!(
+            skill_install_status(legacy.path(), pilot)["status"],
+            "unknown"
+        );
+        let upgrade = plan(&names(&["nvim-pilot"]), legacy.path()).unwrap();
+        assert!(execute(&upgrade, false).failure.is_none());
+        assert_eq!(
+            skill_install_status(legacy.path(), pilot)["status"],
+            "up_to_date"
+        );
+
+        // Interrupted install: manifest records only files actually completed on disk.
+        let fail_root = TempDir::new().unwrap();
+        let fail_plan = plan(&names(&["nvim-pilot"]), fail_root.path()).unwrap();
+        // Block the second planned file by turning its target path into a directory.
+        let blocked_target = fail_plan.files[1].target.clone();
+        fs::create_dir_all(&blocked_target).unwrap();
+        let first_rel = pilot.files[0].relative_path.to_string();
+        let failed_rel = pilot.files[1].relative_path.to_string();
+        let rep_fail = execute(&fail_plan, false);
+        assert!(rep_fail.failure.is_some());
+        let manifest_text = fs::read_to_string(
+            fail_root
+                .path()
+                .join("nvim-pilot")
+                .join(super::MANIFEST_FILE_NAME),
+        )
+        .unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+        assert!(
+            manifest["files"].get(&first_rel).is_some(),
+            "completed first file must be recorded"
+        );
+        assert!(
+            manifest["files"].get(&failed_rel).is_none(),
+            "failed file must NOT be recorded as completed"
+        );
+        assert_eq!(manifest["files_complete"], serde_json::Value::Bool(false));
     }
 
     #[test]

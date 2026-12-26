@@ -3022,6 +3022,208 @@ impl Sandbox {
     }
 }
 
+const SANDBOX_TS_CHECK_SCRIPT: &str = concat!(
+    include_str!("../lua/treesitter_probe.lua"),
+    r#"
+local params = vim.json.decode(os.getenv("NVIM_PILOT_TS_SANDBOX_PARAMS") or "{}")
+local ok_main, result_or_err = pcall(function()
+    vim.opt.runtimepath = params.runtimepath or {}
+    local langs = params.languages or {}
+    local kinds = params.query_kinds or {}
+    local results = {}
+    for _, lang in ipairs(langs) do
+        local ok_add, add_err = pcall(vim.treesitter.language.add, lang)
+        for _, kind in ipairs(kinds) do
+            local files_ok, qfiles = pcall(vim.treesitter.query.get_files, lang, kind)
+            local paths = {}
+            if files_ok and type(qfiles) == "table" then
+                for _, p in ipairs(qfiles) do
+                    if type(p) == "string" then
+                        table.insert(paths, p)
+                    end
+                end
+            end
+            local contents = {}
+            local all_read = true
+            for i, p in ipairs(paths) do
+                local f = io.open(p, "rb")
+                if f then
+                    local c = f:read("*a")
+                    f:close()
+                    contents[i] = type(c) == "string" and c or ""
+                else
+                    contents[i] = ""
+                    all_read = false
+                end
+            end
+            local item = {
+                language = lang,
+                query_kind = kind,
+                query_present = false,
+                status = "unverified",
+                healthy = vim.NIL,
+                file = vim.NIL,
+                local_line = vim.NIL,
+                node_name = vim.NIL,
+                error_message = vim.NIL,
+                active_files = paths,
+                parser_loaded_in_sandbox = ok_add and true or false,
+            }
+            if not ok_add then
+                item.error_message = "isolated sandbox could not load parser from runtimepath: " .. tostring(add_err)
+            elseif not all_read then
+                item.error_message = "isolated sandbox could not read all active query files"
+            else
+                local ok_q, qres = pcall(vim.treesitter.query.get, lang, kind)
+                if ok_q then
+                    item.status = qres ~= nil and "healthy" or "no_query"
+                    item.healthy = true
+                    item.query_present = qres ~= nil
+                else
+                    item.status = "failed"
+                    item.healthy = false
+                    item.query_present = true
+                    local raw = tostring(qres)
+                    local at = raw:find("Query error at", 1, true)
+                    local clean = at and raw:sub(at) or raw
+                    item.error_message = clean:sub(1, 4096)
+                    local el, ec = clean:match("Query error at (%d+):(%d+)")
+                    item.node_name = clean:match('Invalid node type "([^"]+)"') or vim.NIL
+                    if el and ec then
+                        local line_starts, spans = TSProbe.concat_spans(paths, contents)
+                        local mapped = TSProbe.map_query_error(line_starts, spans, tonumber(el), tonumber(ec))
+                        if mapped then
+                            item.file = mapped.path
+                            item.local_line = mapped.local_line
+                        end
+                    end
+                end
+            end
+            table.insert(results, item)
+        end
+    end
+    return { results = results }
+end)
+if not ok_main then
+    result_or_err = { error = tostring(result_or_err), results = {} }
+end
+io.write(vim.json.encode(result_or_err) .. "\n")
+io.flush()
+os.exit(0)
+"#,
+);
+
+/// Run read-only Tree-sitter query checks for an authorized isolated headless
+/// Neovim instance (never attached to the target). Uses the target's own
+/// executable (`progpath`) and explicit runtimepath with user config and
+/// plugins disabled. Results are labeled disk reproduction, never live state.
+pub async fn run_treesitter_disk_check(
+    progpath: &str,
+    runtimepath: &[String],
+    languages: &[String],
+    query_kinds: &[String],
+    budget: Duration,
+) -> Result<Value, String> {
+    use tokio::io::AsyncReadExt;
+
+    if progpath.is_empty() || !Path::new(progpath).exists() {
+        return Err(format!(
+            "target executable {progpath} does not exist locally"
+        ));
+    }
+    if languages.is_empty() {
+        return Ok(serde_json::json!({ "available": true, "results": [] }));
+    }
+    let tmp = tempfile::tempdir().map_err(|e| format!("create sandbox temp dir: {e}"))?;
+    let script_path = tmp.path().join("ts_disk_check.lua");
+    std::fs::write(&script_path, SANDBOX_TS_CHECK_SCRIPT)
+        .map_err(|e| format!("write sandbox script: {e}"))?;
+    let params = serde_json::json!({
+        "runtimepath": runtimepath,
+        "languages": languages,
+        "query_kinds": query_kinds,
+    })
+    .to_string();
+
+    let script_path_str = script_path.to_string_lossy().to_string();
+    let mut cmd = tokio::process::Command::new(progpath);
+    cmd.args([
+        "-n",
+        "-i",
+        "NONE",
+        "-u",
+        "NONE",
+        "--noplugin",
+        "--headless",
+        "-l",
+        script_path_str.as_str(),
+    ])
+    .current_dir(tmp.path())
+    .env(DISABLE_PLUGIN_ENV, "1")
+    .env("NVIM_PILOT_TS_SANDBOX_PARAMS", params)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn isolated nvim: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "isolated child stdout missing".to_string())?;
+    let read_task = tokio::spawn(async move {
+        let mut limited = stdout.take(8 * 1024 * 1024);
+        let mut buf = Vec::new();
+        limited.read_to_end(&mut buf).await.map(|_| buf)
+    });
+
+    let budget = budget.clamp(Duration::from_millis(200), Duration::from_secs(10));
+    let status = match tokio::time::timeout(budget, child.wait()).await {
+        Ok(Ok(status)) => status,
+        Ok(Err(e)) => {
+            read_task.abort();
+            return Err(format!("isolated nvim wait failed: {e}"));
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            read_task.abort();
+            return Err("isolated nvim disk verification timed out".to_string());
+        }
+    };
+
+    let bytes = match tokio::time::timeout(Duration::from_secs(2), read_task).await {
+        Ok(Ok(Ok(bytes))) => bytes,
+        _ => return Err("isolated nvim produced unreadable stdout".to_string()),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    for line in text.lines().rev() {
+        if let Ok(value) = serde_json::from_str::<Value>(line) {
+            if !status.success() && value.get("results").is_none() {
+                return Err(format!(
+                    "isolated nvim exited with {status}: {}",
+                    value.get("error").and_then(Value::as_str).unwrap_or("")
+                ));
+            }
+            let results = value
+                .get("results")
+                .cloned()
+                .unwrap_or(Value::Array(Vec::new()));
+            return Ok(serde_json::json!({
+                "available": true,
+                "results": results,
+                "error": value.get("error").cloned(),
+            }));
+        }
+    }
+    Err(format!(
+        "isolated nvim exited with {status} and no JSON output (stdout bytes: {})",
+        bytes.len()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

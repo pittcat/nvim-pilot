@@ -99,6 +99,20 @@ hits, values or frames.
   reported by `list` removes the stale breakpoint and warns instead of
   returning stale line evidence.
 
+## Lua execution failures from `exec_lua`
+
+Do not inject Lua hooks through `exec_lua` to substitute for traces. When a
+probe script itself fails on `exec_lua`, distinguish failure classes before
+any decision: `syntax_precheck` never ran (`side_effects: "none"`),
+`runtime_error` failed partway (`side_effects: "partial_possible"` — read
+variables and editor state first because earlier changes persist),
+`result_encoding` ran and returned but failed result encoding (never rerun
+the script to fetch a value; query state with a fresh bounded read), and
+`timeout`/`connection_lost` have unknown completion. New servers carry these
+in `isError: true` tool results with `structuredContent`; older servers use
+JSON-RPC `error` with `api_error`/`conversion_error`. Never auto-replay any of
+them.
+
 ## From runtime evidence to verified replay
 
 Turn evidence into a reviewable draft with `debug_session` `action: "draft"`

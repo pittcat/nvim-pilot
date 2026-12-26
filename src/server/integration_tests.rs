@@ -3331,11 +3331,11 @@ async fn test_http_stale_connection_hint_is_visible_across_requests()
     let text = response.text().await?;
     let value = http_response_json(&text).expect("stale JSON-RPC error");
     assert_eq!(
-        value["error"]["data"]["error_type"], "stale_connection",
+        value["error"]["data"]["error_type"], "process_exited",
         "{value}"
     );
     assert_eq!(
-        value["error"]["data"]["suggested_action"], "reconnect",
+        value["error"]["data"]["suggested_action"], "resolve_instance",
         "{value}"
     );
     assert_eq!(value["error"]["data"]["auto_retry"], false, "{value}");
@@ -3354,16 +3354,16 @@ async fn test_http_stale_connection_hint_is_visible_across_requests()
         "{connections}"
     );
 
-    // Repeating the call still reports stale, not unknown.
+    // Repeating the call still reports process_exited, not unknown.
     let response = http_session_rpc(&client, &mcp_url, Some(&session_a), stale_request(13)).await?;
     let text = response.text().await?;
     let value = http_response_json(&text).expect("repeat stale JSON-RPC error");
     assert_eq!(
-        value["error"]["data"]["error_type"], "stale_connection",
+        value["error"]["data"]["error_type"], "process_exited",
         "{value}"
     );
     assert_eq!(
-        value["error"]["data"]["suggested_action"], "reconnect",
+        value["error"]["data"]["suggested_action"], "resolve_instance",
         "{value}"
     );
 
@@ -3578,7 +3578,7 @@ async fn test_failed_target_never_routes_to_another_target()
     assert!(
         matches!(
             error_type(&error),
-            Some("stale_connection") | Some("connection_lost")
+            Some("stale_connection") | Some("connection_lost") | Some("process_exited")
         ),
         "unexpected error for dead target: {error:?}"
     );
@@ -3711,18 +3711,19 @@ async fn test_mcp_error_classification_and_connections_resource()
     let service = create_mcp_service!();
     let connection_id = connect_and_get_id(&service, &ipc_path).await?;
 
-    let invalid = call_json_tool(
-        &service,
-        "exec_lua",
-        json!({
-            "connection_id": connection_id,
-            "code": "invalid lua syntax !!!",
-            "format": "json"
-        }),
-    )
-    .await
-    .expect_err("invalid Lua must fail");
-    assert_eq!(error_type(&invalid), Some("api_error"), "{invalid:?}");
+    let mut invalid_args = Map::new();
+    invalid_args.insert("connection_id".to_string(), json!(connection_id));
+    invalid_args.insert("code".to_string(), json!("invalid lua syntax !!!"));
+    invalid_args.insert("format".to_string(), json!("json"));
+    let invalid_res = service
+        .call_tool(call_tool_req("exec_lua", Some(invalid_args)))
+        .await
+        .expect("syntax failure returns tool result");
+    assert_eq!(invalid_res.is_error, Some(true), "{invalid_res:?}");
+    assert_eq!(
+        invalid_res.structured_content.as_ref().unwrap()["error_type"],
+        json!("syntax_precheck")
+    );
 
     let timeout_error = call_json_tool(
         &service,
@@ -5264,13 +5265,13 @@ mod discovery_queries {
         .await
         .expect("stale error");
         let data = first.data.as_ref().expect("stale error data");
-        assert_eq!(data["error_type"], "stale_connection", "{first:?}");
-        assert_eq!(data["suggested_action"], "reconnect");
+        assert_eq!(data["error_type"], "process_exited", "{first:?}");
+        assert_eq!(data["suggested_action"], "resolve_instance");
         assert_eq!(data["auto_retry"], false);
         assert_eq!(data["target"], target);
         assert_eq!(data["generation"], 1);
 
-        // Repeated access keeps the stale hint instead of dropping to empty data.
+        // Repeated access keeps the verified exit classification.
         let second = call_error(
             &service,
             "exec_lua",
@@ -5279,8 +5280,8 @@ mod discovery_queries {
         .await
         .expect("repeat stale error");
         let repeat_data = second.data.as_ref().expect("repeat stale data");
-        assert_eq!(repeat_data["error_type"], "stale_connection", "{second:?}");
-        assert_eq!(repeat_data["suggested_action"], "reconnect");
+        assert_eq!(repeat_data["error_type"], "process_exited", "{second:?}");
+        assert_eq!(repeat_data["suggested_action"], "resolve_instance");
         assert!(repeat_data["stale_since_ms"].as_u64().is_some());
 
         // An unknown ID is distinct from a stale one.
@@ -5315,7 +5316,7 @@ mod discovery_queries {
         .expect("stale reconnect error");
         assert_eq!(
             reconnect_error.data.as_ref().unwrap()["error_type"],
-            "no_matching_instance",
+            "process_exited",
             "{reconnect_error:?}"
         );
         let still_stale = call_error(
@@ -5327,7 +5328,7 @@ mod discovery_queries {
         .expect("still stale");
         assert_eq!(
             still_stale.data.as_ref().unwrap()["error_type"],
-            "stale_connection"
+            "process_exited"
         );
 
         // A new process at the same path gets the same ID with a generation
@@ -5371,8 +5372,8 @@ mod discovery_queries {
         .await
         .expect("stale after resource cleanup");
         let data = after_resource.data.as_ref().unwrap();
-        assert_eq!(data["error_type"], "stale_connection", "{after_resource:?}");
-        assert_eq!(data["suggested_action"], "reconnect");
+        assert_eq!(data["error_type"], "process_exited", "{after_resource:?}");
+        assert_eq!(data["suggested_action"], "resolve_instance");
         let repeated = call_error(
             &service,
             "exec_lua",
@@ -5382,7 +5383,7 @@ mod discovery_queries {
         .expect("repeat stale");
         assert_eq!(
             repeated.data.as_ref().unwrap()["error_type"],
-            "stale_connection"
+            "process_exited"
         );
 
         // Explicit disconnect clears the stale hint.
@@ -6368,7 +6369,10 @@ mod discovery_queries {
             .as_str()
             .unwrap_or("");
         assert!(
-            error_type == "stale_connection" || error_type == "unknown_connection",
+            matches!(
+                error_type,
+                "stale_connection" | "identity_mismatch" | "unknown_connection"
+            ),
             "old binding must not route to replacement: {error:?}"
         );
         let status = call_json(&service, "connection_status", json!({}))
@@ -6526,7 +6530,10 @@ mod discovery_queries {
             .as_str()
             .unwrap_or("");
         assert!(
-            error_type == "stale_connection" || error_type == "unknown_connection",
+            matches!(
+                error_type,
+                "stale_connection" | "identity_mismatch" | "unknown_connection"
+            ),
             "old binding must not be reused for replacement: {stale_error:?}"
         );
         let retried_to_candidate_b = false;
@@ -6552,8 +6559,13 @@ mod discovery_queries {
             "no binding may point at the replacement: {status_after}"
         );
         assert!(
-            !status_after.to_string().contains(&connection_id),
-            "old connection ID must not be bound: {status_after}"
+            status_after["connections"]
+                .as_array()
+                .map(|conns| conns
+                    .iter()
+                    .all(|c| c["connection_id"] != json!(connection_id)))
+                .unwrap_or(true),
+            "old connection ID must not be actively bound: {status_after}"
         );
         operations.push("independent_probe");
         let replacement_after = probe_snapshot(&target).await.expect("probe B after");
@@ -6797,7 +6809,7 @@ mod monitored_execution_tests {
             .unwrap(),
         );
         assert_eq!(lua_error["status"], "lua_error", "{lua_error}");
-        assert_eq!(lua_error["error_type"], "lua_error");
+        assert_eq!(lua_error["error_type"], "runtime_error");
         assert!(
             lua_error["error"]["message"]
                 .as_str()
@@ -6821,7 +6833,7 @@ mod monitored_execution_tests {
             .unwrap(),
         );
         assert_eq!(conversion["status"], "conversion_failed", "{conversion}");
-        assert_eq!(conversion["error_type"], "conversion_error");
+        assert_eq!(conversion["error_type"], "result_encoding");
         assert!(conversion.get("result").is_none());
         let strict_count = payload(
             legacy(
@@ -7009,13 +7021,24 @@ mod monitored_execution_tests {
             .unwrap(),
         );
         assert_eq!(large_fallback["status"], "succeeded", "{large_fallback}");
+        assert_eq!(large_fallback["result_format"], "debug", "{large_fallback}");
         assert_eq!(
-            large_fallback["error_type"], "result_too_large",
+            large_fallback["fallback_reason"], "invalid_utf8",
             "{large_fallback}"
         );
-        assert!(large_fallback.get("result").is_none());
-        assert!(large_fallback.get("result_format").is_none());
-        assert!(large_fallback.get("fallback_reason").is_none());
+        assert_eq!(
+            large_fallback["truncated"],
+            serde_json::json!(true),
+            "{large_fallback}"
+        );
+        let text = large_fallback["result"]
+            .as_str()
+            .expect("bounded debug text");
+        assert!(
+            text.len() <= 128 * 1024,
+            "debug fallback must be bounded: {}",
+            text.len()
+        );
     }
 
     #[tokio::test]
@@ -7969,14 +7992,17 @@ mod agent_debugging_workflow_tests {
             json!({"code": direct_code, "format": "json"}),
         )
         .await
-        .expect_err("first direct load fails with the original exception");
-        assert!(first.message.contains("direct init boom"), "{first:?}");
+        .expect("first direct load returns isError result");
+        assert_eq!(first["error_type"], "runtime_error", "{first}");
         assert!(
-            first
-                .data
-                .as_ref()
-                .and_then(|data| data.get("hint"))
-                .is_none(),
+            first["message"]
+                .as_str()
+                .unwrap()
+                .contains("direct init boom"),
+            "{first:?}"
+        );
+        assert!(
+            first.get("hint").is_none() && first["error"].get("hint").is_none(),
             "the original failure must not carry the previous-load hint: {first:?}"
         );
 
@@ -7986,18 +8012,16 @@ mod agent_debugging_workflow_tests {
             json!({"code": direct_code, "format": "json"}),
         )
         .await
-        .expect_err("second direct load reports the previous error");
-        assert_eq!(second.code, rmcp::model::ErrorCode::INTERNAL_ERROR);
-        assert!(second.message.contains("API error"), "{}", second.message);
+        .expect("second direct load returns isError result");
+        assert_eq!(second["error_type"], "runtime_error", "{second}");
         assert!(
-            second
-                .message
+            second["message"]
+                .as_str()
+                .unwrap_or_default()
                 .contains("loop or previous error loading module"),
-            "{}",
-            second.message
+            "{second}"
         );
-        let data = second.data.as_ref().expect("structured error data");
-        assert_eq!(data["error_type"], "api_error");
+        let data = &second;
         let hint = &data["hint"];
         assert_eq!(hint["type"], "lua_module_load_failed", "{second:?}");
         assert_eq!(hint["module"], "broken_direct");
@@ -8040,7 +8064,7 @@ mod agent_debugging_workflow_tests {
             }
         };
         assert_eq!(payload["status"], "lua_error", "{payload}");
-        assert_eq!(payload["error_type"], "lua_error", "{payload}");
+        assert_eq!(payload["error_type"], "runtime_error", "{payload}");
         let error_obj = &payload["error"];
         assert!(
             error_obj["message"]
@@ -8049,7 +8073,7 @@ mod agent_debugging_workflow_tests {
                 .contains("loop or previous error loading module"),
             "{payload}"
         );
-        assert_eq!(error_obj["error_type"], "lua_error", "{payload}");
+        assert_eq!(error_obj["error_type"], "runtime_error", "{payload}");
         assert_eq!(
             error_obj["hint"]["type"], "lua_module_load_failed",
             "{payload}"
@@ -8104,41 +8128,43 @@ mod agent_debugging_workflow_tests {
             (
                 "syntax",
                 json!({"code": "invalid lua syntax !!!", "format": "json"}),
-                "api_error",
+                "syntax_precheck",
             ),
             (
                 "missing module",
                 json!({"code": "require('definitely_missing_u3_module')", "format": "json"}),
-                "api_error",
-            ),
-            (
-                "timeout",
-                json!({"code": "vim.wait(500)", "format": "json", "timeout_ms": 50}),
-                "timeout",
+                "runtime_error",
             ),
             (
                 "conversion",
                 json!({"code": "return string.char(255)", "format": "json"}),
-                "conversion_error",
+                "result_encoding",
             ),
         ] {
-            let error = exec_direct(&service, &connection_id, arguments.clone())
+            let result = exec_direct(&service, &connection_id, arguments.clone())
                 .await
-                .expect_err(&format!("{label} should fail"));
-            assert_eq!(
-                error.data.as_ref().and_then(|data| data.get("error_type")),
-                Some(&json!(check)),
-                "{label}: {error:?}"
-            );
+                .unwrap_or_else(|e| panic!("{label} should be an isError tool result, got {e:?}"));
+            assert_eq!(result["error_type"], json!(check), "{label}: {result:?}");
             assert!(
-                error
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.get("hint"))
-                    .is_none(),
-                "{label} must not carry the module load hint: {error:?}"
+                result.get("hint").is_none() && result["error"].get("hint").is_none(),
+                "{label} must not carry the module load hint: {result:?}"
             );
         }
+        let timeout_error = exec_direct(
+            &service,
+            &connection_id,
+            json!({"code": "vim.wait(500)", "format": "json", "timeout_ms": 50}),
+        )
+        .await
+        .expect_err("timeout stays a protocol error");
+        assert_eq!(
+            timeout_error
+                .data
+                .as_ref()
+                .and_then(|data| data.get("error_type")),
+            Some(&json!("timeout")),
+            "{timeout_error:?}"
+        );
 
         // A successful result containing the signature text is just a string.
         let success = exec_direct(
@@ -8650,5 +8676,1402 @@ async fn theme_check_contrast_reports_pairs_without_connection()
         "threshold above 21 must be rejected"
     );
     service.cancel().await?;
+    Ok(())
+}
+
+// =============================================================================
+// U2: Identity-aware connection recovery (real socket / TCP proxy tests)
+// =============================================================================
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_u2_long_target_process_exit_first_and_repeat_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let suffix = generate_random_id();
+    let long_socket = format!(
+        "/tmp/nvim-pilot-u2-{}-0123456789abcdef0123456789abcdef-0123456789abcdef.sock",
+        suffix
+    );
+    assert!(long_socket.len() > 80 && long_socket.len() < 100);
+    let _ = std::fs::remove_file(&long_socket);
+    let nvim_guard = setup_test_neovim_instance(&long_socket).await?;
+    let service = create_mcp_service!();
+
+    let connected = call_json_tool(&service, "connect", json!({ "target": long_socket })).await?;
+    let connection_id = connected["connection_id"].as_str().unwrap().to_string();
+    drop(nvim_guard);
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    for _ in 0..2 {
+        let err = call_json_tool(
+            &service,
+            "exec_lua",
+            json!({ "connection_id": connection_id, "code": "return 1", "format": "json" }),
+        )
+        .await
+        .expect_err("exited process must fail");
+        let data = err.data.as_ref().expect("error data");
+        assert_eq!(data["error_type"], json!("process_exited"), "{err:?}");
+        assert_eq!(
+            data["suggested_action"],
+            json!("resolve_instance"),
+            "{err:?}"
+        );
+        assert_eq!(data["auto_retry"], json!(false));
+        assert_eq!(data["close_reason"], json!("process_exited"));
+        assert_eq!(data["target"].as_str(), Some(long_socket.as_str()));
+        assert!(
+            data["recovery_note"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_u2_channel_only_drop_reconnects_original_identity_without_replay()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{Arc, Mutex};
+    use tokio::net::{TcpListener, TcpStream, UnixStream};
+
+    let ipc = generate_random_ipc_path();
+    let _nvim = setup_test_neovim_instance(&ipc).await?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let proxy_addr = listener.local_addr()?.to_string();
+    let upstream = ipc.clone();
+    let handles: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+    let handles_for_loop = Arc::clone(&handles);
+
+    let accept_task = tokio::spawn(async move {
+        loop {
+            let Ok((inbound, _)) = listener.accept().await else {
+                break;
+            };
+            let upstream_path = upstream.clone();
+            let handle = tokio::spawn(async move {
+                if let Ok(mut outbound) = UnixStream::connect(&upstream_path).await {
+                    let mut inbound: TcpStream = inbound;
+                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                }
+            });
+            handles_for_loop.lock().unwrap().push(handle);
+        }
+    });
+
+    let service = create_mcp_service!();
+    let connected = call_json_tool(&service, "connect", json!({ "target": proxy_addr })).await?;
+    let connection_id = connected["connection_id"].as_str().unwrap().to_string();
+    let init = call_json_tool(
+        &service,
+        "exec_lua",
+        json!({
+            "connection_id": connection_id,
+            "code": "vim.g.__u2_counter = 0 return true",
+            "format": "json"
+        }),
+    )
+    .await?;
+    assert_eq!(init["result"], json!(true), "{init}");
+
+    // Close only the proxied RPC channel; listener and Neovim process stay alive.
+    {
+        let mut active = handles.lock().unwrap();
+        for handle in active.drain(..) {
+            handle.abort();
+        }
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    // Failed side-effecting script must never run or be replayed.
+    let mut stale_seen = None;
+    for _ in 0..20 {
+        let err = call_json_tool(
+            &service,
+            "exec_lua",
+            json!({
+                "connection_id": connection_id,
+                "code": "vim.g.__u2_counter = (vim.g.__u2_counter or 0) + 1 return vim.g.__u2_counter",
+                "format": "json"
+            }),
+        )
+        .await
+        .expect_err("dropped channel must fail");
+        let data = err.data.as_ref().unwrap();
+        if data["error_type"] == json!("stale_connection") {
+            stale_seen = Some(data.clone());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let stale = stale_seen.expect("verified stale_connection error");
+    assert_eq!(stale["suggested_action"], json!("reconnect"));
+    assert_eq!(stale["close_reason"], json!("channel_closed"));
+    assert_eq!(stale["auto_retry"], json!(false));
+    assert_eq!(stale["target"], json!(proxy_addr));
+
+    let reconnected = call_json_tool(
+        &service,
+        "reconnect",
+        json!({ "connection_id": connection_id }),
+    )
+    .await?;
+    assert_eq!(reconnected["status"], json!("reconnected"), "{reconnected}");
+
+    let counter = call_json_tool(
+        &service,
+        "exec_lua",
+        json!({
+            "connection_id": connection_id,
+            "code": "return vim.g.__u2_counter",
+            "format": "json"
+        }),
+    )
+    .await?;
+    assert_eq!(
+        counter["result"],
+        json!(0),
+        "failed script was replayed: {counter}"
+    );
+
+    accept_task.abort();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_u2_replacement_process_on_same_socket_is_identity_mismatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let socket = format!("/tmp/nvim-pilot-u2-mismatch-{}.sock", generate_random_id());
+    let _ = std::fs::remove_file(&socket);
+    let mut first_nvim = setup_test_neovim_instance(&socket).await?;
+    let service = create_mcp_service!();
+    let connected = call_json_tool(&service, "connect", json!({ "target": socket })).await?;
+    let connection_id = connected["connection_id"].as_str().unwrap().to_string();
+    let original_pid = call_json_tool(
+        &service,
+        "exec_lua",
+        json!({ "connection_id": connection_id, "code": "return vim.fn.getpid()", "format": "json" }),
+    )
+    .await?["result"]
+        .as_u64();
+
+    // Kill and reap original process, then bind a new instance on the same path.
+    first_nvim.kill()?;
+    drop(first_nvim);
+    let _ = std::fs::remove_file(&socket);
+    let _replacement = setup_test_neovim_instance(&socket).await?;
+
+    let err = call_json_tool(
+        &service,
+        "exec_lua",
+        json!({ "connection_id": connection_id, "code": "return 1", "format": "json" }),
+    )
+    .await
+    .expect_err("replacement process must not be accepted as original");
+    let data = err.data.as_ref().unwrap();
+    assert_eq!(data["error_type"], json!("identity_mismatch"), "{err:?}");
+    assert_eq!(data["suggested_action"], json!("resolve_instance"));
+    assert_eq!(data["close_reason"], json!("channel_closed"));
+    assert_eq!(data["identity"]["pid"].as_u64(), original_pid);
+    assert_ne!(data["probed_identity"]["pid"].as_u64(), original_pid);
+    assert!(data["probed_identity"]["pid"].as_u64().is_some());
+
+    let reconnect_err = call_json_tool(
+        &service,
+        "reconnect",
+        json!({ "connection_id": connection_id }),
+    )
+    .await
+    .expect_err("reconnect to mismatched replacement must be refused");
+    assert_eq!(
+        reconnect_err.data.as_ref().unwrap()["error_type"],
+        json!("identity_mismatch")
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+mod u3_exec_safety_tests {
+    use rmcp::{
+        model::{CallToolRequestParams, CallToolResult, ErrorData},
+        serde_json::{Value, json},
+        service::{RoleClient, RunningService, ServiceExt},
+        transport::{ConfigureCommandExt, TokioChildProcess},
+    };
+    use tokio::process::Command;
+
+    use crate::test_utils::*;
+
+    type Mcp = RunningService<RoleClient, ()>;
+
+    async fn service() -> Mcp {
+        let command = Command::new(get_compiled_binary()).configure(|cmd| {
+            cmd.args(["--connect", "manual"]);
+        });
+        ().serve(TokioChildProcess::new(command).unwrap())
+            .await
+            .expect("mcp service")
+    }
+
+    async fn call_tool(service: &Mcp, name: &str, args: Value) -> CallToolResult {
+        service
+            .call_tool(CallToolRequestParams {
+                name: name.to_string().into(),
+                arguments: args.as_object().cloned(),
+                meta: None,
+                task: None,
+            })
+            .await
+            .unwrap_or_else(|e| panic!("{name} protocol error: {e:?}"))
+    }
+
+    async fn call_proto_err(service: &Mcp, name: &str, args: Value) -> ErrorData {
+        match service
+            .call_tool(CallToolRequestParams {
+                name: name.to_string().into(),
+                arguments: args.as_object().cloned(),
+                meta: None,
+                task: None,
+            })
+            .await
+        {
+            Err(rmcp::ServiceError::McpError(err)) => err,
+            Err(other) => panic!("unexpected service error: {other}"),
+            Ok(res) => panic!("expected protocol error, got tool result {res:?}"),
+        }
+    }
+
+    fn text_json(res: &CallToolResult) -> Value {
+        let text = res
+            .content
+            .first()
+            .and_then(|c| c.as_text())
+            .map(|t| t.text.clone())
+            .unwrap_or_default();
+        serde_json::from_str(&text).expect("JSON text content")
+    }
+
+    fn failure_payload(res: &CallToolResult) -> Value {
+        assert_eq!(res.is_error, Some(true), "expected isError=true: {res:?}");
+        let text_value = text_json(res);
+        let structured = res
+            .structured_content
+            .as_ref()
+            .expect("failure must carry structuredContent");
+        assert_eq!(
+            &text_value, structured,
+            "text content must be equivalent to structuredContent"
+        );
+        text_value
+    }
+
+    async fn exec(service: &Mcp, conn: &str, code: &str, format: &str) -> CallToolResult {
+        call_tool(
+            service,
+            "exec_lua",
+            json!({ "connection_id": conn, "code": code, "format": format }),
+        )
+        .await
+    }
+
+    async fn setup_conn(service: &Mcp) -> (String, NeovimIpcGuard) {
+        let ipc = generate_random_ipc_path();
+        let guard = setup_test_neovim_instance(&ipc).await.expect("start nvim");
+        let connected = text_json(&call_tool(service, "connect", json!({ "target": ipc })).await);
+        let id = connected["connection_id"].as_str().unwrap().to_string();
+        (id, guard)
+    }
+
+    #[tokio::test]
+    async fn test_u3_formats_fallback_paths_and_hostile_values() {
+        let service = service().await;
+        let (conn, _guard) = setup_conn(&service).await;
+
+        // Native JSON values, false, nil, empty array vs empty dict, first multi-return.
+        for (code, expected) in [
+            ("return {ok = true, n = 7}", json!({"ok": true, "n": 7})),
+            ("return false", json!(false)),
+            ("return nil", Value::Null),
+            ("return {}", json!([])),
+            ("return vim.empty_dict()", json!({})),
+            ("return 1, 2", json!(1)),
+        ] {
+            let res = exec(&service, &conn, code, "json").await;
+            assert_eq!(res.is_error, Some(false), "{code}: {res:?}");
+            let p = text_json(&res);
+            assert_eq!(p["result"], expected, "{code} -> {p}");
+            assert!(p.get("result_format").is_none());
+        }
+
+        // Default omitted format matches auto.
+        let default_res = call_tool(
+            &service,
+            "exec_lua",
+            json!({ "connection_id": conn, "code": "return {a = 1}" }),
+        )
+        .await;
+        assert_eq!(text_json(&default_res)["result"], json!({"a": 1}));
+
+        // Explicit debug returns bounded Lua inspect text (not Rust Map debug).
+        let dbg = exec(&service, &conn, "return { alpha = 42 }", "debug").await;
+        assert_eq!(dbg.is_error, Some(false));
+        let dbg_p = text_json(&dbg);
+        let dbg_s = dbg_p["result"].as_str().unwrap();
+        assert!(
+            dbg_s.contains("alpha = 42") || dbg_s.contains("alpha=42"),
+            "{dbg_s}"
+        );
+        assert!(!dbg_s.contains("Map("), "{dbg_s}");
+        assert_eq!(dbg_p["truncated"], json!(false));
+
+        // io.stdout auto fallback gives userdata_value + result.u; json gives result_encoding.
+        let fb = text_json(&exec(&service, &conn, "return { u = io.stdout }", "auto").await);
+        assert_eq!(fb["result_format"], json!("debug"), "{fb}");
+        assert_eq!(fb["fallback_reason"], json!("userdata_value"), "{fb}");
+        assert_eq!(fb["path"], json!("result.u"), "{fb}");
+        assert_eq!(fb["type"], json!("userdata"), "{fb}");
+        assert!(fb["result"].as_str().is_some());
+
+        let strict_io = exec(&service, &conn, "return { u = io.stdout }", "json").await;
+        let p = failure_payload(&strict_io);
+        assert_eq!(p["error_type"], json!("result_encoding"), "{p}");
+        assert_eq!(p["fallback_reason"], json!("userdata_value"));
+        assert_eq!(p["path"], json!("result.u"));
+        assert_eq!(p["type"], json!("userdata"));
+        assert_eq!(p["side_effects"], json!("partial_possible"));
+        assert_eq!(p["executed"], json!(true));
+
+        // Mixed string/number keys give non_string_key and numeric key path.
+        let mixed_auto =
+            text_json(&exec(&service, &conn, "return { [2] = 10, a = 1 }", "auto").await);
+        assert_eq!(
+            mixed_auto["fallback_reason"],
+            json!("non_string_key"),
+            "{mixed_auto}"
+        );
+        assert_eq!(mixed_auto["path"], json!("result[2]"), "{mixed_auto}");
+        let mixed_json =
+            failure_payload(&exec(&service, &conn, "return { [2] = 10, a = 1 }", "json").await);
+        assert_eq!(mixed_json["error_type"], json!("result_encoding"));
+        assert_eq!(mixed_json["fallback_reason"], json!("non_string_key"));
+        assert_eq!(mixed_json["path"], json!("result[2]"));
+
+        // Fallback and strict encoding run the script exactly once each.
+        let once_code = "vim.g.__u3_enc_n = (vim.g.__u3_enc_n or 0) + 1; return { u = io.stdout }";
+        for _ in 0..2 {
+            let _ = exec(&service, &conn, once_code, "auto").await;
+        }
+        let one_strict = failure_payload(&exec(&service, &conn, once_code, "json").await);
+        assert_eq!(one_strict["fallback_reason"], json!("userdata_value"));
+        let counter = text_json(&exec(&service, &conn, "return vim.g.__u3_enc_n", "json").await);
+        assert_eq!(
+            counter["result"],
+            json!(3),
+            "each call must run Lua once: {counter}"
+        );
+
+        // Hostile and extreme values never crash RPC encoding or produce unbounded text.
+        let hostile_codes = [
+            "local t = {}; t.self = t; return t",
+            "local t = {}; local cur = t; for i=1,200 do cur.n = {}; cur = cur.n end; return t",
+            "local t = {}; for i=1,20000 do t['k'..i] = i end; return t",
+            "return string.char(255) .. string.char(254)",
+            "return 0/0",
+            "return -math.huge",
+            "return function() return 1 end",
+        ];
+        // Metatable metamethods (__index/__tostring/__pairs) are never invoked on JSON-able shape.
+        let meta_plain = text_json(&exec(&service, &conn, "return setmetatable({}, { __index = function() error('no index') end, __tostring = function() error('no str') end, __pairs = function() error('no pairs') end })", "auto").await);
+        assert_eq!(meta_plain["result"], json!([]), "{meta_plain}");
+
+        for code in hostile_codes {
+            let auto = exec(&service, &conn, code, "auto").await;
+            assert_eq!(auto.is_error, Some(false), "auto failed: {code}: {auto:?}");
+            let ap = text_json(&auto);
+            assert!(
+                ap["result"].is_string(),
+                "expected debug fallback: {code} -> {ap}"
+            );
+            assert!(ap["result"].as_str().unwrap().len() <= 256 * 1024);
+            assert!(ap["fallback_reason"].is_string(), "{ap}");
+
+            let dbg = exec(&service, &conn, code, "debug").await;
+            assert_eq!(dbg.is_error, Some(false), "debug failed: {code}");
+            let dp = text_json(&dbg);
+            assert!(
+                dp["result"].as_str().is_some_and(|s| s.len() <= 256 * 1024),
+                "{dp}"
+            );
+
+            if code.contains("0/0") || code.contains("math.huge") {
+                let strict = failure_payload(&exec(&service, &conn, code, "json").await);
+                assert_eq!(
+                    strict["fallback_reason"],
+                    json!("non_finite_float"),
+                    "{strict}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_u3_syntax_runtime_side_effects_and_protocol_boundaries() {
+        let service = service().await;
+        let (conn, nvim_guard) = setup_conn(&service).await;
+
+        // Buffer used to detect partial execution.
+        let setup = call_tool(&service, "exec_lua", json!({
+            "connection_id": conn,
+            "code": "vim.api.nvim_buf_set_lines(0, 0, -1, false, {'orig1', 'orig2', 'orig3'}); vim.bo.filetype = 'lua'; return true",
+            "format": "json"
+        })).await;
+        assert_eq!(setup.is_error, Some(false));
+
+        // Syntax error on line 1 and line 2: nothing runs, buffer untouched.
+        let syn1 = failure_payload(&exec(&service, &conn, "bad syntax (", "json").await);
+        assert_eq!(syn1["error_type"], json!("syntax_precheck"));
+        assert_eq!(syn1["line"], json!(1));
+        assert_eq!(syn1["side_effects"], json!("none"));
+        assert_eq!(syn1["executed"], json!(false));
+        assert!(syn1.get("traceback").is_none());
+
+        let syn2_code =
+            "vim.api.nvim_buf_set_lines(0, 0, -1, false, {'MUTATED'})\nthis is ( not valid";
+        let syn2 = failure_payload(&exec(&service, &conn, syn2_code, "json").await);
+        assert_eq!(syn2["error_type"], json!("syntax_precheck"));
+        assert_eq!(syn2["line"], json!(2));
+        assert_eq!(syn2["side_effects"], json!("none"));
+
+        let lines = text_json(
+            &exec(
+                &service,
+                &conn,
+                "return vim.api.nvim_buf_get_lines(0, 0, -1, false)",
+                "json",
+            )
+            .await,
+        );
+        assert_eq!(
+            lines["result"],
+            json!(["orig1", "orig2", "orig3"]),
+            "syntax precheck must never mutate buffer"
+        );
+
+        // Runtime failure on line 3: lines 1-2 side effects remain and are readable next call.
+        let rt_code = "vim.g.__u3_partial = (vim.g.__u3_partial or 0) + 41\nvim.api.nvim_buf_set_lines(0, 0, 1, false, {'changed-by-line2'})\nerror('u3_line3_boom')";
+        let rt = failure_payload(&exec(&service, &conn, rt_code, "json").await);
+        assert_eq!(rt["error_type"], json!("runtime_error"));
+        assert_eq!(rt["line"], json!(3), "{rt}");
+        assert_eq!(rt["side_effects"], json!("partial_possible"));
+        assert_eq!(rt["executed"], json!(true));
+        assert!(
+            rt["traceback"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("exec_lua:3"),
+            "{rt}"
+        );
+        assert!(
+            rt["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("u3_line3_boom")
+        );
+
+        let readback = text_json(&exec(&service, &conn, "return { n = vim.g.__u3_partial, line1 = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] }", "json").await);
+        assert_eq!(
+            readback["result"]["n"],
+            json!(41),
+            "line 1 ran once: {readback}"
+        );
+        assert_eq!(readback["result"]["line1"], json!("changed-by-line2"));
+
+        // Non-string error object is handled without codec failure.
+        let non_str_err =
+            failure_payload(&exec(&service, &conn, "error({code = 7})", "json").await);
+        assert_eq!(non_str_err["error_type"], json!("runtime_error"));
+
+        // Module load hint on previous-load failure, retained on isError payload.
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("lua")).unwrap();
+        std::fs::write(
+            tmp.path().join("lua/u3_broken_mod.lua"),
+            "error('first load failed')\n",
+        )
+        .unwrap();
+        let dir_lit = serde_json::to_string(&tmp.path().to_string_lossy().to_string()).unwrap();
+        exec(&service, &conn, &format!("vim.opt.runtimepath:append({dir_lit}); package.path = package.path .. ';' .. {dir_lit} .. '/lua/?.lua'; return true"), "json").await;
+
+        let first = failure_payload(
+            &exec(&service, &conn, "return require('u3_broken_mod')", "json").await,
+        );
+        assert_eq!(first["error_type"], json!("runtime_error"));
+        assert!(first.get("hint").is_none());
+
+        let second = failure_payload(
+            &exec(&service, &conn, "return require('u3_broken_mod')", "json").await,
+        );
+        assert_eq!(
+            second["hint"]["type"],
+            json!("lua_module_load_failed"),
+            "{second}"
+        );
+        assert_eq!(second["hint"]["module"], json!("u3_broken_mod"), "{second}");
+        assert_eq!(second["error"]["hint"]["module"], json!("u3_broken_mod"));
+
+        // Parameter and unknown-connection errors keep original protocol classifications.
+        let bad_fmt = call_proto_err(
+            &service,
+            "exec_lua",
+            json!({
+                "connection_id": conn, "code": "return 1", "format": "bogus"
+            }),
+        )
+        .await;
+        assert_eq!(bad_fmt.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        let missing = call_proto_err(
+            &service,
+            "exec_lua",
+            json!({
+                "connection_id": "no-such-conn", "code": "return 1"
+            }),
+        )
+        .await;
+        assert_eq!(
+            missing.data.unwrap()["error_type"],
+            json!("unknown_connection")
+        );
+
+        // Real disconnect stays a protocol error with auto_retry=false.
+        drop(nvim_guard);
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let lost = call_proto_err(
+            &service,
+            "exec_lua",
+            json!({
+                "connection_id": conn, "code": "return 1"
+            }),
+        )
+        .await;
+        let data = lost.data.as_ref().expect("protocol error data");
+        assert_eq!(data["auto_retry"], json!(false), "{lost:?}");
+        assert_ne!(data["error_type"], json!("runtime_error"));
+    }
+
+    #[tokio::test]
+    async fn test_u3_monitored_timeout_failure_and_list_hygiene() {
+        let service = service().await;
+        let (conn, _guard) = setup_conn(&service).await;
+
+        // Monitored timeout: script keeps running and increments once; status never replays.
+        let slow_code = "vim.g.__u3_m_once = (vim.g.__u3_m_once or 0) + 1; vim.wait(600, function() return false end); return vim.g.__u3_m_once";
+        let started = call_tool(
+            &service,
+            "exec_lua",
+            json!({
+                "connection_id": conn,
+                "code": slow_code,
+                "format": "json",
+                "timeout_ms": 150,
+                "interaction": "observe"
+            }),
+        )
+        .await;
+        let started_p = text_json(&started);
+        let exec_id = started_p["execution_id"]
+            .as_str()
+            .expect("execution_id")
+            .to_string();
+
+        let mut terminal = started_p.clone();
+        for _ in 0..40 {
+            if terminal["status"] != json!("running") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            terminal = text_json(
+                &call_tool(
+                    &service,
+                    "execution_status",
+                    json!({
+                        "connection_id": conn, "execution_id": exec_id, "action": "observe"
+                    }),
+                )
+                .await,
+            );
+        }
+        assert_eq!(terminal["status"], json!("result_unknown"), "{terminal}");
+        // Poll status again after task finished.
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let after = text_json(
+            &call_tool(
+                &service,
+                "execution_status",
+                json!({
+                    "connection_id": conn, "execution_id": exec_id, "action": "observe"
+                }),
+            )
+            .await,
+        );
+        assert_eq!(after["status"], json!("result_unknown"), "{after}");
+        let count = text_json(&exec(&service, &conn, "return vim.g.__u3_m_once", "json").await);
+        assert_eq!(
+            count["result"],
+            json!(1),
+            "monitored script must increment exactly once: {count}"
+        );
+
+        // Monitored runtime failure: status by ID returns isError + same error + execution_id; list omits body.
+        let failed = call_tool(&service, "exec_lua", json!({
+            "connection_id": conn,
+            "code": "vim.g.__u3_fail_n = (vim.g.__u3_fail_n or 0) + 1; error('monitored u3 failure')",
+            "format": "auto",
+            "timeout_ms": 5000,
+            "interaction": "observe"
+        })).await;
+        let failed_p = text_json(&failed);
+        let fail_id = failed_p["execution_id"].as_str().unwrap().to_string();
+
+        let mut final_status = started_p.clone();
+        for _ in 0..40 {
+            let st = call_tool(
+                &service,
+                "execution_status",
+                json!({
+                    "connection_id": conn, "execution_id": fail_id, "action": "observe"
+                }),
+            )
+            .await;
+            let p = text_json(&st);
+            if p["status"] == json!("lua_error") {
+                let fp = failure_payload(&st);
+                assert_eq!(fp["execution_id"], json!(fail_id), "{fp}");
+                assert_eq!(fp["error_type"], json!("runtime_error"));
+                assert_eq!(fp["line"], json!(1));
+                final_status = fp;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            final_status["error_type"],
+            json!("runtime_error"),
+            "{final_status}"
+        );
+        assert!(final_status.get("traceback").is_some());
+
+        let listed = text_json(
+            &call_tool(
+                &service,
+                "execution_status",
+                json!({
+                    "connection_id": conn, "action": "list"
+                }),
+            )
+            .await,
+        );
+        for entry in listed["executions"].as_array().unwrap() {
+            assert!(entry.get("result").is_none(), "{entry}");
+            assert!(entry.get("traceback").is_none(), "{entry}");
+            assert!(entry.get("message").is_none(), "{entry}");
+            assert!(entry.get("error").is_none(), "{entry}");
+        }
+        let fail_count =
+            text_json(&exec(&service, &conn, "return vim.g.__u3_fail_n", "json").await);
+        assert_eq!(
+            fail_count["result"],
+            json!(1),
+            "status queries must not replay failure"
+        );
+    }
+}
+
+#[cfg(unix)]
+mod u4_ts_diagnose_tests {
+    use rmcp::{
+        serde_json::{Value, json},
+        service::{RoleClient, RunningService, ServiceExt},
+        transport::{ConfigureCommandExt, TokioChildProcess},
+    };
+    use tokio::process::Command;
+
+    use super::call_json_tool;
+    use crate::test_utils::*;
+    use tracing_test::traced_test;
+
+    type Mcp = RunningService<RoleClient, ()>;
+
+    async fn mcp() -> Mcp {
+        let command = Command::new(get_compiled_binary()).configure(|cmd| {
+            cmd.args(["--connect", "manual"]);
+        });
+        ().serve(TokioChildProcess::new(command).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn lua_lit(s: &str) -> String {
+        serde_json::to_string(s).unwrap()
+    }
+
+    async fn exec_ok(service: &Mcp, conn: &str, code: &str) -> Value {
+        call_json_tool(
+            service,
+            "exec_lua",
+            json!({ "connection_id": conn, "code": code, "format": "json" }),
+        )
+        .await
+        .expect("exec_lua setup")
+    }
+
+    fn evidence_of<'a>(page: &'a Value, kind: &str) -> Vec<&'a Value> {
+        page["evidence"]
+            .as_array()
+            .map(|arr| arr.iter().filter(|r| r["kind"] == json!(kind)).collect())
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn test_u4_treesitter_diagnose_order_shadowed_expand_diff_and_paging() {
+        let root = tempfile::tempdir().unwrap();
+        let dir_a = root.path().join("a").to_string_lossy().to_string();
+        let dir_b = root.path().join("b").to_string_lossy().to_string();
+        std::fs::create_dir_all(format!("{dir_a}/queries/vim")).unwrap();
+        std::fs::create_dir_all(format!("{dir_b}/queries/vim")).unwrap();
+        std::fs::write(
+            format!("{dir_a}/queries/vim/u4diag.scm"),
+            "(dictionary) @good\n",
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir_b}/queries/vim/u4diag.scm"),
+            "; comment line\n(identifier) @ok\n(dictionnary) @bad\n",
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir_a}/queries/vim/u4diagext.scm"),
+            "(dictionary) @base\n",
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir_b}/queries/vim/u4diagext.scm"),
+            "; extends\n(string) @s\n",
+        )
+        .unwrap();
+
+        let ipc = generate_random_ipc_path();
+        let nvim = setup_test_neovim_instance(&ipc).await.unwrap();
+        let service = mcp().await;
+        let conn = call_json_tool(&service, "connect", json!({ "target": ipc }))
+            .await
+            .unwrap()["connection_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        exec_ok(
+            &service,
+            &conn,
+            &format!(
+                r#"
+            vim.g.__u4_orig_rtp = vim.api.nvim_list_runtime_paths()
+            vim.opt.runtimepath = {{ {a}, {b}, unpack(vim.g.__u4_orig_rtp) }}
+            vim.treesitter.language.add('vim')
+            return vim._ts_has_language('vim')
+            "#,
+                a = lua_lit(&dir_a),
+                b = lua_lit(&dir_b),
+            ),
+        )
+        .await;
+
+        // Upper correct, lower bad base shadowed -> active_failures = 0.
+        let good = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "vim", "query_kind": "u4diag" },
+                "detail": "full",
+                "limit": 200,
+                "expected": { "active_failures": 0 }
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(good["status"], json!("healthy"), "{good}");
+        let summary = evidence_of(&good, "treesitter_summary");
+        assert_eq!(summary[0]["value"]["active_failures"], json!(0));
+        assert_eq!(summary[0]["value"]["healthy"], json!(true));
+        let shadowed = evidence_of(&good, "treesitter_shadowed_query");
+        assert!(
+            shadowed
+                .iter()
+                .any(|r| r["value"]["path"] == json!(format!("{dir_b}/queries/vim/u4diag.scm"))),
+            "{shadowed:?}"
+        );
+        assert!(
+            shadowed
+                .iter()
+                .all(|r| r["value"]["query_kind"] != json!("u4diagext"))
+        );
+        let good_revision = good["revision"].as_str().unwrap().to_string();
+
+        // extends file is in active chain and never marked shadowed.
+        let ext = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "vim", "query_kind": "u4diagext" },
+                "detail": "full",
+                "limit": 200,
+                "expected": { "active_failures": 0 }
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            evidence_of(&ext, "treesitter_shadowed_query").len(),
+            0,
+            "{ext}"
+        );
+        let qfiles = evidence_of(&ext, "treesitter_query_file");
+        assert!(
+            qfiles.iter().any(|r| r["value"]["extends"] == json!(true)),
+            "{ext}"
+        );
+        assert_eq!(
+            qfiles.len(),
+            2,
+            "base + extends files both in active chain: {ext}"
+        );
+
+        // Swap priority so bad file becomes active -> fresh active failure with file and line.
+        exec_ok(
+            &service,
+            &conn,
+            &format!(
+                "vim.opt.runtimepath = {{ {b}, {a}, unpack(vim.g.__u4_orig_rtp) }} return true",
+                a = lua_lit(&dir_a),
+                b = lua_lit(&dir_b),
+            ),
+        )
+        .await;
+        let bad = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "vim", "query_kind": "u4diag" },
+                "detail": "full",
+                "limit": 200,
+                "since_revision": good_revision,
+                "expected": { "active_failures": 1 }
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            bad["status"],
+            json!("healthy"),
+            "expected active_failures=1 matches: {bad}"
+        );
+        assert!(
+            bad.get("revision_invalidated").is_none() || bad["revision_invalidated"].is_null(),
+            "{bad}"
+        );
+        let bad_summary = evidence_of(&bad, "treesitter_summary");
+        assert_eq!(bad_summary[0]["value"]["active_failures"], json!(1));
+        assert_eq!(
+            bad_summary[0]["value"]["shadowed_count"],
+            json!(1),
+            "dirA base now shadowed"
+        );
+
+        let bad_q: Vec<&Value> = evidence_of(&bad, "treesitter_query_health")
+            .into_iter()
+            .filter(|r| r["value"]["live_status"] == json!("failed"))
+            .collect();
+        assert_eq!(bad_q.len(), 1, "{bad}");
+        let bq = bad_q[0];
+        assert!(
+            bq["value"]["error_message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Invalid node type"),
+            "{bq}"
+        );
+        assert_eq!(bq["value"]["node_name"], json!("dictionnary"));
+        assert_eq!(
+            bq["value"]["file"],
+            json!(format!("{dir_b}/queries/vim/u4diag.scm"))
+        );
+        assert_eq!(bq["value"]["local_line"], json!(3));
+        let bq_id = bq["id"].as_str().unwrap().to_string();
+        assert!(
+            bad["diff"]["changed"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(bq_id)),
+            "changed diff must include query health id: {}",
+            bad["diff"]
+        );
+
+        // Expand query health evidence and memory evidence to distinguish dictionary vs dictionnary.
+        let bad_rev = bad["revision"].as_str().unwrap().to_string();
+        let expanded = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn, "action": "expand", "revision": bad_rev,
+                "evidence_id": bq_id
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            expanded["evidence"]["value"]["node_name"],
+            json!("dictionnary")
+        );
+        assert_eq!(
+            expanded["evidence"]["details"]["node_is_symbol"],
+            json!(false)
+        );
+        assert!(
+            expanded["evidence"]["details"]["similar_symbols"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("dictionary"))
+        );
+
+        let mem_ev = evidence_of(&bad, "treesitter_parser_memory")[0];
+        let mem_expanded = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn, "action": "expand", "revision": bad_rev,
+                "evidence_id": mem_ev["id"].as_str().unwrap()
+            }),
+        )
+        .await
+        .unwrap();
+        let symbols = mem_expanded["evidence"]["details"]["named_symbols"]
+            .as_array()
+            .unwrap();
+        assert!(symbols.contains(&json!("dictionary")));
+        assert!(!symbols.contains(&json!("dictionnary")));
+
+        // Unchanged re-sample against same revision yields zero diff.
+        let again = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "vim", "query_kind": "u4diag" },
+                "since_revision": bad_rev
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(again["diff"]["added"], json!([]), "{again}");
+        assert_eq!(again["diff"]["changed"], json!([]), "{again}");
+        assert_eq!(again["diff"]["removed"], json!([]), "{again}");
+
+        // Paging without duplicates via action page and cursor.
+        let first_page = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "vim" },
+                "detail": "full",
+                "limit": 1
+            }),
+        )
+        .await
+        .unwrap();
+        let page_rev = first_page["revision"].as_str().unwrap().to_string();
+        let total = first_page["page"]["total"].as_u64().unwrap();
+        assert!(total > 2);
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for ev in first_page["evidence"].as_array().unwrap() {
+            seen_ids.insert(ev["id"].as_str().unwrap().to_string());
+        }
+        let mut cursor = first_page["page"]["next_cursor"]
+            .as_str()
+            .map(str::to_string);
+        while let Some(c) = cursor {
+            let pg = call_json_tool(&service, "diagnose", json!({
+                "connection_id": conn, "action": "page", "revision": page_rev, "cursor": c, "limit": 2
+            })).await.unwrap();
+            for ev in pg["evidence"].as_array().unwrap() {
+                assert!(
+                    seen_ids.insert(ev["id"].as_str().unwrap().to_string()),
+                    "duplicate evidence id across pages"
+                );
+            }
+            cursor = pg["page"]["next_cursor"].as_str().map(str::to_string);
+        }
+        assert_eq!(
+            seen_ids.len() as u64,
+            total,
+            "paging covers all records exactly once"
+        );
+
+        let _ = service.cancel().await;
+        drop(nvim);
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn test_u4_treesitter_unloaded_language_sandbox_and_separate_warnings() {
+        let root = tempfile::tempdir().unwrap();
+        let dir_a = root.path().join("a").to_string_lossy().to_string();
+        let dir_b = root.path().join("b").to_string_lossy().to_string();
+        std::fs::create_dir_all(format!("{dir_a}/parser")).unwrap();
+        std::fs::create_dir_all(format!("{dir_b}/parser")).unwrap();
+        std::fs::write(
+            format!("{dir_a}/parser/u4dummybin.so"),
+            b"parser binary A content",
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir_b}/parser/u4dummybin.so"),
+            b"parser binary B DIFFERENT content",
+        )
+        .unwrap();
+
+        // Pick a real parser language that is not loaded on target and create a bad query fixture for it.
+        std::fs::create_dir_all(format!("{dir_a}/queries")).unwrap();
+        let ipc = generate_random_ipc_path();
+        let nvim = setup_test_neovim_instance(&ipc).await.unwrap();
+        let service = mcp().await;
+        let conn = call_json_tool(&service, "connect", json!({ "target": ipc }))
+            .await
+            .unwrap()["connection_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let picked = exec_ok(
+            &service,
+            &conn,
+            r#"
+            for _, l in ipairs({'lua', 'markdown', 'vim', 'c'}) do
+                if not vim._ts_has_language(l) then
+                    return l
+                end
+            end
+            return nil
+        "#,
+        )
+        .await;
+        let lang = picked["result"].as_str().unwrap_or("lua").to_string();
+        std::fs::create_dir_all(format!("{dir_a}/queries/{lang}")).unwrap();
+        let qpath = format!("{dir_a}/queries/{lang}/u4sbq.scm");
+        std::fs::write(&qpath, "(identifier) @ok\n(dictionnary) @bad\n").unwrap();
+        // Set future mtime on query file and parser binary to trigger separate mtime warnings.
+        exec_ok(&service, &conn, &format!(
+            "local f = {future} vim.uv.fs_utime({q}, f, f) vim.uv.fs_utime({pa}, f, f) return true",
+            future = 4_000_000_000i64,
+            q = lua_lit(&qpath),
+            pa = lua_lit(&format!("{dir_a}/parser/u4dummybin.so")),
+        )).await;
+
+        exec_ok(&service, &conn, &format!(
+            "vim.g.__u4_orig_rtp2 = vim.api.nvim_list_runtime_paths() vim.opt.runtimepath = {{ {a}, {b}, unpack(vim.g.__u4_orig_rtp2) }} return true",
+            a = lua_lit(&dir_a),
+            b = lua_lit(&dir_b),
+        )).await;
+
+        // Unloaded language: live health null, not counted as active failure, parser never loaded.
+        let unv = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": lang, "query_kind": "u4sbq" },
+                "detail": "full",
+                "limit": 200,
+            }),
+        )
+        .await
+        .unwrap();
+        let qh = evidence_of(&unv, "treesitter_query_health");
+        assert_eq!(qh.len(), 1, "{unv}");
+        assert_eq!(qh[0]["value"]["healthy"], Value::Null);
+        assert_eq!(qh[0]["value"]["live_status"], json!("unverified"));
+        assert_eq!(
+            evidence_of(&unv, "treesitter_summary")[0]["value"]["active_failures"],
+            json!(0)
+        );
+
+        // Dummy parser binary candidates differ + mtime newer warnings are separate claims.
+        let dummy = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": "u4dummybin", "query_kind": "u4sbq" },
+                "detail": "full",
+                "limit": 200,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(evidence_of(&dummy, "treesitter_parser_candidate").len(), 2);
+        let claims: Vec<&str> = dummy["inferred"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["claim"].as_str())
+            .collect();
+        assert!(
+            claims.iter().any(|c| c.contains("distinct parser binary")),
+            "{claims:?}"
+        );
+        assert!(
+            claims
+                .iter()
+                .any(|c| c.contains("parser binaries on disk have mtime newer")),
+            "{claims:?}"
+        );
+
+        let lang_claims: Vec<&str> = unv["inferred"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["claim"].as_str())
+            .collect();
+        assert!(
+            lang_claims
+                .iter()
+                .any(|c| c.contains("query files on disk have mtime newer")),
+            "{lang_claims:?}"
+        );
+
+        // Still unloaded after all read-only probes.
+        let loaded_after = exec_ok(
+            &service,
+            &conn,
+            &format!("return vim._ts_has_language({})", lua_lit(&lang)),
+        )
+        .await;
+        assert_eq!(
+            loaded_after["result"],
+            json!(false),
+            "diagnosis must never load language on target"
+        );
+
+        // Opt-in isolated sandbox verification compiles in isolated instance and labels disk reproduction.
+        let sbx = call_json_tool(
+            &service,
+            "diagnose",
+            json!({
+                "connection_id": conn,
+                "topic": "treesitter",
+                "target": { "language": lang, "query_kind": "u4sbq", "verify_disk": true },
+                "detail": "full",
+                "limit": 200,
+                "budget_ms": 5000
+            }),
+        )
+        .await
+        .unwrap();
+        let sbx_ev = evidence_of(&sbx, "treesitter_sandbox_verification");
+        assert_eq!(
+            sbx_ev.len(),
+            1,
+            "expected sandbox verification evidence: {sbx}"
+        );
+        assert_eq!(
+            sbx_ev[0]["value"]["evidence_origin"],
+            json!("isolated_sandbox")
+        );
+        assert_eq!(sbx_ev[0]["source"], json!("inferred"));
+        assert_eq!(sbx_ev[0]["value"]["status"], json!("failed"), "{sbx_ev:?}");
+        assert_eq!(sbx_ev[0]["value"]["node_name"], json!("dictionnary"));
+        assert_eq!(sbx_ev[0]["value"]["file"], json!(qpath));
+        assert_eq!(sbx_ev[0]["value"]["local_line"], json!(2));
+        // Live active_failures still excludes sandbox reproduction.
+        assert_eq!(
+            evidence_of(&sbx, "treesitter_summary")[0]["value"]["active_failures"],
+            json!(0)
+        );
+
+        let loaded_final = exec_ok(
+            &service,
+            &conn,
+            &format!("return vim._ts_has_language({})", lua_lit(&lang)),
+        )
+        .await;
+        assert_eq!(
+            loaded_final["result"],
+            json!(false),
+            "target must still not have loaded language after verify_disk"
+        );
+
+        let _ = service.cancel().await;
+        drop(nvim);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_u8_connection_status_recently_closed_semantics()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::time::Duration;
+
+    let service = create_mcp_service!();
+    let mut guards = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let ipc = generate_random_ipc_path();
+        let guard = setup_test_neovim_instance(&ipc).await?;
+        let connected = call_json_tool(&service, "connect", json!({ "target": ipc })).await?;
+        ids.push(connected["connection_id"].as_str().unwrap().to_string());
+        guards.push(guard);
+    }
+
+    let initial = call_json_tool(&service, "connection_status", json!({})).await?;
+    assert_eq!(initial["count"], json!(3), "{initial}");
+
+    drop(guards.pop());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let after_exit = call_json_tool(&service, "connection_status", json!({})).await?;
+    assert_eq!(after_exit["count"], json!(2), "{after_exit}");
+    assert_eq!(after_exit["connections"].as_array().unwrap().len(), 2);
+    let closed = after_exit["recently_closed"]
+        .as_array()
+        .expect("recently_closed array");
+    assert_eq!(closed.len(), 1, "{after_exit}");
+    assert_eq!(closed[0]["connection_id"], json!(ids[2]));
+    assert_eq!(
+        closed[0]["close_reason"],
+        json!("process_exited"),
+        "{closed:?}"
+    );
+    assert!(closed[0]["closed_at_ms"].is_number());
+    let keys: std::collections::BTreeSet<&str> = closed[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys.len(), 5);
+    assert!(!closed[0].as_object().unwrap().contains_key("generation"));
+
+    let _ = call_json_tool(
+        &service,
+        "exec_lua",
+        json!({ "connection_id": "never-existed-u8", "code": "return 1" }),
+    )
+    .await;
+    let after_unknown = call_json_tool(&service, "connection_status", json!({})).await?;
+    assert_eq!(after_unknown["count"], json!(2));
+    assert_eq!(
+        after_unknown["recently_closed"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        after_unknown["recently_closed"][0]["connection_id"],
+        json!(ids[2])
+    );
+
+    let disconnected =
+        call_json_tool(&service, "disconnect", json!({ "connection_id": ids[2] })).await?;
+    assert_eq!(disconnected["status"], json!("disconnected"));
+    let after_clear = call_json_tool(&service, "connection_status", json!({})).await?;
+    assert_eq!(after_clear["count"], json!(2));
+    assert!(
+        after_clear.get("recently_closed").is_none()
+            || after_clear["recently_closed"]
+                .as_array()
+                .map(Vec::is_empty)
+                .unwrap_or(false),
+        "cleared history must be empty: {after_clear}"
+    );
+
+    service.cancel().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[traced_test]
+async fn test_u8_http_recently_closed_isolated_per_session()
+-> Result<(), Box<dyn std::error::Error>> {
+    let port = PORT_BASE + 233;
+    let mcp_url = format!("http://127.0.0.1:{port}/mcp");
+    let (_server_handle, nvim_guard, connection_id) = setup_http_server_with_nvim(port).await?;
+    let client = reqwest::Client::new();
+    let session_a = http_initialize_session(&client, &mcp_url).await?;
+
+    let alive = http_call_tool(
+        &client,
+        &mcp_url,
+        &session_a,
+        10,
+        "exec_lua",
+        json!({
+            "connection_id": connection_id, "code": "return 1", "format": "json"
+        }),
+    )
+    .await?;
+    assert_eq!(alive["result"], 1, "{alive}");
+
+    drop(nvim_guard);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    let status_req = |id: u64| {
+        json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": "connection_status", "arguments": {} }
+        })
+        .to_string()
+    };
+
+    let resp_a = http_session_rpc(&client, &mcp_url, Some(&session_a), status_req(11)).await?;
+    let val_a = http_response_json(&resp_a.text().await?).expect("json");
+    let text_a = val_a["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    let body_a: Value = serde_json::from_str(text_a).expect("status JSON text");
+    assert_eq!(body_a["count"], json!(0), "{val_a}");
+    assert_eq!(
+        body_a["recently_closed"][0]["connection_id"],
+        json!(connection_id),
+        "{body_a}"
+    );
+
+    let session_b = http_initialize_session(&client, &mcp_url).await?;
+    let resp_b = http_session_rpc(&client, &mcp_url, Some(&session_b), status_req(12)).await?;
+    let val_b = http_response_json(&resp_b.text().await?).expect("json");
+    let text_b = val_b["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    let body_b: Value = serde_json::from_str(text_b).expect("status JSON text");
+    if let Some(arr) = body_b.get("recently_closed").and_then(Value::as_array) {
+        assert!(
+            arr.iter()
+                .all(|item| item["connection_id"] != json!(connection_id)),
+            "session B must not inherit session A closed history: {body_b}"
+        );
+    }
     Ok(())
 }

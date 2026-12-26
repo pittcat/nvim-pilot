@@ -189,9 +189,17 @@ call may pause, use monitored `exec_lua` with `interaction: "observe"` and a
 finite `timeout_ms`. The response carries `execution_id`, `revision` and
 `status`; `interaction` belongs to `exec_lua`, while `after_revision` and
 `wait_ms` belong to `execution_status`. Omitted or explicit `auto` format
-returns native JSON and falls back to Debug text with `result_format` and
-`fallback_reason` only when conversion fails; pass explicit `json` when a
-strict conversion error is required. Continue the same call with
+returns native JSON and falls back to bounded Lua inspect text with
+`result_format` (`debug`), `fallback_reason`, `path` and `type` only when JSON
+conversion fails; explicit `debug` returns bounded Lua text with `truncated`;
+pass explicit `json` when strict `result_encoding` failure reporting is
+required. Script (`syntax_precheck`, `runtime_error`) and encoding
+(`result_encoding`) failures return `isError: true` plus matching text and
+`structuredContent` (`error_type`, `message`, `line`, `traceback` when runtime,
+`executed`, `side_effects` and `recovery_note`); read `structuredContent` or
+parse the text and never resubmit the script. Timeouts and post-send
+disconnects remain protocol errors (`timeout` / `connection_lost`); treat
+both with unknown outcome and never replay. Continue the same call with
 `execution_status` using `after_revision` and bounded `wait_ms` instead of
 resubmitting Lua. Treat a `result_unknown` outcome as unknown side effects and
 re-read state before any further write. A plugin callback or background task
@@ -298,20 +306,21 @@ different states.
 
 ## Stale or replaced connection
 
-When a call returns `error_type: "stale_connection"` with
-`suggested_action: "reconnect"`, re-run `list_instances`, verify the original
-identity, then call `reconnect`. A reconnect keeps the deterministic
-connection ID for the same target but only re-binds the original identity; a
-new process at the same address is a different instance and must be selected
-again. Re-check the pid and working directory before reporting success.
+Only a verified `error_type: "stale_connection"` with
+`suggested_action: "reconnect"` means explicit `reconnect` can restore the
+original binding once. Call `reconnect`, then re-check `generation`, PID and
+working directory; the failed call is never replayed.
 
-A removed dead ID stays in a short-lived stale record for the session
-registry (5 minutes, at most 64 IDs). Repeated access to the same ID still
-returns `stale_connection` with `suggested_action: "reconnect"`; a genuinely
-unknown ID returns `unknown_connection`, and a first dial failure is a
-connection error rather than a stale hint. Calling `disconnect` on a stale
-binding clears the hint. Reconnect success clears the hint and installs a new
-generation above the stale one, so older callbacks cannot overwrite it.
+Other dropped-binding classifications use `suggested_action:
+"resolve_instance"` (`process_exited`, `identity_mismatch`,
+`identity_unverified`) or `connection_status` (`binding_changed`): never
+reconnect into a `process_exited` or `identity_mismatch` target and never
+replay calls. A removed dead ID stays in a short-lived stale record for the
+session registry (5 minutes, at most 64 IDs); a genuinely unknown ID returns
+`unknown_connection` with no `suggested_action`. Calling `disconnect` on a
+stale binding clears the hint. `connection_status` `recently_closed` is
+read-only history of removed IDs (`close_reason` `channel_closed` or
+`process_exited`), never part of active `connections` or `count`.
 
 In auto mode the session may recover a dead binding on its own with bounded
 backoff. Confirm the recovered generation before continuing. Manual mode never
@@ -327,6 +336,47 @@ A recovery hint never authorizes automatic replay of execution requests: after
 reconnecting, re-check the generation, target and state, and let the caller
 decide whether to re-run an operation (for timed-out `exec_lua`, re-read state
 first; the code may still be running).
+
+## Server build and managed HTTP service provenance
+
+`debug_get_environment` reports target Neovim fields and a separate
+`server_build` object for the MCP server process (`version`, `git_sha`,
+`git_dirty` and `dirty` — `dirty` is null when Git is unknown, never assumed
+clean — plus `built_time_source`, `catalog_version`, `catalog_digest`,
+`startup_exe_digest`, `current_exe_digest` and `stale_binary`). `stale_binary`
+compares the startup executable digest with the current digest of the
+executable file on disk; null means unknown, not fresh.
+
+Skill installs write an atomic per-skill manifest `.nvim-pilot-skill.json`
+inside each installed skill directory. A locally modified file reports
+`modified` and a legacy install without a manifest reports `unknown` — neither
+counts as up to date. Re-run `skills install --dir <dir> --force` to converge
+after inspection.
+
+When the CLI advertises the `service` subcommand:
+
+- `nvim-pilot service status --json` lists current-user HTTP and stdio
+  processes, verified startup records (matched by PID and start marker),
+  build digests and `stale_binary` plus per-skill status in both default per-user
+  skill roots (agents and Claude, or `--skills-dir` overrides).
+  Old processes without a startup record are still listed with unknown
+  startup digest. Never read full command lines, environment or tokens from
+  it (it never prints them).
+- `nvim-pilot service restart --pid <pid>` (explicit; also needs `--manager`
+  only when non-default or `--state-dir` when non-default) restarts only a
+  verified current-user HTTP service under the install script's fixed
+  systemd/launchd identifiers. It verifies the service definition, binary,
+  owner and listener, drains in-flight requests through the local
+  token-authenticated control socket, then invokes the manager and verifies
+  the new process, build digest and listen address. It never restarts stdio
+  or unverified processes and never sends raw signals.
+- Stop on ambiguity (`ambiguous_target` — pass `--pid`), PID/start-marker
+  mismatch, definition mismatch, missing drain support (`drain_unsupported`
+  with `manual_upgrade_required`: report manual upgrade guidance, never
+  kill), or drain timeout (`drain_timeout`: server resumed accepting; do not
+  force restart). If `restart_verify_failed` is returned, follow its
+  `actionable_guidance` before retrying anything. After a successful
+  restart, every existing HTTP MCP session must be re-initialized.
 
 ## Sessions
 

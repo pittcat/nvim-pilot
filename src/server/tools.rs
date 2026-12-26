@@ -18,8 +18,9 @@ use super::collaboration::{
 };
 use super::core::{ExpectedIdentity, NvimPilotServer, connect_target, find_get_all_targets};
 use super::execution::{
-    ExecutionStatus, ExecutionTask, INITIAL_RETURN_BUDGET, InitialRequestGuard, InteractionMode,
-    MAX_TIMEOUT_MS, PROBE_BUDGET, ResultFormat, execution_unavailable, format_result,
+    EXEC_LUA_BOOTSTRAP, ExecutionStatus, ExecutionTask, INITIAL_RETURN_BUDGET, InitialRequestGuard,
+    InteractionMode, MAX_TIMEOUT_MS, PROBE_BUDGET, ResultFormat, decode_exec_lua_result,
+    exec_lua_args, exec_lua_call_result, exec_outcome_is_error, execution_unavailable,
     lua_module_load_hint, spawn_execution, wait_for_execution,
 };
 use super::lua_tools;
@@ -316,11 +317,21 @@ fn exec_lua_error(error: crate::neovim::NeovimError) -> McpError {
         crate::neovim::NeovimError::Api(message) => lua_module_load_hint(message),
         _ => None,
     };
+    let is_transport_wait = matches!(
+        &error,
+        crate::neovim::NeovimError::Connection(_) | crate::neovim::NeovimError::Timeout(_)
+    );
     let mut mcp: McpError = error.into();
-    if let Some(hint) = hint {
+    {
         let mut data = mcp.data.take().unwrap_or_else(|| serde_json::json!({}));
         if let Some(object) = data.as_object_mut() {
-            object.insert("hint".to_string(), hint);
+            if let Some(hint) = hint {
+                object.insert("hint".to_string(), hint);
+            }
+            if is_transport_wait {
+                object.insert("auto_retry".to_string(), serde_json::json!(false));
+                object.insert("side_effects".to_string(), serde_json::json!("unknown"));
+            }
         }
         mcp.data = Some(data);
     }
@@ -518,18 +529,21 @@ impl NvimPilotServer {
     }
 
     #[tool(
-        description = "Report this session's bindings: generation, state, identity and last probe time"
+        description = "Report this session's active bindings (generation, state, identity and last probe time; count is the active count) and, when present, recently_closed removed dead bindings with close_reason"
     )]
     #[instrument(skip_all)]
     pub async fn connection_status(&self) -> Result<CallToolResult, McpError> {
         let connections = self.refresh_connection_liveness().await;
         let count = connections.len();
-        Ok(CallToolResult::success(vec![Content::json(
-            serde_json::json!({
-                "connections": connections,
-                "count": count,
-            }),
-        )?]))
+        let recently_closed = self.recently_closed_connections();
+        let mut payload = serde_json::json!({
+            "connections": connections,
+            "count": count,
+        });
+        if !recently_closed.is_empty() {
+            payload["recently_closed"] = serde_json::json!(recently_closed);
+        }
+        Ok(CallToolResult::success(vec![Content::json(payload)?]))
     }
 
     #[tool]
@@ -674,9 +688,9 @@ impl NvimPilotServer {
                 if error
                     .data
                     .as_ref()
-                    .and_then(|data| data.get("error_type"))
-                    .and_then(|value| value.as_str())
-                    == Some("stale_connection") =>
+                    .and_then(|data| data.get("stale"))
+                    .and_then(|value| value.as_bool())
+                    == Some(true) =>
             {
                 // Explicit cleanup of an already-removed stale binding clears
                 // the hint instead of leaving it recoverable forever.
@@ -930,7 +944,7 @@ impl NvimPilotServer {
     }
 
     #[tool(
-        description = "Execute Lua code; result format defaults to auto (native JSON, falling back to Debug text with result_format and fallback_reason when not representable; debug and json keep explicit behavior); omit interaction for the legacy path, or pass observe/auto_dismiss with a finite timeout_ms to monitor editor waiting, keep the original call owned, and retrieve its original result without resubmitting"
+        description = "Execute Lua code once; format defaults to auto (native JSON, or bounded Lua inspect text with result_format debug, fallback_reason, path and type when not JSON-representable; explicit debug returns bounded Lua text with truncated; json returns result_encoding on unencodable values). Syntax, runtime and JSON-encoding failures return isError=true with equivalent text and structuredContent (line, message, traceback, side_effects, recovery_note and module-load hint when applicable). Never auto-replay failed or timed-out calls. Omit interaction for the direct path, or pass observe/auto_dismiss with a finite timeout_ms to monitor without resubmitting"
     )]
     #[instrument(skip_all)]
     pub async fn exec_lua(
@@ -963,27 +977,36 @@ impl NvimPilotServer {
                 )
                 .await;
         }
-        let client = self.get_connection_pinned(&connection_id)?.client;
-        let result = match timeout_ms {
+        let pinned = self.get_connection_pinned(&connection_id)?;
+        let client = pinned.client;
+        let args = exec_lua_args(&code, result_format);
+        let raw = match timeout_ms {
             Some(ms) => client
-                .execute_lua_bounded(&code, Vec::new(), std::time::Duration::from_millis(ms))
+                .execute_lua_bounded(
+                    EXEC_LUA_BOOTSTRAP,
+                    args,
+                    std::time::Duration::from_millis(ms),
+                )
                 .await
                 .map_err(exec_lua_error)?,
-            None => client.execute_lua(&code).await.map_err(exec_lua_error)?,
+            None => client
+                .execute_lua_with_args(EXEC_LUA_BOOTSTRAP, args)
+                .await
+                .map_err(exec_lua_error)?,
         };
         crate::server::debug::recording::drain_for_exec_lua(self, &connection_id, &client).await;
-        tracing::debug!(context_id = %context_id, "Lua executed successfully");
+        tracing::debug!(context_id = %context_id, "Lua executed");
 
-        let formatted = format_result(&result, result_format)
+        let outcome = decode_exec_lua_result(&raw)
             .map_err(|message| McpError::from(crate::neovim::NeovimError::Conversion(message)))?;
-        let mut payload = serde_json::json!({ "result": formatted.value });
-        if let Some(result_format) = formatted.result_format {
-            payload["result_format"] = serde_json::json!(result_format);
+        match outcome {
+            crate::server::execution::UserExecOutcome::Success(success) => {
+                exec_lua_call_result(&success.direct_payload(), false)
+            }
+            crate::server::execution::UserExecOutcome::Failure(failure) => {
+                exec_lua_call_result(&failure.direct_payload(), true)
+            }
         }
-        if let Some(fallback_reason) = formatted.fallback_reason {
-            payload["fallback_reason"] = serde_json::json!(fallback_reason);
-        }
-        Ok(CallToolResult::success(vec![Content::json(payload)?]))
     }
 
     #[tool(
@@ -1045,8 +1068,9 @@ impl NvimPilotServer {
                     "the record was invalidated",
                 ));
             }
+            let is_error = exec_outcome_is_error(&snapshot);
             let payload = record.response_payload(snapshot);
-            return Ok(CallToolResult::success(vec![Content::json(payload)?]));
+            return exec_lua_call_result(&payload, is_error);
         }
         if action == "observe" || action == "wait" {
             return Err(McpError::invalid_params(
@@ -1209,6 +1233,7 @@ impl NvimPilotServer {
                         "the connection was removed or replaced before the execution started",
                     ));
                 }
+                let is_error = exec_outcome_is_error(&snapshot);
                 let payload = record.response_payload(snapshot);
                 tracing::debug!(
                     context_id = %context_id,
@@ -1216,7 +1241,7 @@ impl NvimPilotServer {
                     status = %serde_json::to_string(&payload["status"]).unwrap_or_default(),
                     "Monitored Lua execution state returned"
                 );
-                Ok(CallToolResult::success(vec![Content::json(payload)?]))
+                exec_lua_call_result(&payload, is_error)
             }
             Err(error) => {
                 guard.disarm();
@@ -1420,7 +1445,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "theme_inspect_cursor",
-        description = "Read-only: in one call return the theme name, current window and buffer, the cursor character and word, zero-based buffer position, available zero-based screen position and highlight sources at that point",
+        description = "Read-only: in one call return the theme name, current window and buffer, the cursor character and word, zero-based byte position, available zero-based screen position, treesitter captures covering the point (half-open byte ranges, parser_attached, highlighter_active) and highlight sources",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Theme: inspect cursor", read_only_hint = true)
     )]
@@ -1648,6 +1673,44 @@ mod tests {
             }
         }
         let allowed: HashSet<&str> = [
+            "references/treesitter-probes.md",
+            "side_effects",
+            "recovery_note",
+            "close_reason",
+            "startup_exe_digest",
+            "debug_inspect_function",
+            "server_build",
+            "actionable_guidance",
+            "ambiguous_target",
+            "binding_changed",
+            "built_time_source",
+            "catalog_digest",
+            "catalog_version",
+            "channel_closed",
+            "connection_lost",
+            "current_exe_digest",
+            "drain_timeout",
+            "drain_unsupported",
+            "end_row",
+            "get_parser",
+            "git_dirty",
+            "git_sha",
+            "highlighter_active",
+            "identity_mismatch",
+            "identity_unverified",
+            "line_range",
+            "manual_upgrade_required",
+            "parser_attached",
+            "process_exited",
+            "recently_closed",
+            "restart_verify_failed",
+            "result_encoding",
+            "runtime_error",
+            "script_line",
+            "script_source",
+            "stale_binary",
+            "start_row",
+            "syntax_precheck",
             "connection_id",
             "buffer_id",
             "target",
@@ -2234,6 +2297,7 @@ mod tests {
         .into_iter()
         .collect();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
+        let mut unknown_tokens: Vec<String> = Vec::new();
         for entry in std::fs::read_dir(&root).expect("read skills dir") {
             let entry = entry.expect("skill entry");
             let path = entry.path();
@@ -2271,15 +2335,18 @@ mod tests {
                         && !allowed.contains(token)
                         && !parameters.contains(token)
                     {
-                        panic!(
-                            "{} names unknown identifier `{token}` in {}",
-                            entry.file_name().to_string_lossy(),
-                            relative
-                        );
+                        unknown_tokens.push(format!(
+                            "{}:{relative}:{token}",
+                            entry.file_name().to_string_lossy()
+                        ));
                     }
                 }
             }
         }
+        assert!(
+            unknown_tokens.is_empty(),
+            "unknown identifiers in skill docs: {unknown_tokens:?}"
+        );
     }
 
     #[test]

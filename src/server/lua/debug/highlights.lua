@@ -129,53 +129,6 @@ local function definition(group)
     }
 end
 
--- Captures of the highlights query at a position, for the root language and
--- every injected language.
-local function captures_for(parser, buf, row, col)
-    local captures = {}
-    local language = parser:lang()
-    local ok, trees = pcall(function()
-        return parser:parse()
-    end)
-    if not ok or type(trees) ~= "table" or not trees[1] then
-        return captures
-    end
-    local query_ok, query = pcall(vim.treesitter.query.get, language, "highlights")
-    if not query_ok or not query then
-        return captures
-    end
-    local node = trees[1]:root():descendant_for_range(row, col, row, col)
-    if not node or not node:named() then
-        return captures
-    end
-    for id, capture_node in query:iter_captures(node, buf, row, col) do
-        table.insert(captures, {
-            capture = query.captures[id],
-            language = language,
-            node = capture_node:type(),
-            source = "observed",
-            basis = "highlights query iterated at the position",
-        })
-    end
-    return captures
-end
-
-local function captures_at(parser, buf, row, col, warnings)
-    local captures = captures_for(parser, buf, row, col)
-    local ok, children = pcall(function()
-        return parser:children()
-    end)
-    if ok and type(children) == "table" then
-        for _, child in ipairs(children) do
-            vim.list_extend(captures, captures_for(child, buf, row, col))
-        end
-    end
-    if #captures == 0 then
-        table.insert(warnings, "no highlights capture applies at this position")
-    end
-    return captures
-end
-
 local function highlight(request)
     local buf, err = resolve_buffer(request)
     if err then
@@ -190,7 +143,12 @@ local function highlight(request)
     local syntax_priority = vim.hl_priority or 50
     local data = {
         buffer = { id = buf, name = vim.api.nvim_buf_get_name(buf), filetype = vim.bo[buf].filetype },
-        position = { row = row, col = col, line = line },
+        position = {
+            row = row,
+            col = col,
+            line = line,
+            coordinate_system = "zero_based_row_and_utf8_byte_column",
+        },
         layers = {},
         windows = {},
         source = "observed",
@@ -247,36 +205,44 @@ local function highlight(request)
 
     -- Treesitter captures and the highlight groups they map to. Only an
     -- already attached parser is used; the probe never creates one.
-    local map_ok, active = pcall(function()
-        return vim.treesitter.highlighter.active[buf]
-    end)
-    local parser = nil
-    if map_ok and type(active) == "table" then
-        parser = active.tree or active._parser
-    end
+    local parser, ts_state = TSProbe.locate(buf)
+    data.parser_attached = ts_state.parser_attached
+    data.highlighter_active = ts_state.highlighter_active
+    data.treesitter = {
+        available = parser ~= nil,
+        parser_attached = ts_state.parser_attached,
+        highlighter_active = ts_state.highlighter_active,
+        coordinate_system = "zero_based_row_and_utf8_byte_column",
+        source = ts_state.source,
+        basis = ts_state.basis,
+    }
     local captures = {}
+    local report = nil
     if parser then
-        captures = captures_at(parser, buf, row, col, warnings)
+        captures, report = TSProbe.captures(parser, buf, row, col)
+        data.treesitter.captures_complete = report.complete
+        for _, reason in ipairs(report.reasons) do
+            table.insert(warnings, reason)
+        end
+        if #captures == 0 and report.complete then
+            table.insert(warnings, "no highlights capture applies at this position")
+        end
     else
-        data.treesitter = {
-            available = false,
-            source = "unknown",
-            basis = "no treesitter parser is attached to the buffer; the read-only probe never creates one",
-        }
-        table.insert(
-            warnings,
-            "no treesitter parser is attached to the buffer; treesitter layers are unknown"
-        )
+        table.insert(warnings, ts_state.basis)
+        table.insert(warnings, "treesitter layers could not be determined without an existing parser")
     end
     if #captures > 0 then
         local hl_map = nil
-        if map_ok and active then
+        local map_ok, active = pcall(function()
+            return vim.treesitter.highlighter.active[buf]
+        end)
+        if map_ok and type(active) == "table" then
             hl_map = active.hl_map and active.hl_map[buf] or nil
         end
         for _, capture in ipairs(captures) do
             local mapped = nil
-            if hl_map and hl_map[capture.lang] then
-                mapped = hl_map[capture.lang][capture.capture]
+            if hl_map and hl_map[capture.language] then
+                mapped = hl_map[capture.language][capture.capture]
             end
             if type(mapped) == "string" then
                 mapped = { mapped }
@@ -284,11 +250,14 @@ local function highlight(request)
             local layer = {
                 kind = "treesitter",
                 capture = capture.capture,
-                language = capture.lang,
+                language = capture.language,
+                node = capture.node,
+                range = capture.range,
                 groups = mapped or {},
-                priority = 100,
+                priority = capture.priority,
+                coordinate_system = "zero_based_row_and_utf8_byte_column",
                 source = "observed",
-                basis = "vim.treesitter.get_captures_at_pos and the active highlighter map",
+                basis = "highlights query capture covering the point and the active highlighter map",
             }
             if not mapped then
                 layer.group_source = "unknown"

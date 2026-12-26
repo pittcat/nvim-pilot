@@ -2484,4 +2484,34 @@ FAIL ||| mini case fails
         let error = read_and_verify_mini_file(&missing).expect_err("missing file is a read error");
         assert!(error.contains("cannot read"), "{error}");
     }
+
+    #[test]
+    fn u7_group_message_lines_and_filter_validation() {
+        let lines = vec![
+            "plain before".to_string(),
+            "trace header".to_string(),
+            "\tframe needle".to_string(),
+            "\tframe last".to_string(),
+            "ordinary next".to_string(),
+        ];
+        let groups = crate::server::debug::tools::group_message_lines(&lines);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[1], "trace header\n\tframe needle\n\tframe last");
+        assert_eq!(groups[2], "ordinary next");
+
+        let leading_tabs = vec!["\torphan".to_string(), "\tsecond".to_string()];
+        assert_eq!(
+            crate::server::debug::tools::group_message_lines(&leading_tabs).len(),
+            1
+        );
+
+        assert!(
+            crate::server::debug::tools::validate_message_filters(Some("a"), Some("b")).is_err()
+        );
+        assert!(crate::server::debug::tools::validate_message_filters(Some(""), None).is_err());
+        assert!(crate::server::debug::tools::validate_message_filters(None, Some("[")).is_err());
+        let ok =
+            crate::server::debug::tools::validate_message_filters(None, Some("^trace")).unwrap();
+        assert!(ok.is_some());
+    }
 }

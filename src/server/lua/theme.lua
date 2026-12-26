@@ -258,7 +258,10 @@ local function resolve_definition(group)
             truncated = true,
             source = "unknown",
             basis = "nvim_get_hl link chain",
-            reason = string.format("highlight link chain exceeds %d levels; the final definition is unknown", MAX_LINK_DEPTH),
+            reason = string.format(
+                "highlight link chain exceeds %d levels; the final definition is unknown",
+                MAX_LINK_DEPTH
+            ),
             definition = vim.NIL,
         }
     end
@@ -309,7 +312,8 @@ local function default_colors()
                 found = true
             end
             if is_color(def.sp) then
-                defaults.special = { color = def.sp, source = "observed", basis = "Normal highlight group special color" }
+                defaults.special =
+                    { color = def.sp, source = "observed", basis = "Normal highlight group special color" }
             end
             if found then
                 defaults.source = "observed"
@@ -418,52 +422,7 @@ local function window_highlight(win)
     return raw, parse_winhighlight(raw)
 end
 
-local function captures_for(parser, buf, row, col)
-    local captures = {}
-    local language = parser:lang()
-    local ok, trees = pcall(function()
-        return parser:parse()
-    end)
-    if not ok or type(trees) ~= "table" or not trees[1] then
-        return captures
-    end
-    local query_ok, query = pcall(vim.treesitter.query.get, language, "highlights")
-    if not query_ok or not query then
-        return captures
-    end
-    local node = trees[1]:root():descendant_for_range(row, col, row, col)
-    if not node or not node:named() then
-        return captures
-    end
-    for id, capture_node in query:iter_captures(node, buf, row, col) do
-        table.insert(captures, {
-            capture = query.captures[id],
-            lang = language,
-            node = capture_node:type(),
-            source = "observed",
-            basis = "highlights query iterated at the position",
-        })
-    end
-    return captures
-end
-
-local function captures_at(parser, buf, row, col, out_warnings)
-    local captures = captures_for(parser, buf, row, col)
-    local ok, children = pcall(function()
-        return parser:children()
-    end)
-    if ok and type(children) == "table" then
-        for _, child in pairs(children) do
-            vim.list_extend(captures, captures_for(child, buf, row, col))
-        end
-    end
-    if #captures == 0 then
-        table.insert(out_warnings, "no highlights capture applies at this position")
-    end
-    return captures
-end
-
-local function collect_layers(buf, win, row, col, out_warnings)
+local function collect_layers(buf, win, row, col, out_warnings, ts_out)
     out_warnings = out_warnings or warnings
     local layers = {}
     local windows = {}
@@ -511,35 +470,50 @@ local function collect_layers(buf, win, row, col, out_warnings)
         table.insert(out_warnings, "syntax groups could not be read: " .. tostring(stack))
     end
 
-    local map_ok, active = pcall(function()
-        return vim.treesitter.highlighter.active[buf]
-    end)
-    local parser = nil
-    if map_ok and type(active) == "table" then
-        parser = active.tree or active._parser
+    local parser, ts_state = TSProbe.locate(buf)
+    if ts_out then
+        ts_out.parser_attached = ts_state.parser_attached
+        ts_out.highlighter_active = ts_state.highlighter_active
+        ts_out.source = ts_state.source
+        ts_out.basis = ts_state.basis
     end
     local captures = {}
     if parser then
-        captures = captures_at(parser, buf, row, col, out_warnings)
+        local report
+        captures, report = TSProbe.captures(parser, buf, row, col)
+        for _, reason in ipairs(report.reasons) do
+            table.insert(out_warnings, reason)
+        end
+        if #captures == 0 and report.complete then
+            table.insert(out_warnings, "no highlights capture applies at this position")
+        end
     else
         table.insert(layers, {
             kind = "treesitter",
             available = false,
+            parser_attached = ts_state.parser_attached,
+            highlighter_active = ts_state.highlighter_active,
             groups = {},
-            source = "unknown",
-            basis = "no treesitter parser is attached to the buffer; the probe never creates one",
+            source = ts_state.source,
+            basis = ts_state.basis,
         })
-        table.insert(out_warnings, "no treesitter parser is attached to the buffer; treesitter layers are unknown")
+        table.insert(out_warnings, ts_state.basis)
+        if ts_state.parser_attached ~= false then
+            table.insert(out_warnings, "treesitter layers are unknown without a verifiable existing parser")
+        end
     end
     if #captures > 0 then
         local hl_map = nil
-        if map_ok and active then
+        local map_ok, active = pcall(function()
+            return vim.treesitter.highlighter.active[buf]
+        end)
+        if map_ok and type(active) == "table" then
             hl_map = active.hl_map and active.hl_map[buf] or nil
         end
         for _, capture in ipairs(captures) do
             local mapped = nil
-            if hl_map and hl_map[capture.lang] then
-                mapped = hl_map[capture.lang][capture.capture]
+            if hl_map and hl_map[capture.language] then
+                mapped = hl_map[capture.language][capture.capture]
             end
             if type(mapped) == "string" then
                 mapped = { mapped }
@@ -554,12 +528,16 @@ local function collect_layers(buf, win, row, col, out_warnings)
             table.insert(layers, {
                 kind = "treesitter",
                 capture = capture.capture,
-                language = capture.lang,
+                language = capture.language,
+                range = capture.range,
+                parser_attached = ts_state.parser_attached,
+                highlighter_active = ts_state.highlighter_active,
                 groups = mapped,
                 effective_groups = effective,
-                priority = 100,
+                priority = capture.priority,
+                coordinate_system = "zero_based_row_and_utf8_byte_column",
                 source = "observed",
-                basis = "the active treesitter highlighter map at the position",
+                basis = "highlights query capture covering the point and the active treesitter highlighter map",
                 group_source = #mapped > 0 and "observed" or "unknown",
             })
         end
@@ -929,7 +907,8 @@ local function inspect_cursor()
         end
     end
 
-    local layers, windows, win_map = collect_layers(buf, win, row, col, warnings)
+    local ts_summary = {}
+    local layers, windows, win_map = collect_layers(buf, win, row, col, warnings, ts_summary)
     local names = collect_definition_names(layers, win_map)
     local definitions_list = {}
     local definitions = {}
@@ -982,6 +961,9 @@ local function inspect_cursor()
         },
         windows = windows,
         layers = layers,
+        treesitter = ts_summary,
+        parser_attached = ts_summary.parser_attached,
+        highlighter_active = ts_summary.highlighter_active,
         definitions = definitions_list,
         resolved = {
             foreground = foreground,
@@ -1575,9 +1557,7 @@ local function inspect_region()
     if not end_pos then
         return fail("invalid_position", "end: " .. tostring(end_err))
     end
-    if start_pos.row > end_pos.row
-        or (start_pos.row == end_pos.row and start_pos.col > end_pos.col)
-    then
+    if start_pos.row > end_pos.row or (start_pos.row == end_pos.row and start_pos.col > end_pos.col) then
         return fail("invalid_range", "start position must not come after end position")
     end
     local resume = nil
@@ -1651,7 +1631,8 @@ local function inspect_region()
         data_base.ranges = {}
         data_base.next_position = vim.NIL
         data_base.complete = true
-        data_base.basis = "page sampled codepoint by codepoint with per-line highlight evidence and cached definitions; counts cover this page only"
+        data_base.basis =
+            "page sampled codepoint by codepoint with per-line highlight evidence and cached definitions; counts cover this page only"
         return { data = data_base, warnings = warnings }
     end
 
@@ -1875,7 +1856,8 @@ local function inspect_region()
     data_base.ranges = ranges
     data_base.next_position = next_position or vim.NIL
     data_base.complete = complete
-    data_base.basis = "page sampled codepoint by codepoint with per-line highlight evidence and cached definitions; counts cover this page only, not the full selection"
+    data_base.basis =
+        "page sampled codepoint by codepoint with per-line highlight evidence and cached definitions; counts cover this page only, not the full selection"
     return { data = data_base, warnings = warnings }
 end
 

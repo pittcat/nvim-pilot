@@ -1,47 +1,34 @@
 # Connection and safety rules
 
-This file is shared by the nvim-pilot skills. Every skill installs its own copy
-as `references/connection-safety.md`, so a skill stays usable when it is
-installed alone.
+Shared by nvim-pilot skills, each installed as `references/connection-safety.md`
+so skills work standalone.
 
 ## Choose the most specific entry
 
-Match the request to the most specific skill. Connection recovery and instance
-identity belong to `nvim-pilot`; cursor, selection and unsaved content belong to
-`nvim-context`; general editor behavior belongs to `nvim-debug`; theme colors,
-palette usage and contrast belong to `nvim-theme-dev`; language server state
-belongs to `nvim-lsp-debug`; plugin changes belong to `nvim-plugin-dev`; timing
-and plugin conflicts belong to `nvim-performance`.
-
-When a companion skill is not installed, run this skill's core flow and say
-which companion would add depth. Do not invent evidence that a missing tool or
-resource would have produced.
+Route to the most specific skill: connection/identity `nvim-pilot`, context
+`nvim-context`, editor behavior `nvim-debug`, theme `nvim-theme-dev`, LSP
+`nvim-lsp-debug`, plugin changes `nvim-plugin-dev`, timing `nvim-performance`.
+If a companion is missing, run this core flow, name the missing companion and
+never fabricate evidence its tools or resources would produce.
 
 ## Identify the instance first
 
-1. Call `list_instances` for the current project. It returns one record per
-   verified process with pid, target, source, aliases, project root and
-   version. Pass `all` only when the user named another project; add a custom
-   socket path via `targets` or `resolve_instance` `target` (empty keeps
-   defaults; `all` only filters projects; no binding). `warnings`/`complete`
-   separate no candidates, unverified candidates and unfinished probes.
-2. Call `inspect_instance` with the pid or target the user named. It returns
-   the identity, the working directory, the loaded-buffer summary and the
-   supported probes. A file selector matches only an already-loaded buffer; it
-   never opens a file.
-3. Compare the working directory, buffer name and process identity with the
-   project the user named. A socket path or a successful connect alone is not
-   proof that the instance is the right one.
-4. When several instances share a project, compare pid, working directory,
-   buffer and modified state. If the evidence cannot select one instance, ask
-   the user. Never take the first connection by default. Ambiguous selections
-   return the candidates; report them instead of choosing silently.
+1. Call `list_instances` for the project (one verified record per process with
+   pid, target, source, aliases, root, version). Pass `all` only for another
+   named project; add custom sockets via `targets` or `resolve_instance`
+   `target` (no binding). `warnings`/`complete` distinguish no/unverified
+   candidates from unfinished probes.
+2. Call `inspect_instance` on the named pid/target for identity, cwd, loaded
+   buffers and probes. A file selector matches only loaded buffers.
+3. Match cwd, buffer name and process identity against the named project; a
+   socket path or successful connect alone proves nothing.
+4. With several instances per project compare pid, cwd, buffer and modified
+   state; ask on ambiguity. Never pick the first by default or silently choose.
 
-Connection IDs are deterministic BLAKE3 hashes of the target string, so the
-same target keeps the same ID across sessions. The ID identifies the target,
-not the project or the buffer. The session binding adds a generation: the same
-ID may point at a replaced process, and only a matching generation proves it is
-still the channel you validated.
+Connection IDs are BLAKE3 hashes of the target string: same target keeps the
+same ID across sessions, and ID identifies target (not project/buffer). The
+session binding adds `generation`; only matching generation proves the channel
+is still the one validated.
 
 ## Select from a pasted `@nvim-pilot` identifier
 
@@ -139,11 +126,24 @@ defaults and authorization rules of the underlying workflow still apply.
   are also accepted.
 - `connect` takes a socket path and verifies the instance identity at bind
   time. Use `connect_tcp` only for TCP targets such as `127.0.0.1:6666`.
-- A stale connection reports `error_type: "stale_connection"` and
-  `suggested_action: "reconnect"`. Re-run `list_instances`, verify the
-  identity, then `reconnect` or connect again. `reconnect` only re-binds the
-  original identity; it never attaches a replacement process with the same
-  address.
+- Dropped bindings give full `target`, `auto_retry: false` and a verified
+  matrix (never auto-replay the failed call):
+  - `stale_connection`/`reconnect`: original target matched identity; one
+    explicit `reconnect` restores it after re-verifying identity/generation.
+  - `process_exited`/`resolve_instance` (`close_reason: "process_exited"`):
+    original exited or PID reused; never reconnect or replay on a replacement;
+    re-select with `list_instances`/`resolve_instance` then fresh `connect`.
+  - `identity_mismatch`/`resolve_instance`: address answered with different
+    identity; never reconnect.
+  - `identity_unverified`/`resolve_instance`: timeout/permission/no identity
+    or PID-only liveness (initial sync result is conservative); inspect only.
+  - `binding_changed`/`connection_status`: generation changed; discard old
+    probe, leave new binding alone.
+  - `unknown_connection` (no `suggested_action`): never connected or expired.
+- `connection_status` `connections`/`count` are active only; `recently_closed`
+  (`connection_id`, `identity`, `target`, `closed_at_ms`, `close_reason`) is
+  read-only history (5 min, <= 64 IDs/session), not active bindings, and never
+  refreshes TTL or proves current liveness.
 - When the MCP server is unavailable, the standalone CLI answers the same
   questions: `nvim-pilot instances list`, `inspect`, `status`, `watch` and
   `resolve`. Add `--json` for machine output. The CLI never registers a
@@ -151,71 +151,56 @@ defaults and authorization rules of the underlying workflow still apply.
 
 ## Keep each session separate
 
-HTTP sessions share the process but not their bindings. A manual connection
-created in one session is invisible to another session, and losing one session
-must not remove or replace the other's connection. After a session is
-recreated, rediscover the instance instead of reusing a raw ID from an earlier
-conversation. Do not present an address hash as proof of identity across
-sessions.
+HTTP sessions share a process, not bindings: manual connections are
+session-private and losing one never disturbs another's. After session
+recreation rediscover instances; never reuse old raw IDs or treat an address
+hash as cross-session identity proof.
 
 ## Guard the selected context
 
-A selection made from a listing can go stale before the write lands.
-`navigate` and `read` accept an optional `expected` object with `buffer_id`,
-`path` and `changedtick`. The target verifies it in the same call and refuses
-with `error_type: "context_changed"` and `suggested_action: "re-read"` when the
-document drifted, so a stale selection never edits or quotes another buffer.
-Pass `expected` whenever the operation depends on a specific buffer or
-revision, and re-read after a refusal rather than retrying the same values.
+Listings can go stale before use: `navigate` and `read` take optional
+`expected` (`buffer_id`, `path`, `changedtick`), verified atomically, refusing
+drift with `context_changed` and `re-read`. Pass `expected` for any
+buffer/revision-specific operation and re-read on refusal.
 
 ## Default to read-only
 
-Reading state is the default. Switching windows, changing buffer content,
-running configuration, or starting a temporary trace all change the instance.
-Before any of those, state the effect, its scope and how it will be cleaned
-up, and respect the user's authorization. Do not widen a read request into a
-write.
+Reading is the default; window switches, edits, config runs and traces change
+state. State effect, scope and cleanup first and respect authorization.
 
-`debug_sandbox` with `user_config`, `custom` or `bisect` runs copied
-configuration with the current user's permissions, and clean/minimal runs
-with `seed_data_from` or `data_dirs` also need confirmation. Process isolation
-is not permission isolation. Use those modes only after the user confirms
-that the configuration is trusted: call `action: "plan"`, show the plan and
-obtain confirmation, then call `action: "create"` with `confirm_trusted: true`
-and the exact `trust_digest` from that plan. If the server returns
-`confirmation_required`, show the new plan and ask again instead of retrying
-with the old digest. The digest proves the inputs match the plan; it does not
-prove the user read the plan and does not freeze file contents at a path.
-`data_dirs` are added to the runtimepath in place, not read-only.
+`debug_sandbox` `user_config`/`custom`/`bisect` (and `clean`/`minimal` with
+`seed_data_from`/`data_dirs`) run with user permissions; isolation is not
+permission. Run `action: "plan"`, show the plan, get confirmation, then
+`action: "create"` with `confirm_trusted: true` and the exact `trust_digest`.
+On `confirmation_required` re-plan and re-ask. Digest binds inputs, not user
+reading or file immutability; `data_dirs` join runtimepath in place.
 
 ## Repeated debugging
 
-Source visibility, `package.loaded` caches and residual side effects
-(autocommands, timers, `vim.schedule` callbacks, `vim.g.loaded_*` guards)
-are separate. Reload only visible declared files without leftovers; use a
-fresh experiment after failed loads, new dependencies, copy-mode edits or
-setup reset. Never clear the working instance. Observe changes with a fresh
-marker, one edit and bounded later reads across `vim.schedule`/`on_lines`;
-report the last value and clean up. Keep `TextChanged` timing differences
-unproven until observed.
+Source visibility, `package.loaded` and residual side effects (autocommands,
+timers, `vim.schedule`, `vim.g.loaded_*` guards) are separate. Reload declared
+files without leftovers; use a fresh experiment after failed loads, new
+dependencies or copy-mode edits. Never clear the working instance. Observe with one marker/edit and bounded reads across `vim.schedule`/`on_lines`; keep `TextChanged` unproven.
 
 ## Timeouts and unknown outcomes
 
-A timeout on `exec_lua` or another operation means the caller stopped waiting.
-The code may still be running inside Neovim. Never replay a timed-out write
-automatically; inspect the buffer or business state first. When a result is
-unknown, report it as unknown and verify side effects before retrying or
-deciding anything else.
+A timeout only means the caller stopped waiting (code may still run); never
+auto-replay writes. On new servers `exec_lua` script/encoding failures return
+`isError: true` with JSON text and `structuredContent` (`error_type`,
+`side_effects`, `line`/`traceback`, `auto_retry: false`); older servers use
+JSON-RPC `error` `api_error`/`conversion_error` — handle both, never retry
+automatically. `syntax_precheck` has `side_effects: "none"` (never ran);
+`runtime_error` and `result_encoding` have `partial_possible` (chunk ran or
+partly ran; read state first, never rerun just to fetch value). Post-send
+disconnect (`connection_lost`) and timeouts keep unknown state.
 
 ## Never bypass a refusal
 
-Authorization, consent and sandbox refusals are stop conditions. Do not answer
-a local prompt through `exec_lua`, `nvim_input`, a hidden auto-approval, or by
-injecting approval fields. A missing grant or capability is reported as such;
-ask the user for the smallest explicit scope only when the task needs it.
-Tool-specific procedures and error names for remote hosts, live capture and
-UI access start in `references/connection-operations.md`; the skill entry names
-any further reference this skill distributes for the current task.
+Authorization, consent and sandbox refusals are stop conditions. Never answer
+prompts via `exec_lua`/`nvim_input`, hidden approval or injected fields; report
+missing grants/capabilities and ask only for minimal needed scope. Remote,
+live-capture and UI procedures start in
+`references/connection-operations.md`.
 
 ## Branch on server and host capabilities
 

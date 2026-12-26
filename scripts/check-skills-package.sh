@@ -17,6 +17,7 @@ expected=(
   "skills/nvim-context/SKILL.md"
   "skills/nvim-debug/SKILL.md"
   "skills/nvim-debug/references/symptoms.md"
+  "skills/nvim-debug/references/treesitter-probes.md"
   "skills/nvim-plugin-dev/SKILL.md"
   "skills/nvim-theme-dev/SKILL.md"
   "skills/nvim-plugin-dev/references/exploration.md"
@@ -123,7 +124,23 @@ check_binary() {
     for name in "${names[@]}"; do
       test -s "$run_dir/skills/$name/SKILL.md"
     done
+    python3 - "$run_dir/skills" "${names[@]}" <<'PYEOF'
+import json
+import sys
+
+root = sys.argv[1]
+for name in sys.argv[2:]:
+    with open(f"{root}/{name}/.nvim-pilot-skill.json", encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    assert manifest["skill"] == name
+    assert manifest["format"] == "nvim-pilot-skill-manifest/v1"
+    assert isinstance(manifest["git_sha"], str) and manifest["git_sha"]
+    assert len(manifest["content_digest"]) == 64
+    assert manifest["files_complete"] is True
+    assert len(manifest["files"]["SKILL.md"]) == 64
+PYEOF
     test -s "$run_dir/skills/nvim-debug/references/symptoms.md"
+    test -s "$run_dir/skills/nvim-debug/references/treesitter-probes.md"
     test -s "$run_dir/skills/nvim-debug/references/live-debug.md"
     test -s "$run_dir/skills/nvim-debug/references/lua-runtime-debug.md"
     test -s "$run_dir/skills/nvim-plugin-dev/references/live-debug.md"

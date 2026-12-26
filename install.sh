@@ -527,6 +527,8 @@ print_info() {
     echo "  Connect mode: $CONNECT_MODE"
     echo
     echo "  Common commands:"
+    echo "    Nvim Pilot service status: $INSTALL_DIR/$APP_NAME service status"
+    echo "    Graceful service restart:  $INSTALL_DIR/$APP_NAME service restart"
     case "$SERVICE_TYPE" in
         systemd)
             echo "    Check status: systemctl --user status $APP_NAME"

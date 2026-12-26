@@ -167,6 +167,12 @@
 - **工作流静态检查**：`bash tests/workflow_checks.sh` 通过。
 - **安装与迁移隔离测试**：`bash tests/install_migration.sh` 通过（仅影响新
   服务、未知端口不杀进程、旧文件保留、launchd 新标签）。
+  本次服务/来源批次还要求 `bash tests/service_status.sh` 通过（隔离 HOME、
+  临时 unit/plist 与 stub systemctl/launchctl 验证：同版本不同构建只有旧摘要
+  标记 stale、无启动记录旧进程仍列出且 stale 为 unknown、在途请求排空后再由
+  管理器重启、stdio 与其他服务存活、排空超时恢复接收且不强杀、无 drain 能力
+  旧服务返回手动升级指引且不发信号、定义/PID 启动标识不符拒绝、替换启动失败
+  返回可操作指引）。
 - **Skills 打包与解包验证**：`bash scripts/check-skills-package.sh` 的
   Cargo 路径通过（离线十项安装、旧目录保留、解包后 71 个终端/UI 测试通过）；
   Nix 路径 **BLOCKED**（本机无 nix）。
@@ -205,3 +211,23 @@ files produced by the release binary and require no Node, browser service or
 network. Release gates run fake-CLI and archive acceptance without external
 runtime dependencies; the separate external integration job verifies the
 released CLI and real media when available.
+
+## 服务与构建来源发布前核查
+
+发布前除上述固定脚本外，核查以下接口与安装包一致性：
+
+- `debug_get_environment.data.server_build` 能区分 MCP 进程与目标 Neovim：
+  `git_sha`、`git_dirty`/`dirty`（无 Git 时 `dirty` 为 null，不伪造 clean）、
+  `built_time_source`（区分 `SOURCE_DATE_EPOCH` 与 `build_clock`）以及
+  `startup_exe_digest` 与 `current_exe_digest` 比较得出的 `stale_binary`
+  （无启动证据为 null/unknown）。构建脚本监听 `.git/HEAD`、分支引用与
+  `.git/index`，工作树变化会刷新 dirty 元数据。
+- 每个受管 Skill 安装后在 `<dir>/<skill>/.nvim-pilot-skill.json` 原子写入
+  manifest（`git_sha`、`catalog_version`、`content_digest`、逐文件哈希与
+  `files_complete`），只记录磁盘上实际完成且匹配的文件；中断后不为未写文件
+  背书。无 manifest 的旧安装报 `unknown`，本地改动报 `modified`。
+- `service status` 与 `service restart` 仅覆盖本用户可验证归属的
+  nvim-pilot HTTP 服务；重启前必须有本机受保护控制通道确认排空，禁止退化为
+  直接发信号。脚本 `scripts/check-skills-package.sh` 同步校验打包后离线安装
+  的每个 Skill 都带有合法 manifest（Cargo 路径可跑；无 Nix 环境时记录 Nix
+  产物未验证，不得声称双产物均已验证）。

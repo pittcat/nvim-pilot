@@ -298,6 +298,73 @@ fn take_records(mut data: Value, key: &str) -> (Vec<Value>, Value) {
     (records, data)
 }
 
+pub(crate) fn group_message_lines(lines: &[String]) -> Vec<String> {
+    let mut groups = Vec::new();
+    let mut current: Option<String> = None;
+    for line in lines {
+        if line.starts_with('\t') {
+            if let Some(cur) = current.as_mut() {
+                cur.push('\n');
+                cur.push_str(line);
+            } else {
+                current = Some(line.clone());
+            }
+        } else {
+            if let Some(prev) = current.take() {
+                groups.push(prev);
+            }
+            current = Some(line.clone());
+        }
+    }
+    if let Some(prev) = current {
+        groups.push(prev);
+    }
+    groups
+}
+
+pub(crate) fn validate_message_filters(
+    contains: Option<&str>,
+    pattern: Option<&str>,
+) -> Result<Option<regex::Regex>, McpError> {
+    if contains.is_some() && pattern.is_some() {
+        return Err(McpError::invalid_params(
+            "contains and pattern are mutually exclusive; pass only one",
+            Some(json!({ "error_type": "conflicting_filters" })),
+        ));
+    }
+    if let Some(needle) = contains
+        && (needle.is_empty() || needle.len() > 512)
+    {
+        return Err(McpError::invalid_params(
+            "contains must be 1..512 bytes",
+            Some(json!({ "error_type": "invalid_filter" })),
+        ));
+    }
+    match pattern {
+        Some(pat) => {
+            if pat.is_empty() || pat.len() > 256 {
+                return Err(McpError::invalid_params(
+                    "pattern must be 1..256 bytes",
+                    Some(json!({ "error_type": "invalid_filter" })),
+                ));
+            }
+            let re = regex::Regex::new(pat).map_err(|e| {
+                McpError::invalid_params(
+                    format!("invalid regular expression: {e}"),
+                    Some(json!({ "error_type": "invalid_pattern" })),
+                )
+            })?;
+            Ok(Some(re))
+        }
+        None => Ok(None),
+    }
+}
+
+fn message_matches(text: &str, contains: Option<&str>, regex: &Option<regex::Regex>) -> bool {
+    contains.is_none_or(|needle| text.contains(needle))
+        && regex.as_ref().is_none_or(|re| re.is_match(text))
+}
+
 fn requested_sections(sections: Option<Vec<String>>) -> Result<Vec<String>, McpError> {
     let sections = sections.unwrap_or_else(|| ALL_SECTIONS.iter().map(|s| s.to_string()).collect());
     for section in &sections {
@@ -324,6 +391,29 @@ pub struct MessagesRequest {
     pub limit: Option<usize>,
     /// Position to continue from; use `page.next_cursor`
     pub cursor: Option<usize>,
+    /// Literal substring filter; mutually exclusive with `pattern`
+    pub contains: Option<String>,
+    /// Regular expression filter; mutually exclusive with `contains`
+    pub pattern: Option<String>,
+    /// Merge each message header with consecutive tab-indented traceback lines before filtering and paging
+    pub group_tracebacks: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FunctionLanguage {
+    Lua,
+    Vimscript,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct FunctionRequest {
+    pub connection_id: String,
+    /// Function name: Vimscript function name (e.g. DeleteCurBufferNotCloseWindow) or dotted Lua path
+    pub name: String,
+    /// Function language (`lua` or `vimscript`; default `lua`)
+    #[serde(default)]
+    pub language: Option<FunctionLanguage>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -827,7 +917,7 @@ impl NvimPilotServer {
 impl NvimPilotServer {
     #[tool(
         name = "debug_get_environment",
-        description = "Read-only: identify the target Neovim process, version, configuration root, working directory, window, buffer and available capabilities",
+        description = "Read-only: identify the target Neovim process, version, configuration root, working directory, window, buffer and available capabilities; server_build separately reports the MCP server's build provenance and startup-vs-current executable digest comparison (stale_binary)",
         annotations(title = "Debug: environment", read_only_hint = true)
     )]
     #[instrument(skip_all)]
@@ -835,19 +925,22 @@ impl NvimPilotServer {
         &self,
         Parameters(ConnectionOnlyRequest { connection_id }): Parameters<ConnectionOnlyRequest>,
     ) -> Result<CallToolResult, McpError> {
-        let (data, warnings, target) = self
+        let (mut data, warnings, target) = self
             .live_probe(
                 &connection_id,
                 LUA_ENVIRONMENT,
                 json!({ "op": "environment" }),
             )
             .await?;
+        if let Some(map) = data.as_object_mut() {
+            map.insert("server_build".to_string(), server_build_info());
+        }
         tool_result(envelope(target, data, warnings, None))
     }
 
     #[tool(
         name = "debug_get_messages",
-        description = "Read-only: page through the message history of the target Neovim, newest first, with the original text of multi-line messages and no guessed levels",
+        description = "Read-only: page through the message history of the target Neovim, newest first, with original text and no guessed levels; optional literal contains or regex pattern filter (mutually exclusive), and group_tracebacks merges tab-indented continuation lines before filtering and paging",
         annotations(title = "Debug: messages", read_only_hint = true)
     )]
     #[instrument(skip_all)]
@@ -857,21 +950,132 @@ impl NvimPilotServer {
             connection_id,
             limit,
             cursor,
+            contains,
+            pattern,
+            group_tracebacks,
         }): Parameters<MessagesRequest>,
     ) -> Result<CallToolResult, McpError> {
+        let regex = validate_message_filters(contains.as_deref(), pattern.as_deref())?;
+        let grouped = group_tracebacks.unwrap_or(false);
+        let has_filter = contains.is_some() || pattern.is_some();
+        let limit = page_size(limit);
+        let cursor = cursor.unwrap_or(0);
+
+        if grouped {
+            let (data, warnings, target) = self
+                .live_probe(
+                    &connection_id,
+                    LUA_ENVIRONMENT,
+                    json!({ "op": "messages_chrono" }),
+                )
+                .await?;
+            let (chrono_vals, mut extra) = take_records(data, "lines_chrono");
+            let chrono_lines: Vec<String> = chrono_vals
+                .into_iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            let groups = group_message_lines(&chrono_lines);
+            let unfiltered = groups.len();
+            let filtered: Vec<Value> = groups
+                .into_iter()
+                .filter(|g| message_matches(g, contains.as_deref(), &regex))
+                .map(Value::String)
+                .collect();
+            let matched = filtered.len();
+            let newest_first: Vec<Value> = filtered.into_iter().rev().collect();
+            if let Some(map) = extra.as_object_mut() {
+                map.insert("grouped".to_string(), json!(true));
+                map.insert("unfiltered_count".to_string(), json!(unfiltered));
+                map.insert("matched_count".to_string(), json!(matched));
+                if let Some(c) = &contains {
+                    map.insert("contains".to_string(), json!(c));
+                }
+                if let Some(p) = &pattern {
+                    map.insert("pattern".to_string(), json!(p));
+                }
+            }
+            return tool_result(paged_envelope(
+                target,
+                "lines",
+                &newest_first,
+                cursor,
+                limit,
+                warnings,
+                extra,
+            ));
+        }
+
         let (data, warnings, target) = self
             .live_probe(&connection_id, LUA_ENVIRONMENT, json!({ "op": "messages" }))
             .await?;
-        let (records, extra) = take_records(data, "lines");
+        if !has_filter {
+            let (records, extra) = take_records(data, "lines");
+            return tool_result(paged_envelope(
+                target, "lines", &records, cursor, limit, warnings, extra,
+            ));
+        }
+        let (records, mut extra) = take_records(data, "lines");
+        let unfiltered = records.len();
+        let filtered: Vec<Value> = records
+            .into_iter()
+            .filter(|item| {
+                message_matches(item.as_str().unwrap_or(""), contains.as_deref(), &regex)
+            })
+            .collect();
+        let matched = filtered.len();
+        if let Some(map) = extra.as_object_mut() {
+            map.insert("grouped".to_string(), json!(false));
+            map.insert("unfiltered_count".to_string(), json!(unfiltered));
+            map.insert("matched_count".to_string(), json!(matched));
+            if let Some(c) = &contains {
+                map.insert("contains".to_string(), json!(c));
+            }
+            if let Some(p) = &pattern {
+                map.insert("pattern".to_string(), json!(p));
+            }
+        }
         tool_result(paged_envelope(
-            target,
-            "lines",
-            &records,
-            cursor.unwrap_or(0),
-            page_size(limit),
-            warnings,
-            extra,
+            target, "lines", &filtered, cursor, limit, warnings, extra,
         ))
+    }
+
+    #[tool(
+        name = "debug_inspect_function",
+        description = "Read-only: locate a Vimscript or already-loaded Lua function definition without calling it; Vimscript returns definition body, script source and line, Lua walks raw fields of globals or package.loaded (never require or __index) and returns getinfo Slu source and line range without reading upvalue contents; C functions and dynamic chunks without files report explicit missing definition evidence",
+        annotations(title = "Debug: inspect function", read_only_hint = true)
+    )]
+    #[instrument(skip_all)]
+    pub async fn debug_inspect_function(
+        &self,
+        Parameters(FunctionRequest {
+            connection_id,
+            name,
+            language,
+        }): Parameters<FunctionRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        if name.is_empty()
+            || name.len() > 160
+            || name.contains('|')
+            || name.contains('\n')
+            || name.contains('\r')
+        {
+            return Err(McpError::invalid_params(
+                "name must be 1..160 bytes and must not contain pipes or newlines",
+                Some(json!({ "error_type": "invalid_function_name" })),
+            ));
+        }
+        let lang = match language.unwrap_or(FunctionLanguage::Lua) {
+            FunctionLanguage::Lua => "lua",
+            FunctionLanguage::Vimscript => "vimscript",
+        };
+        let (data, warnings, target) = self
+            .live_probe(
+                &connection_id,
+                LUA_CONFIG,
+                json!({ "op": "function", "name": name, "language": lang }),
+            )
+            .await?;
+        tool_result(envelope(target, data, warnings, None))
     }
 
     #[tool(
@@ -1101,7 +1305,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "debug_inspect_treesitter",
-        description = "Read-only: report the treesitter language, parser availability, injections, node and captures at a zero-based line and byte column; it never installs a parser",
+        description = "Read-only: report treesitter parser_attached (boolean or null when unverifiable), highlighter_active, injections, node and highlights captures covering a zero-based byte position (half-open byte ranges over root and recursive injected trees); never creates a parser",
         annotations(title = "Debug: treesitter", read_only_hint = true)
     )]
     #[instrument(skip_all)]
@@ -1126,7 +1330,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "debug_inspect_highlight",
-        description = "Read-only: explain what highlights a position: syntax groups, treesitter captures, semantic tokens, extmarks, highlight links and per-window differences",
+        description = "Read-only: explain what highlights a position: syntax groups, treesitter captures covering the point (half-open byte ranges, recursive injections, parser_attached and highlighter_active), semantic tokens, extmarks and highlight links",
         annotations(title = "Debug: highlight", read_only_hint = true)
     )]
     #[instrument(skip_all)]
@@ -4078,5 +4282,143 @@ mod tests {
             None,
         );
         assert!(!runs_agree(&both_done_a, &both_done_b));
+    }
+}
+
+struct StartupProvenance {
+    exe_path: std::path::PathBuf,
+    startup_exe_digest: Option<String>,
+}
+
+static STARTUP_PROVENANCE: std::sync::OnceLock<StartupProvenance> = std::sync::OnceLock::new();
+
+/// Stream BLAKE3 digest of a local regular file (bounded read buffer).
+pub fn file_blake3_digest(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 2 * 1024 * 1024 * 1024 {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Some(hasher.finalize().to_hex().to_string())
+}
+
+/// Capture the process startup executable identity immediately in `main`.
+pub fn init_runtime_build_provenance() {
+    let exe_path = std::env::current_exe().unwrap_or_default();
+    let startup_exe_digest = file_blake3_digest(&exe_path);
+    let _ = STARTUP_PROVENANCE.set(StartupProvenance {
+        exe_path,
+        startup_exe_digest,
+    });
+}
+
+/// Build provenance of the MCP server process (never the Neovim target).
+/// `stale_binary` compares the digest captured at process startup against the
+/// current file at the executable path; without startup evidence it is null.
+pub(crate) fn dirty_to_value(git_dirty: &str) -> serde_json::Value {
+    match git_dirty {
+        "true" => serde_json::Value::Bool(true),
+        "false" => serde_json::Value::Bool(false),
+        _ => serde_json::Value::Null,
+    }
+}
+
+pub fn stale_decision(
+    has_startup_record: bool,
+    startup_digest: Option<&str>,
+    current_digest: Option<&str>,
+) -> (serde_json::Value, &'static str, &'static str) {
+    if !has_startup_record {
+        return (
+            serde_json::Value::Null,
+            "unknown",
+            "process startup executable digest was not recorded; refusing to hash current path and claim it is the running image",
+        );
+    }
+    match (startup_digest, current_digest) {
+        (Some(a), Some(b)) => (
+            serde_json::Value::Bool(a != b),
+            "observed",
+            "startup executable digest compared with current digest of executable path; a replacement file on disk differs from the running image",
+        ),
+        (Some(_), None) => (
+            serde_json::Value::Bool(true),
+            "observed",
+            "executable file at startup path no longer exists or cannot be hashed; running image differs from disk",
+        ),
+        (None, _) => (
+            serde_json::Value::Null,
+            "unknown",
+            "process startup executable could not be hashed; stale_binary unknown rather than inferred from current file",
+        ),
+    }
+}
+
+pub fn server_build_info() -> serde_json::Value {
+    let git_dirty = env!("GIT_DIRTY");
+    let dirty = dirty_to_value(git_dirty);
+    let (exe_path, startup_digest, had_startup_record) = match STARTUP_PROVENANCE.get() {
+        Some(p) => (Some(p.exe_path.clone()), p.startup_exe_digest.clone(), true),
+        None => (std::env::current_exe().ok(), None, false),
+    };
+    let current_digest = exe_path.as_deref().and_then(file_blake3_digest);
+    let (stale, source, basis) = stale_decision(
+        had_startup_record,
+        startup_digest.as_deref(),
+        current_digest.as_deref(),
+    );
+
+    serde_json::json!({
+        "role": "mcp_server",
+        "pid": std::process::id(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "git_sha": env!("GIT_COMMIT_SHA"),
+        "git_dirty": git_dirty,
+        "dirty": dirty,
+        "built_time_utc": env!("BUILT_TIME_UTC"),
+        "built_time_source": env!("BUILT_TIME_SOURCE"),
+        "catalog_version": crate::skills::catalog::catalog_version(),
+        "catalog_digest": crate::skills::catalog::catalog_digest(),
+        "digest_algorithm": "blake3",
+        "exe_path": exe_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "startup_exe_digest": startup_digest,
+        "current_exe_digest": current_digest,
+        "stale_binary": stale,
+        "source": source,
+        "basis": basis,
+    })
+}
+
+#[cfg(test)]
+mod u5_build_provenance_tests {
+    use super::{dirty_to_value, stale_decision};
+
+    #[test]
+    fn u5_dirty_unknown_and_stale_matrix() {
+        assert_eq!(dirty_to_value("true"), serde_json::json!(true));
+        assert_eq!(dirty_to_value("false"), serde_json::json!(false));
+        assert_eq!(dirty_to_value("unknown"), serde_json::Value::Null);
+
+        let (s, src, _) = stale_decision(false, None, Some("new-on-disk"));
+        assert!(s.is_null());
+        assert_eq!(src, "unknown");
+
+        let (s, _, _) = stale_decision(true, Some("old"), Some("old"));
+        assert_eq!(s, serde_json::json!(false));
+        let (s, _, _) = stale_decision(true, Some("old"), Some("new"));
+        assert_eq!(s, serde_json::json!(true));
+        let (s, src, _) = stale_decision(true, None, Some("new"));
+        assert!(s.is_null());
+        assert_eq!(src, "unknown");
     }
 }

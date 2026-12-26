@@ -13,7 +13,13 @@ example `plugin.update()` may start an install/build task and return
 immediately; its callback may fire later, may fail, or may never fire. Keep
 three questions separate:
 
-1. **Lua return:** what `exec_lua` returned or which Lua error occurred.
+1. **Lua return:** what `exec_lua` returned (native `result` or bounded
+   debug text on auto fallback) or which tool error result (`isError: true`
+   with `structuredContent.error_type` of `syntax_precheck`, `runtime_error`
+   or `result_encoding`) or protocol error (`timeout`, `connection_lost`)
+   occurred. On older servers script/encoding failures arrive as JSON-RPC
+   `error` (`api_error` or `conversion_error`) — treat both as failures and
+   never replay either form.
 2. **Plugin callback:** what the plugin's own callback/receipt reported.
 3. **Final business state:** the installed version, effective backend or the
    user action actually working.

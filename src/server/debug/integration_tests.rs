@@ -109,7 +109,9 @@ async fn test_exec_lua_default_auto_preserves_explicit_formats() -> TestResult {
     )
     .await?;
     let rendered = debug["result"].as_str().unwrap();
-    assert!(rendered.starts_with("Map("), "{rendered}");
+    assert!(rendered.contains("a = 1"), "{rendered}");
+    assert!(!rendered.starts_with("Map("), "{rendered}");
+    assert_eq!(debug["truncated"], json!(false), "{debug}");
     assert!(debug.get("result_format").is_none(), "{debug}");
 
     let strict = call(
@@ -129,12 +131,7 @@ async fn test_exec_lua_default_auto_preserves_explicit_formats() -> TestResult {
         json!({ "connection_id": live.id, "code": fallback_code }),
     )
     .await?;
-    assert!(
-        fallback["result"]
-            .as_str()
-            .is_some_and(|text| text.contains("Utf8String")),
-        "{fallback}"
-    );
+    assert!(fallback["result"].as_str().is_some(), "{fallback}");
     assert_eq!(fallback["result_format"], json!("debug"), "{fallback}");
     assert_eq!(
         fallback["fallback_reason"],
@@ -151,14 +148,10 @@ async fn test_exec_lua_default_auto_preserves_explicit_formats() -> TestResult {
         json!({ "connection_id": live.id, "code": "return string.char(255)", "format": "json" }),
     )
     .await;
-    match bad {
-        Err(e) => assert_eq!(
-            e.data.as_ref().and_then(|data| data.get("error_type")),
-            Some(&json!("conversion_error")),
-            "expected a conversion error: {e}"
-        ),
-        Ok(value) => panic!("expected a conversion error, got {value}"),
-    }
+    let bad = bad.expect("encoding failure is a tool result with isError");
+    assert_eq!(bad["error_type"], json!("result_encoding"), "{bad}");
+    assert_eq!(bad["fallback_reason"], json!("invalid_utf8"), "{bad}");
+    assert_eq!(bad["path"], json!("result"), "{bad}");
     let count = call(
         &live.service,
         "exec_lua",
@@ -1410,7 +1403,8 @@ async fn test_debug_inspect_treesitter_reports_missing_parser_and_language() -> 
     )
     .await?;
     assert_eq!(missing["data"]["parser"]["available"], json!(false));
-    assert_eq!(missing["data"]["parser"]["source"], json!("unknown"));
+    assert_eq!(missing["data"]["parser"]["source"], json!("observed"));
+    assert_eq!(missing["data"]["parser_attached"], json!(false));
     let parsers = array(&missing["data"]["parsers"]);
     assert_eq!(parsers[0]["language"], json!("definitely_missing_lang"));
     assert_eq!(parsers[0]["available"], json!(false));
@@ -1451,6 +1445,8 @@ async fn test_debug_inspect_treesitter_reports_missing_parser_and_language() -> 
         highlight_probe["data"]["treesitter"]["available"],
         json!(false)
     );
+    assert_eq!(lua_probe["data"]["parser_attached"], Value::Null);
+    assert_eq!(highlight_probe["data"]["parser_attached"], Value::Null);
     let counters = lua(
         &live,
         "return { calls = _G.__ts_parser_calls or 0, active = vim.treesitter.highlighter.active[0] ~= nil }",
@@ -3391,5 +3387,816 @@ async fn theme_inspect_region_paginates_and_rejects_changed_state() -> TestResul
         Some(&json!("continuation_invalidated")),
         "{switched:?}"
     );
+    Ok(())
+}
+
+fn capture_tuples_from_ts(
+    captures: &[Value],
+) -> std::collections::BTreeSet<(String, String, i64, i64, i64, i64)> {
+    captures
+        .iter()
+        .map(|item| {
+            let r = &item["range"];
+            (
+                item["language"].as_str().unwrap_or_default().to_string(),
+                item["capture"].as_str().unwrap_or_default().to_string(),
+                r["start_row"].as_i64().unwrap_or(-1),
+                r["start_col"].as_i64().unwrap_or(-1),
+                r["end_row"].as_i64().unwrap_or(-1),
+                r["end_col"].as_i64().unwrap_or(-1),
+            )
+        })
+        .collect()
+}
+
+fn capture_tuples_from_layers(
+    layers: &[Value],
+) -> std::collections::BTreeSet<(String, String, i64, i64, i64, i64)> {
+    capture_tuples_from_ts(
+        &layers
+            .iter()
+            .filter(|layer| layer["kind"] == json!("treesitter") && layer["capture"].is_string())
+            .cloned()
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u1_shared_treesitter_point_probe_three_views_and_injections() -> TestResult {
+    let live = live("NONE").await;
+
+    // Build a >55-line markdown document with inline, lua and vim fenced blocks.
+    let mut lines = vec![
+        "# Title **strong** and `inline code`".to_string(),
+        "".to_string(),
+        "```lua".to_string(),
+        "local first = 1".to_string(),
+        "```".to_string(),
+        "```vim".to_string(),
+        "let g:early = 1".to_string(),
+        "```".to_string(),
+    ];
+    while lines.len() < 48 {
+        lines.push(format!(
+            "plain text line {} with `code{}`",
+            lines.len(),
+            lines.len()
+        ));
+    }
+    lines.push("".to_string());
+    lines.push("```lua".to_string());
+    lines.push("local alpha50 = \"中文内容\" and alpha50".to_string());
+    lines.push("".to_string());
+    lines.push("```lua".to_string());
+    lines.push("local late = 2".to_string());
+    lines.push("```".to_string());
+    let lines_literal = format!(
+        "{{ {} }}",
+        lines
+            .iter()
+            .map(|line| serde_json::to_string(line).unwrap())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+
+    lua(
+        &live,
+        &format!(
+            r#"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, {lines_literal})
+            vim.bo.filetype = 'markdown'
+            vim.treesitter.start(0, 'markdown')
+            local p = vim.treesitter.get_parser(0, 'markdown')
+            p:parse(true)
+            return true
+            "#
+        ),
+    )
+    .await;
+
+    // Point inside lua fence: (50, 7) is inside alpha50 identifier.
+    let ts_left = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": 7 }),
+    )
+    .await?;
+    let hl_left = call(
+        &live.service,
+        "debug_inspect_highlight",
+        json!({ "connection_id": live.id, "row": 50, "col": 7 }),
+    )
+    .await?;
+    lua(&live, "vim.api.nvim_win_set_cursor(0, { 51, 7 })").await;
+    let theme_left = call(
+        &live.service,
+        "theme_inspect_cursor",
+        json!({ "connection_id": live.id }),
+    )
+    .await?;
+
+    for data in [&ts_left["data"], &hl_left["data"], &theme_left["data"]] {
+        assert_eq!(data["parser_attached"], json!(true), "{data}");
+        assert_eq!(data["highlighter_active"], json!(true), "{data}");
+    }
+    let ts_set = capture_tuples_from_ts(array(&ts_left["data"]["captures"]));
+    let hl_set = capture_tuples_from_layers(array(&hl_left["data"]["layers"]));
+    let theme_set = capture_tuples_from_layers(array(&theme_left["data"]["layers"]));
+    assert_eq!(
+        ts_set, hl_set,
+        "treesitter and highlight probes disagree: {ts_left} vs {hl_left}"
+    );
+    assert_eq!(
+        ts_set, theme_set,
+        "treesitter and theme probes disagree: {ts_left} vs {theme_left}"
+    );
+    assert!(
+        ts_set.iter().any(|(lang, _, _, _, _, _)| lang == "lua"),
+        "expected lua capture at row 50: {ts_set:?}"
+    );
+
+    // Multi-line ancestor from markdown language is present inside the fence.
+    let ts_ancestor = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": 0 }),
+    )
+    .await?;
+    let ancestor_set = capture_tuples_from_ts(array(&ts_ancestor["data"]["captures"]));
+    assert!(
+        ancestor_set
+            .iter()
+            .any(|(lang, cap, sr, _, er, _)| lang == "markdown"
+                && cap == "markup.raw.block"
+                && *sr <= 50
+                && *er >= 51),
+        "expected multi-line markdown ancestor range: {ancestor_set:?}"
+    );
+
+    // Distant same-name punctuation/identifier edits do not change results at (50, 7) or (0, right).
+    let right_col = lines[0].find("strong").unwrap() + 2;
+    let before_left = capture_tuples_from_ts(array(&ts_left["data"]["captures"]));
+    let before_right_res = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": right_col }),
+    )
+    .await?;
+    let before_right = capture_tuples_from_ts(array(&before_right_res["data"]["captures"]));
+    lua(
+        &live,
+        r#"
+        local l = vim.api.nvim_buf_get_lines(0, 50, 51, false)[1]
+        vim.api.nvim_buf_set_lines(0, 50, 51, false, { l .. " local distant = 123" })
+        vim.treesitter.get_parser(0, 'markdown'):parse(true)
+        "#,
+    )
+    .await;
+    let after_left_res = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": 7 }),
+    )
+    .await?;
+    let after_left = capture_tuples_from_ts(array(&after_left_res["data"]["captures"]));
+    let after_right_res = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": right_col }),
+    )
+    .await?;
+    let after_right = capture_tuples_from_ts(array(&after_right_res["data"]["captures"]));
+    assert_eq!(
+        before_left, after_left,
+        "distant edit changed row 50 captures"
+    );
+    assert_eq!(
+        before_right, after_right,
+        "distant edit changed row 0 captures"
+    );
+    assert!(!before_right.is_empty());
+
+    // Multi-byte byte column and half-open end boundary: `local` keyword is bytes 0..5 on row 50.
+    let end_boundary = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": 5 }),
+    )
+    .await?;
+    let end_set = capture_tuples_from_ts(array(&end_boundary["data"]["captures"]));
+    assert!(
+        !end_set
+            .iter()
+            .any(|(lang, cap, sr, sc, er, ec)| lang == "lua"
+                && cap == "keyword"
+                && *sr == 50
+                && *sc == 0
+                && *er == 50
+                && *ec == 5),
+        "end-exclusive boundary must exclude the keyword at col 5: {end_set:?}"
+    );
+    let start_inclusive = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": 6 }),
+    )
+    .await?;
+    assert!(
+        capture_tuples_from_ts(array(&start_inclusive["data"]["captures"]))
+            .iter()
+            .any(|(lang, _, sr, sc, ..)| lang == "lua" && *sr == 50 && *sc == 6)
+    );
+    // Multi-byte content byte offset: 中文 starts after `local alpha50 = "` (17 bytes).
+    let utf8_col = "local alpha50 = \"".len() + 3;
+    let utf8_probe = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 50, "col": utf8_col }),
+    )
+    .await?;
+    assert!(
+        capture_tuples_from_ts(array(&utf8_probe["data"]["captures"]))
+            .iter()
+            .any(|(lang, cap, ..)| lang == "lua" && cap.starts_with("string")),
+        "expected string capture inside multibyte string: {utf8_probe}"
+    );
+
+    // Same capture name with two different ranges at one point.
+    lua(
+        &live,
+        r#"
+        vim.cmd('enew')
+        vim.bo.filetype = 'lua'
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'local abc = 1' })
+        vim.treesitter.start(0, 'lua')
+        vim.treesitter.query.set('lua', 'highlights', '(chunk) @same.cap\n(identifier) @same.cap')
+        vim.treesitter.get_parser(0, 'lua'):parse(true)
+        "#,
+    )
+    .await;
+    let same_name = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": 7 }),
+    )
+    .await?;
+    let ranges: std::collections::BTreeSet<_> = array(&same_name["data"]["captures"])
+        .iter()
+        .filter(|c| c["capture"] == json!("same.cap"))
+        .map(|c| {
+            (
+                c["range"]["start_col"].as_i64(),
+                c["range"]["end_col"].as_i64(),
+            )
+        })
+        .collect();
+    assert!(
+        ranges.len() >= 2,
+        "same capture name with distinct ranges must be kept: {same_name}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u1_non_highlighter_parser_and_parser_states_without_creation() -> TestResult {
+    let live = live("NONE").await;
+
+    // Plain non-highlighter parser created by the test setup, highlighter off.
+    lua(
+        &live,
+        r#"
+        vim.bo.filetype = 'lua'
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'local plain = 42' })
+        vim.treesitter.get_parser(0, 'lua'):parse(true)
+        "#,
+    )
+    .await;
+    let ts = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": 7 }),
+    )
+    .await?;
+    assert_eq!(ts["data"]["parser_attached"], json!(true), "{ts}");
+    assert_eq!(ts["data"]["highlighter_active"], json!(false), "{ts}");
+    assert_eq!(ts["data"]["highlighter"]["active"], json!(false));
+    assert!(!array(&ts["data"]["captures"]).is_empty());
+
+    let hl = call(
+        &live.service,
+        "debug_inspect_highlight",
+        json!({ "connection_id": live.id, "row": 0, "col": 7 }),
+    )
+    .await?;
+    assert_eq!(hl["data"]["parser_attached"], json!(true));
+    assert_eq!(hl["data"]["highlighter_active"], json!(false));
+
+    // No parser on a fresh buffer with native get_parser: registry reports parser_attached=false,
+    // and _create_parser is never invoked by the probes.
+    lua(
+        &live,
+        r#"
+        vim.cmd('enew')
+        vim.bo.filetype = 'lua'
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'local fresh = 1' })
+        vim.treesitter._create_parser = (function(orig) return function(...) _G.__ts_created = (_G.__ts_created or 0) + 1; return orig(...) end end)(vim.treesitter._create_parser)
+        "#,
+    )
+    .await;
+    let absent = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": 7 }),
+    )
+    .await?;
+    assert_eq!(absent["data"]["parser_attached"], json!(false), "{absent}");
+    assert_eq!(absent["data"]["parser"]["available"], json!(false));
+    assert_eq!(absent["data"]["highlighter_active"], json!(false));
+
+    // Wrapped get_parser accessor: parser_attached must be explicit null (unknown), never false.
+    lua(
+        &live,
+        r#"
+        vim.treesitter.get_parser = (function(orig) return function(...) _G.__ts_calls = (_G.__ts_calls or 0) + 1; return orig(...) end end)(vim.treesitter.get_parser)
+        "#,
+    )
+    .await;
+    let wrapped = call(
+        &live.service,
+        "debug_inspect_treesitter",
+        json!({ "connection_id": live.id, "row": 0, "col": 7 }),
+    )
+    .await?;
+    assert_eq!(wrapped["data"]["parser"]["available"], json!(false));
+    assert_eq!(
+        wrapped["data"]["parser_attached"],
+        Value::Null,
+        "wrapped accessor must report unknown: {wrapped}"
+    );
+    assert_eq!(wrapped["data"]["parser"]["source"], json!("unknown"));
+
+    let counters = lua(
+        &live,
+        "return { calls = _G.__ts_calls or 0, created = _G.__ts_created or 0 }",
+    )
+    .await;
+    assert_eq!(
+        counters["calls"],
+        json!(0),
+        "probe called get_parser: {counters}"
+    );
+    assert_eq!(
+        counters["created"],
+        json!(0),
+        "probe created a parser: {counters}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[traced_test]
+async fn u5_debug_get_environment_reports_server_build_separately() -> TestResult {
+    let live = live("NONE").await;
+    let env = call(
+        &live.service,
+        "debug_get_environment",
+        json!({ "connection_id": live.id }),
+    )
+    .await?;
+    let data = &env["data"];
+    let sb = &data["server_build"];
+    assert_eq!(sb["role"], json!("mcp_server"), "{sb}");
+    assert_ne!(
+        sb["pid"].as_u64(),
+        data["pid"].as_u64(),
+        "server pid must be distinct from Neovim pid: {env}"
+    );
+    assert_eq!(sb["git_sha"], env!("GIT_COMMIT_SHA"));
+    assert_eq!(sb["git_dirty"], env!("GIT_DIRTY"));
+    assert_eq!(sb["git_dirty"].as_str(), Some(env!("GIT_DIRTY")));
+    assert_eq!(sb["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(sb["catalog_version"], env!("CARGO_PKG_VERSION"));
+    assert!(sb["catalog_digest"].as_str().is_some_and(|d| d.len() == 64));
+    assert!(matches!(
+        sb["built_time_source"].as_str(),
+        Some("SOURCE_DATE_EPOCH") | Some("build_clock")
+    ));
+    assert_eq!(
+        sb["stale_binary"],
+        json!(false),
+        "spawned main server must not be stale at startup: {sb}"
+    );
+    assert_eq!(sb["source"], json!("observed"));
+    assert!(sb["startup_exe_digest"].is_string());
+    assert_eq!(sb["startup_exe_digest"], sb["current_exe_digest"]);
+    Ok(())
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u7_debug_inspect_function_readonly_and_safe() -> TestResult {
+    let live = live("NONE").await;
+
+    let dir = tempfile::tempdir()?;
+    let vim_file = dir.path().join("u7_test.vim").to_string_lossy().to_string();
+    std::fs::write(
+        &vim_file,
+        "function! DeleteCurBufferNotCloseWindow() abort\n  let l:marker = 4242\n  return l:marker\nendfunction\n",
+    )?;
+    let lua_file = dir
+        .path()
+        .join("u7_secmodule.lua")
+        .to_string_lossy()
+        .to_string();
+    std::fs::write(
+        &lua_file,
+        "local secret_key = 'CLOSURE_SECRET_KEY_NEVER_LEAK_9f8e'\nlocal M = {}\nfunction M.work(a)\n  return a + #secret_key\nend\nreturn M\n",
+    )?;
+
+    lua(
+        &live,
+        &format!(
+            r#"
+            vim.cmd('source ' .. vim.fn.fnameescape({}))
+            vim.g.__u7_fn_calls = 0
+            package.path = package.path .. ';' .. {} .. '/?.lua'
+            _G.u7_secmodule_loaded = require('u7_secmodule')
+            package.preload['u7_never_loaded_mod'] = function()
+                vim.g.__u7_req_called = (vim.g.__u7_req_called or 0) + 1
+                error('must not be required')
+            end
+            _G.u7_counter_fn = function()
+                vim.g.__u7_fn_calls = vim.g.__u7_fn_calls + 1
+            end
+            _G.u7_dyn_fn = assert(load('return function() return 1 end'))()
+            return true
+            "#,
+            serde_json::to_string(&vim_file).unwrap(),
+            serde_json::to_string(&dir.path().to_string_lossy().to_string()).unwrap(),
+        ),
+    )
+    .await;
+    // Wrap the vimscript function with a call counter via a separate probe function to prove not invoked.
+    lua(
+        &live,
+        r#"
+        local orig = vim.fn['DeleteCurBufferNotCloseWindow']
+        _G.__u7_vim_orig = orig
+        vim.cmd([[
+        function! VimCounterWrapper() abort
+          let g:vim_fn_invocations = get(g:, 'vim_fn_invocations', 0) + 1
+          return 'wrapper'
+        endfunction
+        ]])
+        "#,
+    )
+    .await;
+
+    let vf = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "vimscript", "name": "DeleteCurBufferNotCloseWindow" }),
+    )
+    .await?;
+    assert_eq!(vf["data"]["found"], json!(true), "{vf}");
+    assert!(
+        vf["data"]["definition"]
+            .as_str()
+            .unwrap_or("")
+            .contains("4242"),
+        "{vf}"
+    );
+    let canon_vim = std::fs::canonicalize(&vim_file)
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    assert_eq!(
+        vf["data"]["script_source"],
+        json!(canon_vim),
+        "script source must be the .vim file: {vf}"
+    );
+    assert_eq!(vf["data"]["script_line"], json!(1), "{vf}");
+
+    let luaf = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "lua", "name": "u7_secmodule_loaded.work" }),
+    )
+    .await?;
+    assert_eq!(luaf["data"]["found"], json!(true), "{luaf}");
+    assert_eq!(luaf["data"]["what"], json!("Lua"));
+    assert!(
+        luaf["data"]["line_range"]["linedefined"].as_i64().unwrap() >= 1,
+        "{luaf}"
+    );
+    assert!(
+        luaf["data"]["line_range"]["lastlinedefined"]
+            .as_i64()
+            .unwrap()
+            >= luaf["data"]["line_range"]["linedefined"].as_i64().unwrap()
+    );
+    assert!(
+        luaf["data"]["upvalue_count"].as_u64().unwrap_or(0) >= 1,
+        "info Slu count reported without values: {luaf}"
+    );
+    assert!(
+        !luaf
+            .to_string()
+            .contains("CLOSURE_SECRET_KEY_NEVER_LEAK_9f8e"),
+        "upvalue secret leaked: {luaf}"
+    );
+
+    let global_fn = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "lua", "name": "u7_counter_fn" }),
+    )
+    .await?;
+    assert_eq!(global_fn["data"]["found"], json!(true));
+
+    let cfn = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "lua", "name": "string.format" }),
+    )
+    .await?;
+    assert_eq!(cfn["data"]["found"], json!(false));
+    assert_eq!(cfn["data"]["kind"], json!("c_function"));
+
+    let dynfn = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "lua", "name": "u7_dyn_fn" }),
+    )
+    .await?;
+    assert_eq!(dynfn["data"]["found"], json!(false));
+    assert_eq!(dynfn["data"]["kind"], json!("dynamic_chunk"));
+    assert_eq!(dynfn["data"]["source_file"], Value::Null);
+
+    let missing_mod = call(
+        &live.service,
+        "debug_inspect_function",
+        json!({ "connection_id": live.id, "language": "lua", "name": "u7_never_loaded_mod.fn" }),
+    )
+    .await?;
+    assert_eq!(missing_mod["data"]["found"], json!(false));
+
+    for bad_name in ["u7_counter_fn | quit", "u7_counter_fn\nquit", "a..b"] {
+        let err = call(
+            &live.service,
+            "debug_inspect_function",
+            json!({ "connection_id": live.id, "language": "lua", "name": bad_name }),
+        )
+        .await
+        .expect_err("bad lua function name must be rejected");
+        let et = err
+            .data
+            .as_ref()
+            .and_then(|d| d["error_type"].as_str())
+            .unwrap_or("");
+        assert!(
+            matches!(et, "invalid_params" | "invalid_function_name"),
+            "{bad_name}: {err:?}"
+        );
+    }
+    for bad_name in ["DeleteCurBufferNotCloseWindow | q", "Foo\nbar"] {
+        let err = call(
+            &live.service,
+            "debug_inspect_function",
+            json!({ "connection_id": live.id, "language": "vimscript", "name": bad_name }),
+        )
+        .await
+        .expect_err("bad vimscript function name must be rejected");
+        assert!(
+            err.message.contains("invalid") || err.message.contains("must"),
+            "{bad_name}: {err:?}"
+        );
+    }
+
+    let counters = lua(
+        &live,
+        "return { fn_calls = vim.g.__u7_fn_calls or 0, vim_calls = vim.g.vim_fn_invocations or 0, req = vim.g.__u7_req_called or 0, preload_called = package.loaded['u7_never_loaded_mod'] ~= nil }",
+    )
+    .await;
+    assert_eq!(
+        counters["fn_calls"],
+        json!(0),
+        "lua target function was called: {counters}"
+    );
+    assert_eq!(
+        counters["vim_calls"],
+        json!(0),
+        "vimscript target function was called: {counters}"
+    );
+    assert_eq!(
+        counters["req"],
+        json!(0),
+        "require ran for missing module: {counters}"
+    );
+    assert_eq!(counters["preload_called"], json!(false));
+
+    // Restricted tool group denies the new tool and hides it from tools/list.
+    {
+        use rmcp::service::ServiceExt;
+        use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
+        let command = tokio::process::Command::new(get_compiled_binary()).configure(|cmd| {
+            cmd.args(["--connect", "manual", "--tool-group", "diagnostics"]);
+        });
+        let restricted: Mcp = ().serve(TokioChildProcess::new(command).unwrap()).await?;
+        let rid = connect(&restricted, &live.ipc).await;
+        let _ok = call(
+            &restricted,
+            "debug_get_messages",
+            json!({ "connection_id": rid, "limit": 5 }),
+        )
+        .await?;
+        let denied = call(
+            &restricted,
+            "debug_inspect_function",
+            json!({ "connection_id": rid, "name": "u7_counter_fn", "language": "lua" }),
+        )
+        .await
+        .expect_err("restricted diagnostics tool group must deny debug_inspect_function");
+        assert_eq!(
+            denied.data.as_ref().unwrap()["error_type"],
+            json!("tool_group_denied"),
+            "{denied:?}"
+        );
+        let tools = restricted.list_all_tools().await?;
+        assert!(
+            tools
+                .iter()
+                .any(|t| t.name.as_ref() == "debug_get_messages")
+        );
+        assert!(
+            !tools
+                .iter()
+                .any(|t| t.name.as_ref() == "debug_inspect_function")
+        );
+        restricted.cancel().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u7_debug_get_messages_filters_tracebacks_and_paging() -> TestResult {
+    let live = live("NONE").await;
+    lua(
+        &live,
+        r#"
+        print('u7 warmup')
+        print('U7_TRACE_A_HEAD\n\tU7_TRACE_A_FRAME1_NEEDLE\n\tU7_TRACE_A_FRAME2')
+        print('U7_NORMAL_AFTER_A')
+        print('U7_TRACE_B_HEAD\n\tU7_TRACE_B_FRAME1')
+        print('U7_NORMAL_END')
+        return true
+        "#,
+    )
+    .await;
+
+    // Default legacy call unchanged: newest-first single lines.
+    let default_res = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "limit": 20 }),
+    )
+    .await?;
+    let lines = array(&default_res["data"]["lines"]);
+    assert!(
+        lines.iter().any(|l| l == &json!("U7_NORMAL_END")),
+        "{default_res}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.as_str().unwrap_or("").contains('\n')),
+        "default lines must remain ungrouped: {lines:?}"
+    );
+
+    // Filter hitting ONLY the middle tab line returns the entire block verbatim and not the next normal message.
+    let mid = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "contains": "U7_TRACE_A_FRAME1_NEEDLE", "limit": 50 }),
+    )
+    .await?;
+    let mlines = array(&mid["data"]["lines"]);
+    assert_eq!(mlines.len(), 1, "{mid}");
+    let block = mlines[0].as_str().unwrap();
+    assert!(
+        block.contains("U7_TRACE_A_HEAD")
+            && block.contains("U7_TRACE_A_FRAME1_NEEDLE")
+            && block.contains("U7_TRACE_A_FRAME2"),
+        "{block}"
+    );
+    assert!(
+        !block.contains("U7_NORMAL_AFTER_A"),
+        "next ordinary message swallowed: {block}"
+    );
+    assert_eq!(mid["page"]["total"], json!(1));
+    assert_eq!(mid["data"]["matched_count"], json!(1));
+    assert!(mid["data"]["unfiltered_count"].as_u64().unwrap() > 1);
+
+    // Pattern filter and grouping order (newest first) without swallowing neighbours.
+    let grouped = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "pattern": "U7_TRACE_A", "limit": 50 }),
+    )
+    .await?;
+    let glines = array(&grouped["data"]["lines"]);
+    assert_eq!(glines.len(), 1, "{grouped}");
+    let all_grouped = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "limit": 200 }),
+    )
+    .await?;
+    let all_items = array(&all_grouped["data"]["lines"]);
+    assert!(
+        !all_items.iter().any(|item| item
+            .as_str()
+            .unwrap_or("")
+            .contains("U7_NORMAL_AFTER_A\nU7_TRACE")),
+        "ordinary message merged into prior traceback: {all_items:?}"
+    );
+    assert!(
+        all_items.iter().any(|item| item
+            .as_str()
+            .unwrap_or("")
+            .contains("U7_TRACE_A_HEAD\n\tU7_TRACE_A_FRAME1_NEEDLE\n\tU7_TRACE_A_FRAME2")),
+        "{all_items:?}"
+    );
+
+    // Ungrouped literal filter on lines.
+    let ungrouped_filter = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "contains": "U7_NORMAL_AFTER_A", "limit": 50 }),
+    )
+    .await?;
+    assert_eq!(
+        ungrouped_filter["data"]["lines"],
+        json!(["U7_NORMAL_AFTER_A"])
+    );
+
+    // Errors: mutual exclusion, invalid regex, empty filter.
+    let conflict = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "contains": "x", "pattern": "y" }),
+    )
+    .await
+    .expect_err("contains+pattern must conflict");
+    assert_eq!(
+        conflict.data.unwrap()["error_type"],
+        json!("conflicting_filters")
+    );
+    let bad_re = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "pattern": "[unclosed" }),
+    )
+    .await
+    .expect_err("invalid regex must fail");
+    assert_eq!(bad_re.data.unwrap()["error_type"], json!("invalid_pattern"));
+
+    // Empty result.
+    let empty = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "contains": "definitely_absent_string_xyz_999", "limit": 50 }),
+    )
+    .await?;
+    assert_eq!(array(&empty["data"]["lines"]).len(), 0);
+    assert_eq!(empty["page"]["total"], json!(0));
+
+    // Pagination boundaries and page 2 non-overlap.
+    let p1 = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "limit": 1 }),
+    )
+    .await?;
+    assert_eq!(p1["page"]["returned"], json!(1));
+    let cursor = p1["page"]["next_cursor"].as_u64().expect("next cursor") as usize;
+    let p2 = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "limit": 1, "cursor": cursor }),
+    )
+    .await?;
+    assert_ne!(p1["data"]["lines"], p2["data"]["lines"]);
+    let end_page = call(
+        &live.service,
+        "debug_get_messages",
+        json!({ "connection_id": live.id, "group_tracebacks": true, "limit": 10, "cursor": 99999 }),
+    )
+    .await?;
+    assert_eq!(end_page["page"]["returned"], json!(0));
+    assert_eq!(end_page["page"]["next_cursor"], Value::Null);
     Ok(())
 }

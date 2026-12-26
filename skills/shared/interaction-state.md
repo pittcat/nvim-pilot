@@ -168,14 +168,21 @@ global message options to avoid them.
 ## Result, timeout and session rules
 
 - `succeeded` returns the original result formatted with the same rules as
-  legacy `exec_lua`: omitted or `auto` returns native JSON and, only when the
-  value cannot be converted, Debug text with sibling `result_format: "debug"`
-  and a finite `fallback_reason`; explicit `debug` returns Debug text; explicit
-  `json` is strict. Results over 1 MiB are not retained, including fallback
-  metadata, and report `error_type: "result_too_large"` with the known
-  `succeeded` status.
-- `lua_error` reports a Lua failure; `conversion_failed` reports a value that
-  explicit `json` cannot represent; `result_unknown` means the original
+  direct `exec_lua`: omitted or `auto` returns native JSON and, only when the
+  value cannot be represented as JSON, bounded Lua inspect text with sibling
+  `result_format: "debug"`, `fallback_reason`, `path` and `type`; explicit
+  `debug` returns bounded Lua inspect text with `truncated`; explicit `json`
+  is strict. Native JSON results over 1 MiB are not retained and report
+  `error_type: "result_too_large"` with the known `succeeded` status; debug
+  text and auto fallback are bounded in Lua before transport.
+- `status` `lua_error` (with `error_type` `syntax_precheck` or `runtime_error`)
+  and `status` `conversion_failed` (with `error_type` `result_encoding`) are
+  failure terminal states: `exec_lua` and ID-based `execution_status` return
+  them with `isError: true`, matching JSON text and `structuredContent`
+  including `execution_id` and `error.message`/`traceback`/`line` (and `hint`
+  on module-load failure). `list` entries never include result or error body
+  text. On an older server check `status`/`error.error_type` and JSON-RPC
+  error text too. `result_unknown` means the original
   deadline or the connection ended before the result arrived. The code may
   still be running; re-read editor state or the plugin's own state before any
   further change. Never automatically retry a timed-out write. A Lua return,

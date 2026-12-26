@@ -1,14 +1,11 @@
 # Symptom to probe map
 
-Start with `debug_get_messages` when the symptom includes an error. Then use
-the narrowest probe below. Prefer `diagnose` for keymap, option, command,
-plugin, autocmd and lsp: sample with `detail: "summary"` (at most 4 KiB),
-expand an evidence ID or page `detail: "full"`, and diff with
-`since_revision`. Status is `explained`, `healthy`, `partial` or `unknown`;
-`unknown` gaps are evidence, not guesses. If `revision_invalidated` or
-`context_changed` is returned, re-read the full snapshot instead of reusing
-old evidence. When the server has no `diagnose` (older version), use the old
-probes below. A permission denial stops the workflow; do not bypass it.
+Start with `debug_get_messages` for error symptoms. Prefer `diagnose`
+(`detail: "summary"` <= 4 KiB, `expand`/`page` on `detail: "full"`, diffs via
+`since_revision`) for `keymap`, `option`, `command`, `plugin`, `autocmd`, `lsp`
+and `treesitter`. Status is `explained`, `healthy`, `partial` or `unknown`;
+`unknown` gaps are evidence. On `revision_invalidated`/`context_changed`
+re-read full snapshot; without `diagnose` use probes below. Denials stop.
 
 ## Keys
 
@@ -19,8 +16,7 @@ probes below. A permission denial stops the workflow; do not bypass it.
 | Mapping exists in another buffer | `debug_inspect_keymap` | omit `buffer` to see candidates |
 | Mapping registered by a plugin | `debug_inspect_keymap` | read the registration and definition locations |
 
-`lhs` is the left-hand side as Neovim stores it, including `<leader>` once
-expanded. The probe does not switch the current window.
+`lhs` is expanded key text (`<leader>` expanded); window is not switched.
 
 ## Options
 
@@ -39,9 +35,8 @@ expanded. The probe does not switch the current window.
 | Autocommand does not fire | `debug_inspect_autocmd` | `event`, `group`, `buffer` |
 | Need to know whether an event fires | `debug_trace` | smallest `events` list, `duration_ms` |
 
-`debug_inspect_autocmd` describes callbacks; it never runs them. `diagnose`
-`topic: "autocmd"` adds simple pattern/buffer match results and marks complex
-patterns unknown; it still does not prove execution.
+`debug_inspect_autocmd` never runs callbacks. `diagnose` `topic: "autocmd"`
+matches pattern/buffer, marks complex patterns unknown and never proves run.
 
 ## Loading and plugins
 
@@ -53,26 +48,37 @@ patterns unknown; it still does not prove execution.
 | Plugin dependency missing | `debug_inspect_plugin` | check dependencies and errors |
 | Plugin manager unsupported | `debug_inspect_plugin` | directory evidence only |
 
-`loaded` requires the manager's loaded record. A same-named module cache is
-`module_cached`, not `loaded`. A missing directory is `not_installed`.
-
-When a plugin command exists but fails inside the plugin (for example a
-backend or dependency requirement), do not guess the runtime value from these
-static probes: after source review read `plugin-state.md` for the safe
-explicit-JSON field query and effective-state report.
+`loaded` needs manager loaded record (`module_cached` is cache; missing dir is
+`not_installed`). For failing plugin commands read `plugin-state.md` first.
 
 ## Syntax, Tree-sitter and highlights
 
 | Observation | Probe | Parameters to check |
 | --- | --- | --- |
 | Wrong node or injection | `debug_inspect_treesitter` | `buffer`, zero-based `row` and byte `col` |
-| Parser unavailable | `debug_inspect_treesitter` | `parser.available`, `parser.source`, `basis` |
+| Parser state unclear | `debug_inspect_treesitter` | `parser_attached`, `highlighter_active`, `basis` |
 | Wrong colour | `debug_inspect_highlight` | `buffer`, byte `col` |
 | Plugin extmark overrides syntax | `debug_inspect_highlight` | extmarks, priorities, final layer |
 | Window-specific highlight | `debug_inspect_highlight` | per-window differences |
 
-Neither probe creates a parser on a live instance. Without an attached parser
-the Tree-sitter layer is `available: false` with `source: "unknown"`.
+Point probes report half-open byte `range` captures covering the point (root,
+ancestors, recursive injections, distinct same-name ranges kept) plus
+`parser_attached` (true/false/null; null = unknown, never "not attached") and
+`highlighter_active`. Never create a parser. Full rules and `diagnose`
+`topic: "treesitter"` evidence kinds: `references/treesitter-probes.md`.
+
+## Functions and messages
+
+`debug_inspect_function` (`name`, `language` `lua`/`vimscript`) is read-only:
+never runs function/`require` or reads upvalue values. Vimscript returns body
+and script source/line; Lua returns `line_range` and `source_file`. Rejects
+pipes/newlines; C functions (`c_function`), dynamic chunks and missing items
+return `found: false` with explicit `kind`.
+
+`debug_get_messages` `contains` and `pattern` are mutually exclusive (bad
+regex `invalid_pattern`); `group_tracebacks: true` merges header plus tab
+lines chronologically, filters whole blocks (middle-frame match keeps block
+and next normal message) then pages newest first. Default stays legacy lines.
 
 ## State comparison and escape hatches
 

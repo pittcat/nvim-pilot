@@ -59,8 +59,14 @@ pub const LUA_RUNTIME: &str = concat!(
     include_str!("../lua/debug/runtime.lua")
 );
 pub const LUA_TRACE: &str = include_str!("../lua/debug/trace.lua");
-pub const LUA_LANGUAGE: &str = include_str!("../lua/debug/language.lua");
-pub const LUA_HIGHLIGHTS: &str = include_str!("../lua/debug/highlights.lua");
+pub const LUA_LANGUAGE: &str = concat!(
+    include_str!("../lua/treesitter_probe.lua"),
+    include_str!("../lua/debug/language.lua")
+);
+pub const LUA_HIGHLIGHTS: &str = concat!(
+    include_str!("../lua/treesitter_probe.lua"),
+    include_str!("../lua/debug/highlights.lua")
+);
 pub const LUA_PROFILE: &str = include_str!("../lua/debug/profile.lua");
 pub const LUA_RELOAD: &str = include_str!("../lua/debug/reload.lua");
 pub const LUA_OBSERVE: &str = include_str!("../lua/debug/observe.lua");

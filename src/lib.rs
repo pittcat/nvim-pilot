@@ -3,6 +3,8 @@ pub mod http_transport;
 pub mod logging;
 mod neovim;
 mod server;
+pub mod service;
+pub mod skills;
 pub mod surface;
 pub mod trace;
 
@@ -19,6 +21,9 @@ pub use neovim::discovery::current_project_root;
 pub use neovim::selection::{
     BufferSummary, InstanceList, InstanceSummary, SelectionCriteria, SelectionResolution,
     buffer_summary, list_instances, resolve_instances,
+};
+pub use server::debug::tools::{
+    file_blake3_digest, init_runtime_build_provenance, server_build_info, stale_decision,
 };
 pub use server::{
     NvimPilotServer,

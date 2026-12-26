@@ -84,6 +84,33 @@ The install script will:
 - Configure a system service (systemd on Linux, launchd on macOS)
 - Start the HTTP server with auto-connect mode
 
+Inspect and gracefully restart only verified managed HTTP services:
+
+```bash
+# Compare running processes (HTTP and stdio), build digests, stale binaries and skill manifests
+nvim-pilot service status --json
+
+# Graceful drain + manager restart for one verified HTTP service
+nvim-pilot service restart --pid <pid> --drain-timeout-ms 5000
+```
+
+`service status` merges current-user process enumeration with private startup
+records (matched by PID and start marker) and per-skill manifests in both
+`~/.agents/skills` and `~/.claude/skills`. Legacy processes without startup
+records are listed with unknown startup digest, and `stale_binary` is null
+rather than guessed.
+
+`service restart` requires explicit target selection when more than one
+verified HTTP service exists (`--pid`). It checks ownership, service
+definition, binary, listener and start marker, verifies the local
+token-authenticated control socket, drains in-flight HTTP requests, then calls
+`systemctl --user restart nvim-pilot.service` or launchd stop/start for
+`com.github.pittcat.nvim-pilot`. Stdio processes and unverified processes are
+never restarted, and it never sends raw signals. On drain timeout it resumes
+accepting and stops; on old services without drain support it returns manual
+upgrade guidance instead of sending a signal. Existing HTTP MCP sessions must
+be re-initialized after a restart.
+
 After installation, configure your MCP client:
 
 ```bash
@@ -266,16 +293,27 @@ answered automatically, and global message options are never changed.
 See `skills/shared/interaction-state.md` for the full evidence and refusal
 contract.
 
-### Upgrading callers that relied on the old default
+### Upgrading callers for `exec_lua` result and error contracts
 
-The default `exec_lua` result format changed from `debug` to `auto`:
+The default `exec_lua` result format is `auto` (native JSON when representable,
+otherwise bounded Lua inspect text with `result_format: "debug"`,
+`fallback_reason`, `path` and `type`). On current servers script and result
+encoding failures return MCP `isError: true` with `structuredContent`, and
+debug text is bounded Lua inspect text (not Rust `Map` debug strings):
 
-- Callers that parse Debug text should pass `format: "debug"` explicitly.
-- Callers that require strict JSON and expect `conversion_error` for
-  unrepresentable values should pass `format: "json"`.
-- Clients that send the same request to an older server should keep explicit
-  `format: "json"` (or `"debug"`) in their built-in queries; `auto` is
-  understood by this server only.
+- Callers that parse Lua inspect text should pass `format: "debug"` explicitly
+  and honor `truncated`.
+- Callers that require strict JSON should pass `format: "json"` and handle
+  `isError: true` with `error_type: "result_encoding"` (`path`, `type`,
+  `fallback_reason`). A failed chunk already ran; do not resubmit it to fetch
+  the value.
+- Clients that only check JSON-RPC `error` must also check `result.isError` and
+  `result.structuredContent`. To support older servers too, keep handling
+  JSON-RPC `api_error` (runtime/syntax) and `conversion_error` (strict JSON)
+  alongside the new `runtime_error`/`syntax_precheck`/`result_encoding` codes.
+  `syntax_precheck` has `side_effects: "none"`; `runtime_error` and
+  `result_encoding` have `side_effects: "partial_possible"`. Timeouts and
+  `connection_lost` stay protocol errors. Never auto-replay any failure.
 - `format: "auto"` (automatic result conversion) is unrelated to
   `interaction: "auto_dismiss"` (guarded prompt recovery).
 

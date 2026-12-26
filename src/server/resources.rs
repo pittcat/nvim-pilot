@@ -629,6 +629,21 @@ impl ServerHandler for NvimPilotServer {
             .hybrid_router
             .call_tool(self, &name, args_value, context)
             .await;
+        let result = match result {
+            Err(error) if NvimPilotServer::is_stale_binding_error(&error) => {
+                let connection_id = error
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("connection_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Err(self
+                    .refine_stale_connection_error(&connection_id, error)
+                    .await)
+            }
+            other => other,
+        };
         match &result {
             Ok(call_result) => debug!(
                 context_id = %context_id,

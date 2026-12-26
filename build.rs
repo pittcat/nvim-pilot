@@ -6,8 +6,9 @@ fn main() {
     emit_git_dirty_status();
     emit_built_time_utc();
 
-    // Tell cargo to rerun this script if .git/HEAD changes
+    // Tell cargo to rerun this script if .git/HEAD or index changes (dirty status refresh)
     println!("cargo:rerun-if-changed=.git/HEAD");
+    println!("cargo:rerun-if-changed=.git/index");
     // Also watch the current branch ref file for new commits
     if let Ok(head_content) = std::fs::read_to_string(".git/HEAD")
         && let Some(branch_ref) = head_content.strip_prefix("ref: ").map(|s| s.trim())
@@ -81,15 +82,15 @@ fn emit_built_time_utc() {
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
 
     // Get build time - SOURCE_DATE_EPOCH overrides current time
-    let build_time = env::var("SOURCE_DATE_EPOCH")
+    let epoch_time = env::var("SOURCE_DATE_EPOCH")
         .ok()
         .and_then(|epoch| epoch.parse::<i64>().ok())
-        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
-        .map(|dt| dt.to_rfc3339())
-        .unwrap_or_else(|| {
-            // fallback to current time if SOURCE_DATE_EPOCH is not set
-            chrono::Utc::now().to_rfc3339()
-        });
+        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0));
+    let (build_time, source) = match epoch_time {
+        Some(dt) => (dt.to_rfc3339(), "SOURCE_DATE_EPOCH"),
+        None => (chrono::Utc::now().to_rfc3339(), "build_clock"),
+    };
 
     println!("cargo:rustc-env=BUILT_TIME_UTC={build_time}");
+    println!("cargo:rustc-env=BUILT_TIME_SOURCE={source}");
 }

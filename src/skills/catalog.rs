@@ -95,6 +95,10 @@ pub const SKILLS: &[Skill] = &[
                 contents: include_str!("../../skills/nvim-debug/references/symptoms.md"),
             },
             SkillFile {
+                relative_path: "references/treesitter-probes.md",
+                contents: include_str!("../../skills/nvim-debug/references/treesitter-probes.md"),
+            },
+            SkillFile {
                 relative_path: "references/plugin-state.md",
                 contents: include_str!("../../skills/nvim-debug/references/plugin-state.md"),
             },
@@ -347,6 +351,48 @@ pub const SKILLS: &[Skill] = &[
         ],
     },
 ];
+
+/// Catalog version tracks the crate release version; exact content identity
+/// is carried by `catalog_digest()` and per-skill content digests.
+pub fn catalog_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+pub fn content_hash(text: &str) -> String {
+    blake3::hash(text.as_bytes()).to_hex().to_string()
+}
+
+pub fn file_hashes_digest(files: &std::collections::BTreeMap<String, String>) -> String {
+    let mut hasher = blake3::Hasher::new();
+    for (path, hash) in files {
+        hasher.update(path.as_bytes());
+        hasher.update(&[0]);
+        hasher.update(hash.as_bytes());
+        hasher.update(b"\n");
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+pub fn skill_content_digest(skill: &Skill) -> String {
+    let mut map = std::collections::BTreeMap::new();
+    for file in skill.files {
+        map.insert(file.relative_path.to_string(), content_hash(file.contents));
+    }
+    file_hashes_digest(&map)
+}
+
+pub fn catalog_digest() -> String {
+    let mut skills: Vec<&Skill> = SKILLS.iter().collect();
+    skills.sort_by_key(|skill| skill.name);
+    let mut hasher = blake3::Hasher::new();
+    for skill in skills {
+        hasher.update(skill.name.as_bytes());
+        hasher.update(&[0]);
+        hasher.update(skill_content_digest(skill).as_bytes());
+        hasher.update(b"\n");
+    }
+    hasher.finalize().to_hex().to_string()
+}
 
 #[cfg(test)]
 mod tests {

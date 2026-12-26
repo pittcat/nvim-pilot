@@ -50,6 +50,7 @@ pub struct ConnectionRecord {
     pub identity: Option<InstanceIdentity>,
     pub state: ConnectionState,
     pub last_probe_ms: Option<u64>,
+    pub process_start_marker: Option<String>,
 }
 
 /// A coherent, cloned view of one connection taken under a single lock pass.
@@ -151,6 +152,58 @@ fn startup_identity_matches(expected: &InstanceIdentity, actual: &InstanceIdenti
         }
 }
 
+fn classify_stale_evidence(
+    expected: Option<&InstanceIdentity>,
+    scope: IdentityScope,
+    evidence: &StaleProbeEvidence,
+) -> StaleClassification {
+    if evidence.answered {
+        let matched = matches!(
+            (expected, evidence.observed_identity.as_ref()),
+            (Some(expected), Some(actual))
+                if !(expected.pid.is_none() && expected.servername.is_none())
+                    && startup_identity_matches(expected, actual)
+        );
+        if matched {
+            return StaleClassification {
+                error_type: "stale_connection",
+                suggested_action: "reconnect",
+                recovery_note: "The original target answered with matching identity; explicit reconnect restores that binding once, and never replays previous calls."
+                    .to_string(),
+                close_reason: "channel_closed".to_string(),
+            };
+        }
+        return StaleClassification {
+            error_type: "identity_mismatch",
+            suggested_action: "resolve_instance",
+            recovery_note: "The original target address answered with a different or unverifiable identity; do not reconnect to it. Use resolve_instance to select the intended instance."
+                .to_string(),
+            close_reason: "channel_closed".to_string(),
+        };
+    }
+
+    if scope == IdentityScope::Local
+        && expected.and_then(|identity| identity.pid).is_some()
+        && (evidence.pid_alive == Some(false) || evidence.pid_reused)
+    {
+        return StaleClassification {
+            error_type: "process_exited",
+            suggested_action: "resolve_instance",
+            recovery_note: "The original local process exited (or its PID was reused by another process); never reconnect to or replay calls on a replacement process. Use resolve_instance to select a new instance."
+                .to_string(),
+            close_reason: "process_exited".to_string(),
+        };
+    }
+
+    StaleClassification {
+        error_type: "identity_unverified",
+        suggested_action: "resolve_instance",
+        recovery_note: "The original target identity could not be verified (timeout, permission error or only PID liveness); do not reconnect or replay calls automatically. Use resolve_instance to inspect instances."
+            .to_string(),
+        close_reason: "channel_closed".to_string(),
+    }
+}
+
 /// Minimum pause between auto-mode liveness rounds.
 const AUTO_REFRESH_INTERVAL_MS: u64 = 5_000;
 /// Base delay of the bounded auto-recovery backoff.
@@ -168,11 +221,33 @@ pub const MAX_STALE_CONNECTIONS: usize = 64;
 /// Short-lived record of a connection ID whose dead binding was removed.
 /// Scoped to one server registry (one HTTP session), never process-global.
 #[derive(Debug, Clone)]
-struct StaleConnection {
-    target: Option<String>,
-    generation: u64,
-    identity: Option<InstanceIdentity>,
-    stale_at_ms: u64,
+pub(crate) struct StaleConnection {
+    pub target: Option<String>,
+    pub generation: u64,
+    pub identity: Option<InstanceIdentity>,
+    pub stale_at_ms: u64,
+    pub close_reason: String,
+    pub process_start_marker: Option<String>,
+    pub classification: Option<StaleClassification>,
+    pub probed_identity: Option<InstanceIdentity>,
+}
+
+/// Verified recovery classification of a removed dead binding (R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StaleClassification {
+    pub error_type: &'static str,
+    pub suggested_action: &'static str,
+    pub recovery_note: String,
+    pub close_reason: String,
+}
+
+/// Evidence gathered from probing only the original target (never discovery).
+#[derive(Debug)]
+pub(crate) struct StaleProbeEvidence {
+    pub answered: bool,
+    pub observed_identity: Option<InstanceIdentity>,
+    pub pid_alive: Option<bool>,
+    pub pid_reused: bool,
 }
 
 /// Auto-mode recovery bookkeeping for one connection ID.
@@ -402,6 +477,12 @@ impl NvimPilotServer {
             self.stale_connections.remove(&oldest);
         }
         let target = record.target.clone().or_else(|| record.client.target());
+        let close_reason = self
+            .stale_connections
+            .get(connection_id)
+            .filter(|existing| existing.generation == record.generation)
+            .map(|existing| existing.close_reason.clone())
+            .unwrap_or_else(|| "channel_closed".to_string());
         self.stale_connections.insert(
             connection_id.to_string(),
             StaleConnection {
@@ -409,6 +490,10 @@ impl NvimPilotServer {
                 generation: record.generation,
                 identity: record.identity.clone(),
                 stale_at_ms: now_ms,
+                close_reason,
+                process_start_marker: record.process_start_marker.clone(),
+                classification: None,
+                probed_identity: None,
             },
         );
     }
@@ -428,36 +513,262 @@ impl NvimPilotServer {
             .map(|entry| entry.value().clone())
     }
 
-    fn stale_connection_error(
-        &self,
-        connection_id: &str,
-        target: Option<String>,
-        generation: u64,
-        identity: Option<InstanceIdentity>,
-        stale_at_ms: u64,
-    ) -> McpError {
-        let shown_target = target
+    /// Read-only projection of recently removed dead bindings (KTD6). Never
+    /// refreshes timestamps/TTL and never performs network probes.
+    pub fn recently_closed_connections(&self) -> Vec<serde_json::Value> {
+        self.prune_stale_connections_at(now_millis());
+        let mut rows: Vec<(u64, String, serde_json::Value)> = self
+            .stale_connections
+            .iter()
+            .map(|entry| {
+                let id = entry.key().clone();
+                let stale = entry.value();
+                let value = serde_json::json!({
+                    "connection_id": id,
+                    "identity": stale.identity,
+                    "target": stale.target,
+                    "closed_at_ms": stale.stale_at_ms,
+                    "close_reason": stale.close_reason,
+                });
+                (stale.stale_at_ms, id, value)
+            })
+            .collect();
+        rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        rows.into_iter().map(|(_, _, value)| value).collect()
+    }
+
+    fn build_stale_error(&self, connection_id: &str, stale: &StaleConnection) -> McpError {
+        let classification = stale.classification.clone().unwrap_or_else(|| {
+            StaleClassification {
+                error_type: "identity_unverified",
+                suggested_action: "resolve_instance",
+                recovery_note:
+                    "The binding channel closed and identity of the original target has not been verified yet. Inspect the original target before reconnecting; never replay previous calls."
+                        .to_string(),
+                close_reason: stale.close_reason.clone(),
+            }
+        });
+        let shown_target = stale
+            .target
             .as_deref()
             .map(|target| preview_text(target, 80))
             .unwrap_or_else(|| "Unknown".to_string());
+        let message = match classification.error_type {
+            "process_exited" => format!(
+                "Neovim process for connection '{connection_id}' exited (target: {shown_target}); select a new instance with resolve_instance instead of reconnecting"
+            ),
+            "stale_connection" => format!(
+                "Neovim connection '{connection_id}' is no longer active, but the original target answered with matching identity (target: {shown_target}); explicit reconnect can restore it"
+            ),
+            "identity_mismatch" => format!(
+                "Neovim connection '{connection_id}' is no longer active and the original target answered with a different identity (target: {shown_target}); resolve the intended instance instead of reconnecting"
+            ),
+            _ => format!(
+                "Neovim connection '{connection_id}' is no longer active and target identity is unverified (target: {shown_target}); inspect with resolve_instance before any recovery"
+            ),
+        };
+        let mut data = serde_json::json!({
+            "connection_id": connection_id,
+            "target": stale.target,
+            "generation": stale.generation,
+            "identity": stale.identity,
+            "stale": true,
+            "stale_since_ms": stale.stale_at_ms,
+            "close_reason": stale.close_reason,
+            "error_type": classification.error_type,
+            "suggested_action": classification.suggested_action,
+            "auto_retry": false,
+            "recovery_note": classification.recovery_note,
+        });
+        if let Some(probed) = stale.probed_identity.as_ref() {
+            data["probed_identity"] = serde_json::to_value(probed).unwrap_or_default();
+        }
+        McpError::invalid_request(message, Some(data))
+    }
+
+    pub(crate) fn is_stale_binding_error(error: &McpError) -> bool {
+        error
+            .data
+            .as_ref()
+            .and_then(|data| data.get("stale"))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+            && error
+                .data
+                .as_ref()
+                .and_then(|data| data.get("connection_id"))
+                .and_then(serde_json::Value::as_str)
+                .is_some()
+    }
+
+    pub(crate) async fn refine_stale_connection_error(
+        &self,
+        connection_id: &str,
+        original: McpError,
+    ) -> McpError {
+        let Some(stale) = self.stale_connection_snapshot(connection_id, now_millis()) else {
+            return original;
+        };
+        match self
+            .verify_and_cache_stale(connection_id, &stale, false)
+            .await
+        {
+            Ok(updated) => self.build_stale_error(connection_id, &updated),
+            Err(binding_error) => binding_error,
+        }
+    }
+
+    fn binding_changed_stale_error(&self, connection_id: &str, target: Option<&str>) -> McpError {
         McpError::invalid_request(
             format!(
-                "Neovim connection for ID '{}' is no longer active (target: {}). Please reconnect using the reconnect tool or connect again.",
-                connection_id, shown_target
+                "Connection binding '{connection_id}' changed while verifying the previous binding; inspect connection_status"
             ),
             Some(serde_json::json!({
                 "connection_id": connection_id,
-                "target": shown_target,
-                "generation": generation,
-                "identity": identity,
-                "stale": true,
-                "stale_since_ms": stale_at_ms,
-                "error_type": "stale_connection",
-                "suggested_action": "reconnect",
+                "target": target,
+                "stale": false,
+                "error_type": "binding_changed",
+                "suggested_action": "connection_status",
                 "auto_retry": false,
-                "recovery_note": "Reconnect re-binds the verified identity; do not automatically replay execution requests."
+                "recovery_note": "The connection generation changed during verification; the new binding was left untouched. Inspect connection_status and do not replay previous calls.",
             })),
         )
+    }
+
+    fn local_pid_evidence(
+        scope: IdentityScope,
+        expected: Option<&InstanceIdentity>,
+        start_marker: Option<&str>,
+    ) -> (Option<bool>, bool) {
+        if scope != IdentityScope::Local {
+            return (None, false);
+        }
+        let Some(pid) = expected.and_then(|identity| identity.pid) else {
+            return (None, false);
+        };
+        let evidence = crate::neovim::probe_local_process(pid);
+        let reused = evidence.pid_alive
+            && matches!(
+                (start_marker, evidence.start_marker.as_deref()),
+                (Some(before), Some(now)) if before != now
+            );
+        (Some(evidence.pid_alive), reused)
+    }
+
+    async fn collect_stale_evidence(&self, stale: &StaleConnection) -> StaleProbeEvidence {
+        const BUDGET: Duration = Duration::from_millis(1500);
+        let deadline = tokio::time::Instant::now() + BUDGET;
+        let Some(target) = stale.target.as_deref() else {
+            let (pid_alive, pid_reused) = Self::local_pid_evidence(
+                IdentityScope::Local,
+                stale.identity.as_ref(),
+                stale.process_start_marker.as_deref(),
+            );
+            return StaleProbeEvidence {
+                answered: false,
+                observed_identity: None,
+                pid_alive,
+                pid_reused,
+            };
+        };
+        let scope = identity_scope_for(target);
+        let mut answered = false;
+        let mut observed_identity = None;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining > Duration::ZERO
+            && let Ok(Ok(client)) = tokio::time::timeout(remaining, connect_target(target)).await
+        {
+            let probe_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if probe_budget > Duration::ZERO
+                && let Ok(Ok(identity)) = tokio::time::timeout(
+                    probe_budget,
+                    crate::neovim::probe_identity(client.as_ref(), scope, probe_budget),
+                )
+                .await
+            {
+                answered = true;
+                observed_identity = Some(identity);
+            }
+            let _ = client.disconnect().await;
+        }
+
+        if answered {
+            return StaleProbeEvidence {
+                answered,
+                observed_identity,
+                pid_alive: None,
+                pid_reused: false,
+            };
+        }
+
+        let (pid_alive, pid_reused) = Self::local_pid_evidence(
+            scope,
+            stale.identity.as_ref(),
+            stale.process_start_marker.as_deref(),
+        );
+        StaleProbeEvidence {
+            answered: false,
+            observed_identity: None,
+            pid_alive,
+            pid_reused,
+        }
+    }
+
+    async fn verify_and_cache_stale(
+        &self,
+        connection_id: &str,
+        stale: &StaleConnection,
+        force_refresh: bool,
+    ) -> Result<StaleConnection, McpError> {
+        if !force_refresh && stale.classification.is_some() {
+            return Ok(stale.clone());
+        }
+        let evidence = self.collect_stale_evidence(stale).await;
+        let scope = stale
+            .target
+            .as_deref()
+            .map(identity_scope_for)
+            .unwrap_or(IdentityScope::Local);
+        let classification = classify_stale_evidence(stale.identity.as_ref(), scope, &evidence);
+
+        if self.connection_generation(connection_id).is_some() {
+            return Err(self.binding_changed_stale_error(connection_id, stale.target.as_deref()));
+        }
+
+        let mut updated = stale.clone();
+        let mut cached = false;
+        if let Some(mut entry) = self.stale_connections.get_mut(connection_id)
+            && entry.generation == stale.generation
+        {
+            entry.classification = Some(classification.clone());
+            if classification.close_reason == "process_exited" {
+                entry.close_reason = "process_exited".to_string();
+            }
+            entry.probed_identity = evidence.observed_identity.clone();
+            updated = entry.value().clone();
+            cached = true;
+        }
+        if !cached {
+            let newer_live = self.connection_generation(connection_id).is_some();
+            let newer_stale = self
+                .stale_connection_snapshot(connection_id, now_millis())
+                .is_some_and(|current| current.generation != stale.generation);
+            if newer_live || newer_stale {
+                return Err(
+                    self.binding_changed_stale_error(connection_id, stale.target.as_deref())
+                );
+            }
+            updated.classification = Some(classification);
+            if updated.close_reason != "process_exited" {
+                updated.close_reason = updated
+                    .classification
+                    .as_ref()
+                    .map(|c| c.close_reason.clone())
+                    .unwrap_or(updated.close_reason);
+            }
+            updated.probed_identity = evidence.observed_identity;
+        }
+        Ok(updated)
     }
 
     fn unknown_connection_error(&self, connection_id: &str) -> McpError {
@@ -517,6 +828,11 @@ impl NvimPilotServer {
             self.subscriptions
                 .cancel_connection_sync(connection_id, Some(previous));
         }
+        let process_start_marker = identity
+            .as_ref()
+            .filter(|id| id.scope == IdentityScope::Local)
+            .and_then(|id| id.pid)
+            .and_then(|pid| crate::neovim::probe_local_process(pid).start_marker);
         let mut entry = self
             .nvim_clients
             .entry(connection_id.to_string())
@@ -527,6 +843,7 @@ impl NvimPilotServer {
                 identity: None,
                 state: ConnectionState::Active,
                 last_probe_ms: None,
+                process_start_marker: process_start_marker.clone(),
             });
         let generation = entry.generation.saturating_add(1);
         let target = client.target();
@@ -537,6 +854,7 @@ impl NvimPilotServer {
             identity,
             state: ConnectionState::Active,
             last_probe_ms: Some(now_millis()),
+            process_start_marker,
         };
         // A successful install/reconnect clears any stale hint for this ID and
         // invalidates live authorizations bound to earlier generations.
@@ -683,6 +1001,13 @@ impl NvimPilotServer {
                     {
                         self.record_stale_connection(&snap.connection_id, &removed);
                         self.detach_traces(&snap.connection_id);
+                        if let Some(stale_snap) =
+                            self.stale_connection_snapshot(&snap.connection_id, now_millis())
+                        {
+                            let _ = self
+                                .verify_and_cache_stale(&snap.connection_id, &stale_snap, true)
+                                .await;
+                        }
                     }
                 }
             }
@@ -796,13 +1121,7 @@ impl NvimPilotServer {
                         context_id = connection_id,
                         "Connection is known stale: {connection_id}"
                     );
-                    return Err(self.stale_connection_error(
-                        connection_id,
-                        stale.target,
-                        stale.generation,
-                        stale.identity,
-                        stale.stale_at_ms,
-                    ));
+                    return Err(self.build_stale_error(connection_id, &stale));
                 }
                 warn!(context_id = connection_id, "Connection not found");
                 return Err(self.unknown_connection_error(connection_id));
@@ -828,26 +1147,14 @@ impl NvimPilotServer {
                 let now = now_millis();
                 self.record_stale_connection_at(connection_id, &removed, now);
                 self.detach_traces(connection_id);
-                return Err(self.stale_connection_error(
-                    connection_id,
-                    removed.target.clone().or_else(|| removed.client.target()),
-                    removed.generation,
-                    removed.identity.clone(),
-                    now,
-                ));
+                let target = removed.target.clone().or_else(|| removed.client.target());
+                if let Some(stale) = self.stale_connection_snapshot(connection_id, now) {
+                    return Err(self.build_stale_error(connection_id, &stale));
+                }
+                return Err(self.binding_changed_stale_error(connection_id, target.as_deref()));
             }
         }
-        Err(McpError::invalid_request(
-            format!(
-                "Neovim connection for ID '{connection_id}' keeps changing state; please retry"
-            ),
-            Some(serde_json::json!({
-                "connection_id": connection_id,
-                "error_type": "stale_connection",
-                "suggested_action": "reconnect",
-                "auto_retry": false
-            })),
-        ))
+        Err(self.binding_changed_stale_error(connection_id, None))
     }
 
     /// Get dynamic connections info for LLM
@@ -1326,6 +1633,84 @@ impl NvimPilotServer {
         })
     }
 
+    /// Reconnect a verified stale binding directly to its original target,
+    /// rechecking identity and generation before committing.
+    async fn reconnect_stale_direct(
+        &self,
+        connection_id: &str,
+        stale: &StaleConnection,
+    ) -> Result<Option<serde_json::Value>, McpError> {
+        let expected = stale
+            .identity
+            .clone()
+            .filter(|identity| !(identity.pid.is_none() && identity.servername.is_none()))
+            .ok_or_else(|| {
+                McpError::invalid_request(
+                    "Cannot recover this binding: its identity was never verified",
+                    Some(serde_json::json!({
+                        "connection_id": connection_id,
+                        "error_type": "unknown_identity",
+                    })),
+                )
+            })?;
+        let Some(target) = stale.target.clone() else {
+            return Ok(None);
+        };
+
+        let connect_lock = self.connect_lock(&target);
+        let _guard = connect_lock.lock().await;
+        if !self.stale_generation_current(connection_id, stale.generation) {
+            return Err(self.binding_changed_stale_error(connection_id, Some(&target)));
+        }
+
+        let Ok(Ok(client)) =
+            tokio::time::timeout(Duration::from_millis(1500), connect_target(&target)).await
+        else {
+            return Ok(None);
+        };
+        let scope = identity_scope_for(&target);
+        let identity = match crate::neovim::probe_identity(
+            client.as_ref(),
+            scope,
+            crate::server::debug::DEFAULT_PROBE_TIMEOUT,
+        )
+        .await
+        {
+            Ok(identity) => identity,
+            Err(_) => {
+                let _ = client.disconnect().await;
+                return Ok(None);
+            }
+        };
+        if !self.stale_generation_current(connection_id, stale.generation) {
+            let _ = client.disconnect().await;
+            return Err(self.binding_changed_stale_error(connection_id, Some(&target)));
+        }
+        if !startup_identity_matches(&expected, &identity) {
+            let _ = client.disconnect().await;
+            let mut updated = stale.clone();
+            updated.probed_identity = Some(identity);
+            updated.classification = Some(StaleClassification {
+                error_type: "identity_mismatch",
+                suggested_action: "resolve_instance",
+                recovery_note: "The original target now belongs to a different identity; reconnect refused and left the binding untouched."
+                    .to_string(),
+                close_reason: updated.close_reason.clone(),
+            });
+            return Err(self.build_stale_error(connection_id, &updated));
+        }
+
+        let installed =
+            self.install_client_with_identity(connection_id, client, Some(identity.clone()));
+        Ok(Some(serde_json::json!({
+            "connection_id": connection_id,
+            "status": "reconnected",
+            "target": target,
+            "generation": installed,
+            "identity": identity,
+        })))
+    }
+
     /// Explicit recovery for the `reconnect` tool: probe the current channel
     /// first, and only replace it once it is confirmed dead.
     pub async fn reconnect_connection(
@@ -1336,6 +1721,18 @@ impl NvimPilotServer {
             let Some(stale) = self.stale_connection_snapshot(connection_id, now_millis()) else {
                 return Err(self.unknown_connection_error(connection_id));
             };
+            let stale = self
+                .verify_and_cache_stale(connection_id, &stale, true)
+                .await?;
+            if matches!(
+                stale.classification.as_ref().map(|c| c.error_type),
+                Some("process_exited") | Some("identity_mismatch")
+            ) {
+                return Err(self.build_stale_error(connection_id, &stale));
+            }
+            if let Some(report) = self.reconnect_stale_direct(connection_id, &stale).await? {
+                return Ok(report);
+            }
             let recovered = self.recover_stale_connection(connection_id, &stale).await?;
             return Ok(serde_json::json!({
                 "connection_id": connection_id,
@@ -3115,6 +3512,7 @@ mod tests {
             identity: Some(test_identity(4242, "/project")),
             state: ConnectionState::Active,
             last_probe_ms: None,
+            process_start_marker: None,
         }
     }
 
@@ -3133,11 +3531,14 @@ mod tests {
             Ok(_) => panic!("stale first access must fail"),
         };
         let first_data = first.data.as_ref().expect("stale error data");
-        assert_eq!(first_data["error_type"], "stale_connection");
-        assert_eq!(first_data["suggested_action"], "reconnect");
+        assert_eq!(first_data["error_type"], "identity_unverified");
+        assert_eq!(first_data["suggested_action"], "resolve_instance");
         assert_eq!(first_data["auto_retry"], false);
+        assert_eq!(first_data["stale"], true);
+        assert_eq!(first_data["close_reason"], "channel_closed");
         assert_eq!(first_data["target"], "/tmp/dead.sock");
         assert_eq!(first_data["generation"], 1);
+        assert!(first_data["recovery_note"].is_string());
         assert!(server.nvim_clients.get("dead-conn").is_none());
 
         // A repeated lookup still reports the stale connection, not unknown.
@@ -3146,8 +3547,8 @@ mod tests {
             Ok(_) => panic!("stale repeat access must fail"),
         };
         let second_data = second.data.as_ref().expect("repeat stale error data");
-        assert_eq!(second_data["error_type"], "stale_connection");
-        assert_eq!(second_data["suggested_action"], "reconnect");
+        assert_eq!(second_data["error_type"], "identity_unverified");
+        assert_eq!(second_data["suggested_action"], "resolve_instance");
         assert_eq!(second_data["target"], "/tmp/dead.sock");
         assert!(second_data["stale_since_ms"].as_u64().is_some());
         assert!(second.to_string().contains("no longer active"));
@@ -3194,9 +3595,258 @@ mod tests {
             .data
             .as_ref()
             .expect("stale data from liveness cleanup");
-        assert_eq!(data["error_type"], "stale_connection");
-        assert_eq!(data["suggested_action"], "reconnect");
+        assert_eq!(data["error_type"], "identity_unverified");
+        assert_eq!(data["suggested_action"], "resolve_instance");
         assert_eq!(data["target"], "/tmp/dead.sock");
+    }
+
+    #[test]
+    fn test_stale_evidence_matrix_matches_recovery_contract() {
+        let local_expected = InstanceIdentity {
+            scope: IdentityScope::Local,
+            pid: Some(1234),
+            cwd: Some("/proj".to_string()),
+            servername: Some("srv-a".to_string()),
+            version: Some("0.11.3".to_string()),
+        };
+        let mut matching = local_expected.clone();
+        matching.cwd = Some("/proj".to_string());
+        let mut different = local_expected.clone();
+        different.pid = Some(9999);
+        different.servername = Some("srv-b".to_string());
+
+        // Original local process exited -> process_exited + resolve_instance.
+        let exited = classify_stale_evidence(
+            Some(&local_expected),
+            IdentityScope::Local,
+            &StaleProbeEvidence {
+                answered: false,
+                observed_identity: None,
+                pid_alive: Some(false),
+                pid_reused: false,
+            },
+        );
+        assert_eq!(exited.error_type, "process_exited");
+        assert_eq!(exited.suggested_action, "resolve_instance");
+        assert_eq!(exited.close_reason, "process_exited");
+
+        // PID reused by another process -> process_exited even if PID is alive.
+        let reused = classify_stale_evidence(
+            Some(&local_expected),
+            IdentityScope::Local,
+            &StaleProbeEvidence {
+                answered: false,
+                observed_identity: None,
+                pid_alive: Some(true),
+                pid_reused: true,
+            },
+        );
+        assert_eq!(reused.error_type, "process_exited");
+
+        // Original target replies with matching identity -> stale_connection + reconnect.
+        let ok = classify_stale_evidence(
+            Some(&local_expected),
+            IdentityScope::Local,
+            &StaleProbeEvidence {
+                answered: true,
+                observed_identity: Some(matching.clone()),
+                pid_alive: None,
+                pid_reused: false,
+            },
+        );
+        assert_eq!(ok.error_type, "stale_connection");
+        assert_eq!(ok.suggested_action, "reconnect");
+        assert_eq!(ok.close_reason, "channel_closed");
+
+        // Replies with different identity -> identity_mismatch + resolve_instance.
+        let mismatch = classify_stale_evidence(
+            Some(&local_expected),
+            IdentityScope::Local,
+            &StaleProbeEvidence {
+                answered: true,
+                observed_identity: Some(different),
+                pid_alive: None,
+                pid_reused: false,
+            },
+        );
+        assert_eq!(mismatch.error_type, "identity_mismatch");
+        assert_eq!(mismatch.suggested_action, "resolve_instance");
+
+        // Only local PID alive (no identity proof) -> identity_unverified.
+        let only_pid = classify_stale_evidence(
+            Some(&local_expected),
+            IdentityScope::Local,
+            &StaleProbeEvidence {
+                answered: false,
+                observed_identity: None,
+                pid_alive: Some(true),
+                pid_reused: false,
+            },
+        );
+        assert_eq!(only_pid.error_type, "identity_unverified");
+        assert_eq!(only_pid.suggested_action, "resolve_instance");
+
+        // Remote scope never trusts a colliding local PID (remote PID never checked).
+        let remote_expected = InstanceIdentity {
+            scope: IdentityScope::Remote,
+            ..local_expected.clone()
+        };
+        let remote_unverified = classify_stale_evidence(
+            Some(&remote_expected),
+            IdentityScope::Remote,
+            &StaleProbeEvidence {
+                answered: false,
+                observed_identity: None,
+                pid_alive: None,
+                pid_reused: false,
+            },
+        );
+        assert_eq!(remote_unverified.error_type, "identity_unverified");
+        assert_eq!(remote_unverified.close_reason, "channel_closed");
+    }
+
+    #[tokio::test]
+    async fn test_local_process_exit_long_target_and_reconnect_refusal() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id() as u64;
+        let marker = crate::neovim::probe_local_process(pid).start_marker;
+        assert!(marker.is_some());
+        child.kill().expect("kill sleep");
+        child.wait().expect("reap sleep");
+
+        let long_target = format!(
+            "/tmp/nvim-pilot-u2-dead-{}.sock",
+            format_args!("{}", "n".repeat(80))
+        );
+        assert!(long_target.len() > 80);
+        let _ = std::fs::remove_file(&long_target);
+        let server = NvimPilotServer::new();
+        server.install_client_with_identity(
+            "exited",
+            Arc::new(DeadStubClient {
+                target: long_target.clone(),
+            }),
+            Some(InstanceIdentity {
+                scope: IdentityScope::Local,
+                pid: Some(pid),
+                cwd: Some("/tmp".to_string()),
+                servername: Some("sleep-sock".to_string()),
+                version: Some("0.11.3".to_string()),
+            }),
+        );
+        let first = server
+            .get_connection("exited")
+            .err()
+            .expect("dead binding fails");
+        let refined_first = server.refine_stale_connection_error("exited", first).await;
+        let d1 = refined_first.data.as_ref().unwrap();
+        assert_eq!(d1["error_type"], "process_exited", "{refined_first}");
+        assert_eq!(d1["suggested_action"], "resolve_instance");
+        assert_eq!(d1["target"], long_target);
+        assert_eq!(d1["close_reason"], "process_exited");
+        assert_eq!(d1["auto_retry"], false);
+
+        let repeat = server.get_connection("exited").err().expect("repeat fails");
+        assert_eq!(
+            repeat.data.as_ref().unwrap()["error_type"],
+            "process_exited"
+        );
+        assert_eq!(repeat.data.as_ref().unwrap()["target"], long_target);
+
+        let reconnect_err = server
+            .reconnect_connection("exited")
+            .await
+            .expect_err("reconnect to exited process must be refused");
+        assert_eq!(
+            reconnect_err.data.as_ref().unwrap()["error_type"],
+            "process_exited"
+        );
+        assert_eq!(
+            reconnect_err.data.as_ref().unwrap()["suggested_action"],
+            "resolve_instance"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_stale_probe_timeout_reports_identity_unverified() {
+        let path = format!("/tmp/nvim-pilot-u2-stall-{}.sock", std::process::id());
+        let _ = std::fs::remove_file(&path);
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind stalling socket");
+        let accept_task = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                held.push(stream);
+            }
+        });
+
+        let pid = std::process::id() as u64;
+        let server = NvimPilotServer::new();
+        server.install_client_with_identity(
+            "stall",
+            Arc::new(DeadStubClient {
+                target: path.clone(),
+            }),
+            Some(InstanceIdentity {
+                scope: IdentityScope::Local,
+                pid: Some(pid),
+                cwd: None,
+                servername: Some("stall".to_string()),
+                version: None,
+            }),
+        );
+        let first = server.get_connection("stall").err().expect("stale");
+        let refined = server.refine_stale_connection_error("stall", first).await;
+        let data = refined.data.as_ref().unwrap();
+        assert_eq!(data["error_type"], "identity_unverified", "{refined}");
+        assert_eq!(data["suggested_action"], "resolve_instance");
+        assert_eq!(data["close_reason"], "channel_closed");
+
+        accept_task.abort();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn test_stale_verification_during_generation_change_reports_binding_changed() {
+        let server = NvimPilotServer::new();
+        server.install_client_with_identity(
+            "conn",
+            Arc::new(DeadStubClient {
+                target: "/tmp/nvim-pilot-u2-missing-generation.sock".to_string(),
+            }),
+            Some(test_identity(4242, "/old")),
+        );
+        let _ = server.get_connection("conn");
+        let stale = server
+            .stale_connection_snapshot("conn", now_millis())
+            .expect("stale snapshot");
+
+        // New generation installed before old probe verification runs.
+        server.install_client_with_identity(
+            "conn",
+            Arc::new(StubClient {
+                target: "/tmp/new.sock".to_string(),
+            }),
+            Some(test_identity(7, "/new")),
+        );
+
+        let err = server
+            .verify_and_cache_stale("conn", &stale, true)
+            .await
+            .expect_err("old probe must be discarded as binding_changed");
+        assert_eq!(err.data.as_ref().unwrap()["error_type"], "binding_changed");
+        assert_eq!(
+            err.data.as_ref().unwrap()["suggested_action"],
+            "connection_status"
+        );
+        let snap = server
+            .connection_snapshot("conn")
+            .expect("new binding alive");
+        assert_eq!(snap.generation, 2);
+        assert_eq!(snap.target.as_deref(), Some("/tmp/new.sock"));
     }
 
     #[test]
@@ -3333,5 +3983,94 @@ mod tests {
             error.data.as_ref().unwrap()["error_type"],
             "unknown_identity"
         );
+    }
+
+    #[test]
+    fn u8_recently_closed_projection_order_fields_and_clear_rules() {
+        let server = NvimPilotServer::new();
+        let base = now_millis();
+        let r1 = stale_record_fixture("/tmp/closed-1.sock", 1);
+        let r2 = stale_record_fixture("/tmp/closed-2.sock", 2);
+        server.record_stale_connection_at("c1", &r1, base - 100);
+        server.record_stale_connection_at("c2", &r2, base - 50);
+        if let Some(mut entry) = server.stale_connections.get_mut("c2") {
+            entry.close_reason = "process_exited".to_string();
+        }
+
+        let list = server.recently_closed_connections();
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list[0]["connection_id"],
+            serde_json::json!("c2"),
+            "newest first"
+        );
+        assert_eq!(list[1]["connection_id"], serde_json::json!("c1"));
+        assert_eq!(list[0]["close_reason"], serde_json::json!("process_exited"));
+        assert_eq!(list[1]["close_reason"], serde_json::json!("channel_closed"));
+        for item in &list {
+            let obj = item.as_object().unwrap();
+            let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                vec![
+                    "close_reason",
+                    "closed_at_ms",
+                    "connection_id",
+                    "identity",
+                    "target"
+                ]
+            );
+            assert!(
+                item.get("generation").is_none(),
+                "generation must not be projected"
+            );
+        }
+        assert_eq!(list[0]["closed_at_ms"], serde_json::json!(base - 50));
+
+        server.install_client(
+            "c1",
+            Arc::new(StubClient {
+                target: "/tmp/closed-1.sock".to_string(),
+            }),
+        );
+        let after_reconnect = server.recently_closed_connections();
+        assert_eq!(after_reconnect.len(), 1);
+        assert_eq!(after_reconnect[0]["connection_id"], serde_json::json!("c2"));
+
+        server.clear_stale_connection("c2");
+        assert!(server.recently_closed_connections().is_empty());
+        assert!(server.connection_generation("c1").is_some());
+    }
+
+    #[test]
+    fn u8_recently_closed_ttl_boundary_and_capacity() {
+        let server = NvimPilotServer::new();
+        let base = 10_000_000u64;
+        server.record_stale_connection_at("old", &stale_record_fixture("/tmp/old.sock", 1), base);
+        assert!(
+            server
+                .stale_connection_snapshot("old", base + STALE_CONNECTION_TTL_MS - 1)
+                .is_some()
+        );
+        assert!(
+            server
+                .stale_connection_snapshot("old", base + STALE_CONNECTION_TTL_MS)
+                .is_none()
+        );
+        server.prune_stale_connections_at(base + STALE_CONNECTION_TTL_MS);
+        assert!(!server.stale_connections.contains_key("old"));
+
+        // Capacity stays bounded at MAX_STALE_CONNECTIONS.
+        let server2 = NvimPilotServer::new();
+        for index in 0..(MAX_STALE_CONNECTIONS + 10) {
+            server2.record_stale_connection_at(
+                &format!("id-{index}"),
+                &stale_record_fixture("/tmp/x.sock", 1),
+                base + index as u64,
+            );
+        }
+        server2.prune_stale_connections_at(base + 1000);
+        assert_eq!(server2.stale_connections.len(), MAX_STALE_CONNECTIONS);
     }
 }

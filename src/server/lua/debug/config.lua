@@ -571,6 +571,302 @@ local function collect_autocmds()
     return { data = records, warnings = warnings }
 end
 
+local function_probe = (function()
+    local function valid_vim_fn_name(name)
+        if type(name) ~= "string" or #name == 0 or #name > 128 then
+            return false
+        end
+        return name:match("^[A-Za-z_][A-Za-z0-9_#]*$") ~= nil
+            or name:match("^[sS]:[A-Za-z0-9_#]+$") ~= nil
+            or name:match("^<[sS][iI][dD]>[A-Za-z0-9_#]+$") ~= nil
+    end
+
+    local function valid_lua_fn_path(name)
+        if type(name) ~= "string" or #name == 0 or #name > 160 then
+            return false
+        end
+        local count = 0
+        for seg in (name .. "."):gmatch("([^%.]*)%.") do
+            if not seg:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+                return false
+            end
+            count = count + 1
+            if count > 8 then
+                return false
+            end
+        end
+        return count >= 1
+    end
+
+    local function lua_function(request, name)
+        if not valid_lua_fn_path(name) then
+            return fail(
+                "invalid_params",
+                "lua function name must be a dotted identifier path (no pipes, spaces or newlines)"
+            )
+        end
+        local segments = {}
+        for seg in name:gmatch("[^%.]+") do
+            table.insert(segments, seg)
+            if #segments > 8 then
+                return fail("invalid_params", "lua function path exceeds 8 segments")
+            end
+        end
+        local cur = rawget(_G, segments[1])
+        local resolved_from = "_G"
+        if cur == nil then
+            cur = rawget(package.loaded, segments[1])
+            resolved_from = "package.loaded"
+        end
+        local path_trace = { "root:" .. resolved_from }
+        local idx = 2
+        while cur ~= nil and idx <= #segments do
+            if type(cur) ~= "table" then
+                return {
+                    data = {
+                        found = false,
+                        resolved = false,
+                        language = "lua",
+                        name = name,
+                        kind = "not_table_path",
+                        reason = "path segment "
+                            .. tostring(segments[idx - 1])
+                            .. " is not a table; raw traversal stopped",
+                        source = "observed",
+                        basis = "rawget on _G/package.loaded and existing tables only; require and __index were never invoked",
+                    },
+                    warnings = warnings,
+                }
+            end
+            cur = rawget(cur, segments[idx])
+            table.insert(path_trace, segments[idx])
+            idx = idx + 1
+        end
+        if cur == nil then
+            local missing_reason = resolved_from == "_G"
+                    and "global or loaded module root is not present; require was never called"
+                or "module is not loaded or field is absent; require was never called"
+            return {
+                data = {
+                    found = false,
+                    resolved = false,
+                    language = "lua",
+                    name = name,
+                    kind = resolved_from == "package.loaded" and "module_not_loaded_or_field_missing" or "missing",
+                    resolved_from = resolved_from,
+                    reason = missing_reason,
+                    source = "observed",
+                    basis = "rawget on _G/package.loaded and existing tables only; require and __index were never invoked",
+                },
+                warnings = warnings,
+            }
+        end
+        if type(cur) ~= "function" then
+            return {
+                data = {
+                    found = false,
+                    resolved = false,
+                    language = "lua",
+                    name = name,
+                    kind = "not_a_function",
+                    reason = "resolved value is of type " .. type(cur) .. ", not a function",
+                    source = "observed",
+                    basis = "rawget chain; target was not called",
+                },
+                warnings = warnings,
+            }
+        end
+
+        local ok_info, info = pcall(debug.getinfo, cur, "Slu")
+        if not ok_info or type(info) ~= "table" then
+            return {
+                data = {
+                    found = false,
+                    resolved = true,
+                    language = "lua",
+                    name = name,
+                    kind = "unknown",
+                    reason = "debug.getinfo Slu failed on resolved function",
+                    source = "unknown",
+                    basis = "function was not called",
+                },
+                warnings = warnings,
+            }
+        end
+
+        local src = type(info.source) == "string" and info.source or ""
+        local file = nil
+        if src:sub(1, 1) == "@" then
+            file = src:sub(2)
+        end
+        local base = {
+            language = "lua",
+            name = name,
+            resolved_from = resolved_from,
+            path_trace = path_trace,
+            what = info.what,
+            source = src,
+            short_src = info.short_src,
+            linedefined = info.linedefined,
+            lastlinedefined = info.lastlinedefined,
+            nparams = info.nparams,
+            isvararg = info.isvararg,
+            upvalue_count = info.nups,
+            file = file,
+            coordinate_system = "lua_line_1_based",
+        }
+
+        if info.what == "C" then
+            base.found = false
+            base.resolved = true
+            base.kind = "c_function"
+            base.reason = "C function has no Lua source body (built-in or C module function)"
+            base.body_lines = vim.NIL
+        elseif info.what ~= "Lua" or file == nil then
+            base.found = false
+            base.resolved = true
+            base.kind = "dynamic_chunk"
+            base.reason = "function chunk has no backing source file (dynamic loadstring/load chunk or main chunk)"
+            base.body_lines = vim.NIL
+        else
+            base.found = true
+            base.resolved = true
+            base.kind = "lua_file"
+            base.reason = vim.NIL
+            base.body_lines = vim.NIL
+            base.body_available = false
+            local lo = tonumber(info.linedefined) or 0
+            local hi = tonumber(info.lastlinedefined) or 0
+            if lo >= 1 and hi >= lo and hi - lo + 1 <= 500 then
+                local ok_open, fh = pcall(io.open, file, "r")
+                if ok_open and fh then
+                    local lines = {}
+                    local nr = 0
+                    for line in fh:lines() do
+                        nr = nr + 1
+                        if nr >= lo and nr <= hi then
+                            table.insert(lines, line)
+                        elseif nr > hi then
+                            break
+                        end
+                    end
+                    pcall(function()
+                        fh:close()
+                    end)
+                    base.body_lines = lines
+                    base.body_available = #lines > 0
+                    base.basis_file = "source lines read from " .. file .. " (" .. lo .. "-" .. hi .. ")"
+                else
+                    base.basis_file = "definition file could not be read; line range still reported from getinfo"
+                end
+            end
+        end
+        base.source = base.source or ""
+        return {
+            data = {
+                found = base.found,
+                resolved = base.resolved,
+                language = base.language,
+                name = base.name,
+                kind = base.kind,
+                reason = base.reason,
+                resolved_from = base.resolved_from,
+                path_trace = base.path_trace,
+                what = base.what,
+                source_file = base.file and base.file or vim.NIL,
+                short_src = base.short_src,
+                line_range = { linedefined = base.linedefined, lastlinedefined = base.lastlinedefined },
+                nparams = base.nparams,
+                isvararg = base.isvararg,
+                upvalue_count = base.upvalue_count,
+                body_lines = base.body_lines,
+                body_available = base.body_available and base.body_available or false,
+                basis = "rawget chain over _G/package.loaded without require or __index; debug.getinfo Slu only; upvalue contents and closure values never read",
+            },
+            warnings = warnings,
+        }
+    end
+
+    local function vimscript_function(request, name)
+        if not valid_vim_fn_name(name) then
+            return fail("invalid_params", "vimscript function name has invalid syntax or contains forbidden characters")
+        end
+        local ok, out = pcall(vim.api.nvim_exec2, "verbose function " .. name, { output = true })
+        if not ok then
+            local exists_ok, exists = pcall(vim.fn.exists, "*" .. name)
+            local is_builtin = exists_ok and exists == 1
+            local err_text = tostring(out):sub(1, 300)
+            return {
+                data = {
+                    found = false,
+                    resolved = false,
+                    language = "vimscript",
+                    name = name,
+                    kind = is_builtin and "builtin_c_function" or "missing",
+                    reason = is_builtin
+                            and "built-in Vimscript function is implemented in C and has no Vimscript definition body"
+                        or "Vimscript function is not defined",
+                    error_detail = err_text,
+                    source = "observed",
+                    basis = "fixed verbose function template with strict name whitelist and vim.fn.exists; function never executed",
+                },
+                warnings = warnings,
+            }
+        end
+        local text = (out and out.output) or ""
+        local body_lines = {}
+        local last_set_raw = nil
+        local script_path = nil
+        local script_line = nil
+        for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
+            local ls_from = line:match("^%s*Last set from (.+)$")
+            if ls_from then
+                last_set_raw = ls_from
+                local p, ln = ls_from:match("^(.-) line (%d+)$")
+                if p then
+                    script_path = p
+                    script_line = tonumber(ln)
+                end
+            end
+            local trimmed = line:gsub("^%s+", "")
+            local content = trimmed:match("^%d+%s+(.*)$")
+            if content ~= nil then
+                table.insert(body_lines, content)
+            end
+        end
+        local found = #body_lines > 0 or text:find("function", 1, true) ~= nil
+        return {
+            data = {
+                found = found,
+                resolved = found,
+                language = "vimscript",
+                name = name,
+                kind = found and "vimscript" or "missing",
+                definition = found and table.concat(body_lines, "\n") or vim.NIL,
+                body_lines = body_lines,
+                line_count = #body_lines,
+                script_source = script_path or vim.NIL,
+                script_line = script_line or vim.NIL,
+                last_set_from = last_set_raw or vim.NIL,
+                source = "observed",
+                basis = "fixed verbose function template via nvim_exec2 on whitelisted name; body indentation normalized after stripping :function line numbers; function never executed",
+            },
+            warnings = warnings,
+        }
+    end
+
+    return function(request)
+        local name = type(request.name) == "string" and request.name or ""
+        local language = type(request.language) == "string" and request.language or "lua"
+        if language == "lua" then
+            return lua_function(request, name)
+        elseif language == "vimscript" then
+            return vimscript_function(request, name)
+        end
+        return fail("invalid_params", "language must be lua or vimscript")
+    end
+end)()
+
 local op = opt(params.op) or "keymap"
 if op == "keymap" then
     return keymap(params)
@@ -588,5 +884,7 @@ elseif op == "collect_commands" then
     return collect_commands(params)
 elseif op == "collect_autocmds" then
     return collect_autocmds(params)
+elseif op == "function" then
+    return function_probe(params)
 end
 return fail("invalid_params", "unknown op: " .. tostring(op))

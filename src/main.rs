@@ -1,5 +1,3 @@
-mod skills;
-
 use std::{path::PathBuf, str::FromStr, sync::OnceLock};
 
 use clap::{Args, Parser, Subcommand};
@@ -26,7 +24,7 @@ use nvim_pilot::{
     monitor::MonitorEvent,
     monitor::MonitorOptions,
     monitor::WatchRunner,
-    resolve_instances,
+    resolve_instances, skills,
     surface::{HookReport, OpenReport, SkipRecord, SurfaceOptions, handle_hook, open_files},
     trace::{TraceCliError, compare_cli, export_cli, validate_cli},
 };
@@ -167,6 +165,11 @@ enum Commands {
     Open(OpenArgs),
     /// Synchronize externally edited files after a client hook event on stdin
     Hook(HookArgs),
+    /// Inspect and gracefully restart nvim-pilot services
+    Service {
+        #[command(subcommand)]
+        command: nvim_pilot::service::ServiceCliCommand,
+    },
     /// Validate, export or compare offline trace archives
     Trace {
         #[command(subcommand)]
@@ -345,6 +348,7 @@ struct InstallArgs {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
+    nvim_pilot::init_runtime_build_provenance();
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
@@ -355,6 +359,14 @@ async fn main() -> std::process::ExitCode {
                     eprintln!("Error: {}", trace_error.message);
                 }
                 return std::process::ExitCode::from(trace_error.exit_code);
+            }
+            if let Some(service_error) =
+                error.downcast_ref::<nvim_pilot::service::ServiceCliError>()
+            {
+                if let Ok(json) = serde_json::to_string_pretty(&service_error.to_json()) {
+                    eprintln!("{json}");
+                }
+                return std::process::ExitCode::FAILURE;
             }
             eprintln!("Error: {error}");
             std::process::ExitCode::FAILURE
@@ -387,6 +399,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             Commands::Open(args) => run_open(args).await?,
             Commands::Hook(args) => run_hook(args).await?,
             Commands::Trace { command } => run_trace(command)?,
+            Commands::Service { command } => nvim_pilot::service::run_cli(command).await?,
         }
         return Ok(());
     }
@@ -874,9 +887,33 @@ async fn run_server(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             },
         ));
         let listener = tokio::net::TcpListener::bind(addr).await?;
+        let bound_addr = listener.local_addr()?;
+        let _startup_reg =
+            nvim_pilot::service::register_startup("http", Some(bound_addr.to_string()), None)
+                .await
+                .map_err(|e| warn!("Service startup registration unavailable: {e}"))
+                .ok();
+
+        #[cfg(unix)]
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
         loop {
             let (io, peer_addr) = tokio::select! {
                 _ = tokio::signal::ctrl_c() => break,
+                _ = async {
+                    #[cfg(unix)]
+                    {
+                        if let Some(sig) = sigterm.as_mut() {
+                            sig.recv().await;
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        std::future::pending::<()>().await;
+                    }
+                } => break,
                 accept = listener.accept() => {
                     let (stream, peer_addr) = accept?;
                     info!("Accepted connection from {}", peer_addr);
@@ -918,6 +955,10 @@ async fn run_server(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         // Default stdio mode
         info!("Starting Neovim server on stdio");
+        let _startup_reg = nvim_pilot::service::register_startup("stdio", None, None)
+            .await
+            .map_err(|e| warn!("Service startup registration unavailable: {e}"))
+            .ok();
         let debug_session = std::sync::Arc::clone(&server.debug_session);
         let service = server.serve(stdio()).await.inspect_err(|e| {
             error!("Error starting Neovim server: {}", e);

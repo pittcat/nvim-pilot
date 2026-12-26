@@ -223,9 +223,7 @@ local function lsp(request)
                         end
                         table.insert(
                             warnings,
-                            ("only the last %d KiB of the LSP log was read"):format(
-                                math.floor(MAX_BYTES / 1024)
-                            )
+                            ("only the last %d KiB of the LSP log was read"):format(math.floor(MAX_BYTES / 1024))
                         )
                     end
                     local lines = {}
@@ -241,10 +239,7 @@ local function lsp(request)
                         table.insert(tail, lines[index])
                     end
                     if first > 1 then
-                        table.insert(
-                            warnings,
-                            ("only the last %d of %d log lines were returned"):format(#tail, #lines)
-                        )
+                        table.insert(warnings, ("only the last %d of %d log lines were returned"):format(#tail, #lines))
                     end
                     log.available = true
                     log.path = path
@@ -309,70 +304,14 @@ local function parsers_for(languages)
     return records
 end
 
--- Captures of the highlights query at a position, for the root language and
--- every injected language.
-local function captures_for(parser, buf, row, col)
-    local captures = {}
-    local language = parser:lang()
-    local ok, trees = pcall(function()
-        return parser:parse()
-    end)
-    if not ok or type(trees) ~= "table" or not trees[1] then
-        return captures
-    end
-    local query_ok, query = pcall(vim.treesitter.query.get, language, "highlights")
-    if not query_ok or not query then
-        return captures
-    end
-    local node = trees[1]:root():descendant_for_range(row, col, row, col)
-    if not node or not node:named() then
-        return captures
-    end
-    for id, capture_node in query:iter_captures(node, buf, row, col) do
-        table.insert(captures, {
-            capture = query.captures[id],
-            language = language,
-            node = capture_node:type(),
-            source = "observed",
-            basis = "highlights query iterated at the position",
-        })
-    end
-    return captures
-end
-
-local function captures_at(parser, buf, row, col, warnings)
-    local captures = captures_for(parser, buf, row, col)
-    local ok, children = pcall(function()
-        return parser:children()
-    end)
-    if ok and type(children) == "table" then
-        for _, child in ipairs(children) do
-            vim.list_extend(captures, captures_for(child, buf, row, col))
-        end
-    end
-    if #captures == 0 then
-        table.insert(warnings, "no highlights capture applies at this position")
-    end
-    return captures
-end
-
--- Return the parser already attached to the buffer, without creating one.
--- `vim.treesitter.get_parser` and `vim.treesitter.get_node` create a parser
--- on first use, which a read-only probe must never trigger.
-local function existing_parser(buf)
-    local ok, highlighter = pcall(function()
-        return vim.treesitter.highlighter.active[buf]
-    end)
-    if ok and type(highlighter) == "table" then
-        return highlighter.tree or highlighter._parser
-    end
-    return nil
-end
-
 local function treesitter(request)
     local buf, err = target_buffer(request)
     if err then
         return fail("invalid_params", err)
+    end
+    local row, col, pos_err = position(request, buf)
+    if pos_err then
+        return fail("invalid_position", pos_err)
     end
     local data = {
         buffer = {
@@ -382,28 +321,37 @@ local function treesitter(request)
             syntax = vim.bo[buf].syntax,
             scope = buffer_scope(buf),
         },
+        position = {
+            row = row,
+            col = col,
+            coordinate_system = "zero_based_row_and_utf8_byte_column",
+        },
         source = "observed",
         basis = "attached treesitter parser and query APIs (never creates a parser)",
     }
 
-    local parser = existing_parser(buf)
+    local parser, state = TSProbe.locate(buf)
+    data.parser_attached = state.parser_attached
+    data.highlighter_active = state.highlighter_active
+    data.highlighter = {
+        active = state.highlighter_active,
+        source = state.highlighter_active == vim.NIL and "unknown" or "observed",
+        basis = "vim.treesitter.highlighter.active",
+    }
+
     if not parser then
         local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
         data.parser = {
             available = false,
-            source = "unknown",
-            basis = "no treesitter parser is attached to the buffer; the read-only probe never creates one",
+            parser_attached = state.parser_attached,
+            source = state.source,
+            basis = state.basis,
         }
-        data.highlighter = {
-            active = false,
-            source = "observed",
-            basis = "vim.treesitter.highlighter.active",
-        }
+        data.injections = {}
         data.parsers = parsers_for({ lang or vim.bo[buf].filetype })
-        local row, col, pos_err = position(request, buf)
-        if not pos_err then
-            data.position = { row = row, col = col }
-        end
+        data.captures = {}
+        data.node = vim.NIL
+        table.insert(warnings, state.basis)
         return { data = data, warnings = warnings }
     end
 
@@ -413,52 +361,43 @@ local function treesitter(request)
     if not ok or type(language) ~= "string" then
         data.parser = {
             available = false,
+            parser_attached = state.parser_attached,
             source = "unknown",
             basis = "the attached treesitter parser did not report a language",
         }
+        data.captures = {}
         data.parsers = parsers_for({ vim.bo[buf].filetype })
-        local row, col, pos_err = position(request, buf)
-        if not pos_err then
-            data.position = { row = row, col = col }
-        end
         return { data = data, warnings = warnings }
     end
-    -- Parse the buffer so the node and capture lookups see a tree.
-    pcall(function()
-        parser:parse()
-    end)
+
+    local captures, report = TSProbe.captures(parser, buf, row, col)
     local languages = { language }
-    local injections = {}
-    local children_ok, children = pcall(function()
-        return parser:children()
-    end)
-    if children_ok and type(children) == "table" then
-        for _, child in ipairs(children) do
-            table.insert(injections, child:lang())
-            table.insert(languages, child:lang())
-        end
-    end
-    data.parser = { available = true, language = language, source = "observed", basis = "attached parser:lang()" }
-    data.injections = injections
-    data.parsers = parsers_for(languages)
-
-    local hl_ok, highlighter = pcall(function()
-        return vim.treesitter.highlighter.active[buf]
-    end)
-    data.highlighter = {
-        active = hl_ok and highlighter ~= nil,
+    vim.list_extend(languages, report.injections)
+    data.parser = {
+        available = true,
+        language = language,
+        parser_attached = state.parser_attached,
         source = "observed",
-        basis = "vim.treesitter.highlighter.active",
+        basis = state.basis,
     }
-
+    data.injections = report.injections
+    data.languages = report.languages
+    data.parsers = parsers_for(languages)
     local files_ok, files = pcall(vim.treesitter.query.get_files, language, "highlights")
     data.query_files = files_ok and files or {}
 
-    local row, col, pos_err = position(request, buf)
-    if pos_err then
-        return fail("invalid_position", pos_err)
+    if report.stale then
+        table.insert(warnings, "one or more treesitter trees were stale and re-parsed in place")
     end
-    data.position = { row = row, col = col }
+    if report.unparsed then
+        table.insert(
+            warnings,
+            "one or more treesitter languages had not been parsed yet and were parsed by the existing parser"
+        )
+    end
+    for _, reason in ipairs(report.reasons) do
+        table.insert(warnings, reason)
+    end
 
     local node_ok, node = pcall(function()
         return parser:named_node_for_range({ row, col, row, col })
@@ -470,6 +409,7 @@ local function treesitter(request)
             named = node:named(),
             range = { start_row = start_row, start_col = start_col, end_row = end_row, end_col = end_col },
             parent = node:parent() and node:parent():type() or vim.NIL,
+            coordinate_system = "zero_based_row_and_utf8_byte_column",
             source = "observed",
             basis = "attached parser:named_node_for_range",
         }
@@ -477,7 +417,12 @@ local function treesitter(request)
         data.node = vim.NIL
     end
 
-    data.captures = captures_at(parser, buf, row, col, warnings)
+    data.captures = captures
+    data.captures_complete = report.complete
+    data.captures_basis = "metadata-adjusted half-open byte ranges [start, end) over existing root and injected trees"
+    if #captures == 0 and report.complete then
+        table.insert(warnings, "no highlights capture applies at this position")
+    end
 
     return { data = data, warnings = warnings }
 end
