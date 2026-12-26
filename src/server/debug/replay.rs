@@ -4293,6 +4293,17 @@ fn authorize_source_location(
             candidates.push(plugin_root.join(requested));
         }
     }
+    // Neovim abbreviates long paths in error messages (for example
+    // `.../work/file.lua` or `../private/.../work/file.lua`). Recover the
+    // authorized relative tail under the experiment's own work directory
+    // instead of rejecting an otherwise valid source location.
+    let normalized_raw = raw_path.replace('\\', "/");
+    if let Some(index) = normalized_raw.find("/work/") {
+        let tail = &normalized_raw[index + "/work/".len()..];
+        if !tail.is_empty() && !tail.starts_with('/') && !tail.contains("..") {
+            candidates.push(root.join("work").join(tail));
+        }
+    }
     let mut resolved: Option<(PathBuf, String)> = None;
     for candidate in candidates {
         let Ok(canonical) = candidate.canonicalize() else {

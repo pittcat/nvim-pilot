@@ -378,6 +378,46 @@
       details.appendChild(el("h2", "", "Archive gaps"));
       details.appendChild(el("pre", "json-view", pretty(trace.gaps)));
     }
+    var correlations = rootTrace.correlations && Array.isArray(rootTrace.correlations.records)
+      ? rootTrace.correlations.records : [];
+    if (correlations.length) {
+      details.appendChild(el("h2", "", "Correlated managed iterations"));
+      correlations.forEach(function (record) {
+        if (!record || typeof record !== "object") return;
+        var card = el("div", "correlation-item");
+        var summary = "verdict=" + String(record.verdict || "unknown") +
+          " target=" + String(record.target || "?") +
+          " run=" + String(record.run_id === undefined ? "?" : record.run_id) +
+          " generation=" + String(record.generation === undefined ? "?" : record.generation) +
+          " revision=" + String(record.revision || "?");
+        card.appendChild(el("p", "correlation-summary", summary));
+        if (record.reason) {
+          card.appendChild(el("p", "gap", "Reason: " + String(record.reason)));
+        }
+        if (record.frame_id) {
+          var frameId = String(record.frame_id);
+          var linkedFrame = frameFor(t, frameId);
+          var button = el("button", "correlation-frame-btn",
+            linkedFrame ? "Show linked frame " + frameId : "Linked frame missing: " + frameId);
+          button.type = "button";
+          button.addEventListener("click", function () {
+            center.appendChild(renderGrid(linkedFrame, "Correlation frame " + frameId));
+          });
+          card.appendChild(button);
+          if (!linkedFrame) {
+            card.appendChild(el("p", "gap",
+              "Correlation frame gap: " + frameId + " is not present in this archive."));
+          }
+        } else {
+          card.appendChild(el("p", "gap",
+            "No linked frame was recorded; explicit correlation gaps are shown below."));
+        }
+        if (Array.isArray(record.gaps) && record.gaps.length) {
+          card.appendChild(el("pre", "json-view", pretty(record.gaps)));
+        }
+        details.appendChild(card);
+      });
+    }
     if (trace.trials) {
       details.appendChild(el("h2", "", "Reduction trials"));
       details.appendChild(el("pre", "json-view", pretty(trace.trials)));
@@ -399,9 +439,13 @@
   var initial = hashStep !== null ? events.findIndex(function (ev) { return Number(ev.step_index !== undefined ? ev.step_index : ev.step_id) === hashStep; }) : -1;
   if (initial < 0) initial = findFirstFailure();
   if (initial >= 0) selected = initial;
+  var correlationRecords = rootTrace.correlations && Array.isArray(rootTrace.correlations.records)
+    ? rootTrace.correlations.records.length : 0;
   status.textContent = "status: " + (failures.length ? failures.length + " failed/invalid step(s), first failure selected" : "no failed steps") +
     " | events: " + events.length + " | frames: " + Object.keys(rootTrace.frames || {}).length +
-    (rootTrace.partial || trace.partial ? " | partial evidence: gaps are shown explicitly" : "");
+    " | correlations: " + correlationRecords +
+    (rootTrace.partial || trace.partial || (Array.isArray(trace.gaps) && trace.gaps.length > 0)
+      ? " | partial evidence: gaps are shown explicitly" : "");
   document.addEventListener("keydown", function (event) {
     if (event.target && (event.target.tagName === "INPUT" || event.target.tagName === "SELECT")) return;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") { event.preventDefault(); select(Math.min(events.length - 1, selected + 1), true); }

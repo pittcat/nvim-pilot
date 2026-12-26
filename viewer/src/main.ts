@@ -27,6 +27,7 @@ interface TracePayload {
   events?: TraceEvent[];
   frames?: Record<string, unknown>;
   evidence?: Record<string, unknown>;
+  correlations?: { schema_version?: string; records?: Array<Record<string, unknown>> };
   partial?: boolean;
   gaps?: unknown[];
   trials?: unknown;
@@ -53,5 +54,6 @@ function charWidth(cp: number): number {
 // The checked-in viewer/dist/main.js is the generated artifact with the same
 // logic (grid rendering, step filters, keyboard navigation, failure
 // navigation, URL hash selection, evidence/source display, compare pairings,
-// explicit missing-frame gaps and text-only DOM construction).
+// explicit missing-frame gaps, versioned correlation records with linked-frame
+// buttons or gaps, and text-only DOM construction).
 export { charWidth };

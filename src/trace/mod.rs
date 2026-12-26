@@ -19,7 +19,11 @@ pub use recorder::{TraceOptions, TracePlan, TraceRecorder};
 use crate::evidence::sha256_hex;
 
 pub const TRACE_SCHEMA_MAJOR: u64 = 1;
-pub const TRACE_SCHEMA_MINOR: u64 = 0;
+pub const TRACE_SCHEMA_MINOR: u64 = 1;
+/// Versioned correlation record schema stored as `correlations.json`.
+pub const CORRELATION_SCHEMA_VERSION: &str = "nvim-pilot-correlation/v1";
+/// Maximum correlation records accepted in one archive.
+pub const MAX_CORRELATION_RECORDS: usize = 512;
 pub const MAX_ARCHIVE_BYTES: u64 = 160 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 5000;
 pub const MAX_UNCOMPRESSED_TOTAL: u64 = 128 * 1024 * 1024;
@@ -101,6 +105,8 @@ pub struct TraceArchive {
     pub gaps: Vec<Value>,
     pub notes: Vec<String>,
     pub schema_minor: u64,
+    /// Optional versioned correlation document (`nvim-pilot-correlation/v1`).
+    pub correlations: Option<Value>,
 }
 
 impl TraceArchive {
@@ -154,6 +160,7 @@ impl TraceArchive {
             "media": media,
             "partial": self.partial,
             "gaps": self.gaps,
+            "correlations": self.correlations,
         })
     }
 }
@@ -751,6 +758,7 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
     let mut frames = BTreeMap::new();
     let mut evidence = BTreeMap::new();
     let mut trials = None;
+    let mut correlations: Option<Value> = None;
     let mut assets = BTreeMap::new();
     let mut media = None;
     let mut gaps: Vec<Value> = manifest_obj
@@ -900,6 +908,8 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
             evidence.insert(id, value);
         } else if name == "trials.json" {
             trials = Some(parse_json_bounded(name, data).map_err(TraceCliError::invalid)?);
+        } else if name == "correlations.json" {
+            correlations = Some(parse_json_bounded(name, data).map_err(TraceCliError::invalid)?);
         } else if let Some(rest) = name.strip_prefix("assets/") {
             if !rest.ends_with(".png") {
                 return Err(TraceCliError::invalid(format!(
@@ -965,6 +975,19 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
             "events.jsonl has no sequenced events",
         ));
     }
+    if let Some(document) = correlations.as_mut() {
+        if minor < 1 {
+            return Err(TraceCliError::invalid(
+                "correlations.json requires trace schema 1.1 or newer",
+            ));
+        }
+        let validated = validate_correlations(document, manifest_obj, &events, &frames, &evidence)?;
+        if validated.partial {
+            partial = true;
+        }
+        gaps.extend(validated.gaps);
+        *document = validated.document;
+    }
     if gaps.is_empty() && partial {
         gaps.push(json!({
             "kind": "partial_manifest",
@@ -994,6 +1017,323 @@ pub fn load_archive_bytes(bytes: &[u8]) -> Result<TraceArchive, TraceCliError> {
         gaps,
         notes,
         schema_minor: minor,
+        correlations,
+    })
+}
+
+struct ValidatedCorrelations {
+    document: Value,
+    gaps: Vec<Value>,
+    partial: bool,
+}
+
+fn validate_correlations(
+    document: &Value,
+    manifest: &serde_json::Map<String, Value>,
+    events: &[Value],
+    frames: &BTreeMap<String, Value>,
+    evidence: &BTreeMap<String, Value>,
+) -> Result<ValidatedCorrelations, TraceCliError> {
+    let object = document
+        .as_object()
+        .ok_or_else(|| TraceCliError::invalid("correlations.json must be an object"))?;
+    if object.get("schema_version").and_then(Value::as_str) != Some(CORRELATION_SCHEMA_VERSION) {
+        return Err(TraceCliError::invalid(format!(
+            "correlations.json schema_version must be {CORRELATION_SCHEMA_VERSION:?}"
+        )));
+    }
+    for key in object.keys() {
+        if key != "schema_version" && key != "records" {
+            return Err(TraceCliError::invalid(format!(
+                "correlations.json has unsupported field {key:?}"
+            )));
+        }
+    }
+    let records = object
+        .get("records")
+        .and_then(Value::as_array)
+        .ok_or_else(|| TraceCliError::invalid("correlations.json records must be an array"))?;
+    if records.len() > MAX_CORRELATION_RECORDS {
+        return Err(TraceCliError::invalid(format!(
+            "correlations.json exceeds {MAX_CORRELATION_RECORDS} records"
+        )));
+    }
+    let manifest_experiment = manifest
+        .get("authorization")
+        .and_then(|authorization| authorization.get("experiment_id"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            TraceCliError::invalid("correlations require manifest authorization.experiment_id")
+        })?;
+    let allowed_fields: &[&str] = &[
+        "record_id",
+        "kind",
+        "experiment_id",
+        "target",
+        "request_id",
+        "verdict",
+        "reason",
+        "reasons",
+        "batch_digest",
+        "base_run_id",
+        "run_id",
+        "generation",
+        "previous_generation",
+        "revision",
+        "previous_revision",
+        "cockpit_event_seq",
+        "trace_event_seq",
+        "event_seq",
+        "frame_id",
+        "frame_linked",
+        "probe_available",
+        "probe_marker_matched",
+        "visible_marker_matched",
+        "resource_delta",
+        "old_generation_active",
+        "active_resources_after",
+        "evidence_ids",
+        "gaps",
+    ];
+    let mut seen_ids = BTreeSet::new();
+    let mut gaps = Vec::new();
+    let mut partial = false;
+    let mut normalized = Vec::with_capacity(records.len());
+    for (index, record) in records.iter().enumerate() {
+        let entry = record.as_object().ok_or_else(|| {
+            TraceCliError::invalid(format!("correlation record {index} must be an object"))
+        })?;
+        for key in entry.keys() {
+            if !allowed_fields.contains(&key.as_str()) {
+                return Err(TraceCliError::invalid(format!(
+                    "correlation record {index} has unsupported field {key:?}"
+                )));
+            }
+        }
+        let record_id = entry
+            .get("record_id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty() && value.len() <= 128)
+            .ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {index} lacks a valid record_id"
+                ))
+            })?
+            .to_string();
+        if !seen_ids.insert(record_id.clone()) {
+            return Err(TraceCliError::invalid(format!(
+                "duplicate correlation record_id {record_id}"
+            )));
+        }
+        let kind = entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty() && value.len() <= 64)
+            .ok_or_else(|| {
+                TraceCliError::invalid(format!("correlation record {record_id} lacks kind"))
+            })?;
+        let experiment_id = entry
+            .get("experiment_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} lacks experiment_id"
+                ))
+            })?;
+        if experiment_id != manifest_experiment {
+            return Err(TraceCliError::invalid(format!(
+                "correlation record {record_id} references another experiment"
+            )));
+        }
+        if let Some(verdict) = entry.get("verdict").and_then(Value::as_str)
+            && !matches!(verdict, "passed" | "failed")
+        {
+            return Err(TraceCliError::invalid(format!(
+                "correlation record {record_id} has invalid verdict {verdict:?}"
+            )));
+        }
+        let mut record_gaps = Vec::new();
+        if let Some(declared) = entry.get("gaps") {
+            let items = declared.as_array().ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} gaps must be an array"
+                ))
+            })?;
+            if items.len() > 16 {
+                return Err(TraceCliError::invalid(format!(
+                    "correlation record {record_id} declares too many gaps"
+                )));
+            }
+            for item in items {
+                let gap_obj = item.as_object().ok_or_else(|| {
+                    TraceCliError::invalid(format!(
+                        "correlation record {record_id} gap must be an object"
+                    ))
+                })?;
+                let gap_kind = gap_obj
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty() && value.len() <= 64)
+                    .ok_or_else(|| {
+                        TraceCliError::invalid(format!(
+                            "correlation record {record_id} gap lacks kind"
+                        ))
+                    })?;
+                let mut gap = serde_json::Map::new();
+                gap.insert("kind".to_string(), json!(gap_kind));
+                gap.insert("record_id".to_string(), json!(record_id));
+                if let Some(reason) = gap_obj.get("reason").and_then(Value::as_str) {
+                    gap.insert("reason".to_string(), json!(reason));
+                }
+                if let Some(frame_id) = gap_obj.get("frame_id").and_then(Value::as_str) {
+                    gap.insert("frame_id".to_string(), json!(frame_id));
+                }
+                let gap = Value::Object(gap);
+                gaps.push(gap.clone());
+                record_gaps.push(gap);
+            }
+        }
+        if let Some(frame_id) = entry.get("frame_id").and_then(Value::as_str) {
+            if frame_id.is_empty() || frame_id.len() > 512 {
+                return Err(TraceCliError::invalid(format!(
+                    "correlation record {record_id} has an invalid frame_id"
+                )));
+            }
+            match frames.get(frame_id) {
+                Some(frame) => {
+                    let frame_experiment = frame
+                        .get("experiment_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(manifest_experiment);
+                    if frame_experiment != experiment_id {
+                        return Err(TraceCliError::invalid(format!(
+                            "correlation record {record_id} references frame {frame_id} from another experiment"
+                        )));
+                    }
+                }
+                None => {
+                    partial = true;
+                    let gap = json!({
+                        "kind": "correlation_frame_gap",
+                        "record_id": record_id,
+                        "frame_id": frame_id,
+                        "reason": "referenced frame is not present in this archive",
+                    });
+                    gaps.push(gap.clone());
+                    record_gaps.push(gap);
+                }
+            }
+        }
+        if let Some(sequence) = entry
+            .get("trace_event_seq")
+            .or_else(|| entry.get("event_seq"))
+        {
+            let seq_obj = sequence.as_object().ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} event_seq must be an object"
+                ))
+            })?;
+            let start = seq_obj
+                .get("start")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| {
+                    TraceCliError::invalid(format!(
+                        "correlation record {record_id} event_seq lacks start"
+                    ))
+                })?;
+            let end = seq_obj.get("end").and_then(Value::as_u64).ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} event_seq lacks end"
+                ))
+            })?;
+            if start > end {
+                return Err(TraceCliError::invalid(format!(
+                    "correlation record {record_id} event_seq start exceeds end"
+                )));
+            }
+            let has_events = events.iter().any(|event| {
+                event
+                    .get("seq")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|seq| seq >= start && seq <= end)
+            });
+            if !has_events {
+                partial = true;
+                let gap = json!({
+                    "kind": "correlation_event_gap",
+                    "record_id": record_id,
+                    "start": start,
+                    "end": end,
+                    "reason": "no archived events fall inside the declared event seq range",
+                });
+                gaps.push(gap.clone());
+                record_gaps.push(gap);
+            }
+        }
+        if let Some(cockpit_seq) = entry.get("cockpit_event_seq") {
+            let seq_obj = cockpit_seq.as_object().ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} cockpit_event_seq must be an object"
+                ))
+            })?;
+            let start = seq_obj
+                .get("start")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| {
+                    TraceCliError::invalid(format!(
+                        "correlation record {record_id} cockpit_event_seq lacks start"
+                    ))
+                })?;
+            let end = seq_obj.get("end").and_then(Value::as_u64).ok_or_else(|| {
+                TraceCliError::invalid(format!(
+                    "correlation record {record_id} cockpit_event_seq lacks end"
+                ))
+            })?;
+            if start > end {
+                return Err(TraceCliError::invalid(format!(
+                    "correlation record {record_id} cockpit_event_seq start exceeds end"
+                )));
+            }
+        }
+        if let Some(ids) = entry.get("evidence_ids").and_then(Value::as_array) {
+            for id in ids {
+                if let Some(id) = id.as_str()
+                    && !evidence.contains_key(id)
+                {
+                    return Err(TraceCliError::invalid(format!(
+                        "correlation record {record_id} references missing evidence {id}"
+                    )));
+                }
+            }
+        }
+        if entry.get("frame_id").is_none_or(Value::is_null)
+            && entry.get("trace_event_seq").is_none_or(Value::is_null)
+            && entry.get("event_seq").is_none_or(Value::is_null)
+        {
+            partial = true;
+            let gap = json!({
+                "kind": "correlation_unlinked",
+                "record_id": record_id,
+                "reason": "no explicit frame or trace event reference was recorded",
+            });
+            gaps.push(gap.clone());
+            record_gaps.push(gap);
+        }
+        let mut normalized_record = entry.clone();
+        normalized_record.insert("kind".to_string(), Value::String(kind.to_string()));
+        if !record_gaps.is_empty() {
+            normalized_record.insert("gaps".to_string(), Value::Array(record_gaps));
+        }
+        normalized.push(Value::Object(normalized_record));
+    }
+    Ok(ValidatedCorrelations {
+        document: json!({
+            "schema_version": CORRELATION_SCHEMA_VERSION,
+            "records": normalized,
+        }),
+        gaps,
+        partial,
     })
 }
 
@@ -1184,6 +1524,7 @@ pub fn build_archive_bytes(
     frames: &BTreeMap<String, Value>,
     evidence: &BTreeMap<String, Value>,
     trials: Option<&Value>,
+    correlations: Option<&Value>,
     assets: &BTreeMap<String, Vec<u8>>,
     media: Option<&(String, Vec<u8>)>,
     partial: bool,
@@ -1240,6 +1581,13 @@ pub fn build_archive_bytes(
             "trials.json".to_string(),
             serde_json::to_vec_pretty(trials)
                 .map_err(|error| format!("cannot encode trials: {error}"))?,
+        );
+    }
+    if let Some(correlations) = correlations {
+        files.insert(
+            "correlations.json".to_string(),
+            serde_json::to_vec_pretty(correlations)
+                .map_err(|error| format!("cannot encode correlations: {error}"))?,
         );
     }
     for (name, bytes) in assets {
@@ -1366,6 +1714,15 @@ pub fn write_new_output(path: &Path, bytes: &[u8]) -> Result<(), TraceCliError> 
 }
 
 /// Validate CLI command.
+fn correlation_count(archive: &TraceArchive) -> usize {
+    archive
+        .correlations
+        .as_ref()
+        .and_then(|document| document.get("records").and_then(Value::as_array))
+        .map(Vec::len)
+        .unwrap_or(0)
+}
+
 pub fn validate_cli(path: &Path) -> Result<(Value, u8), TraceCliError> {
     let archive = load_archive(path)?;
     let summary = json!({
@@ -1378,6 +1735,7 @@ pub fn validate_cli(path: &Path) -> Result<(Value, u8), TraceCliError> {
         "assets": archive.assets.len(),
         "has_trials": archive.trials.is_some(),
         "has_media": archive.media.is_some(),
+        "correlations": correlation_count(&archive),
         "partial": archive.partial,
         "gaps": archive.gaps.len(),
         "notes": archive.notes,

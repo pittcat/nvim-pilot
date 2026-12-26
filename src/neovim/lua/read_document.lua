@@ -36,12 +36,21 @@ if params.expected ~= nil then
     else
         buf = params.buffer_id
     end
+    local uv = vim.uv or vim.loop
+    local function same_path(left, right)
+        if left == right then
+            return true
+        end
+        local left_real = uv and uv.fs_realpath(left) or nil
+        local right_real = uv and uv.fs_realpath(right) or nil
+        return left_real ~= nil and right_real ~= nil and left_real == right_real
+    end
     if buf == nil and (params.expected.path ~= nil or params.file_path ~= nil) then
         local wanted = vim.fn.fnamemodify(params.expected.path or params.file_path, ":p")
         for _, candidate in ipairs(vim.api.nvim_list_bufs()) do
             if vim.api.nvim_buf_is_valid(candidate) then
                 local name = vim.api.nvim_buf_get_name(candidate)
-                if name ~= "" and vim.fn.fnamemodify(name, ":p") == wanted then
+                if name ~= "" and same_path(vim.fn.fnamemodify(name, ":p"), wanted) then
                     buf = candidate
                     break
                 end
@@ -57,7 +66,7 @@ if params.expected ~= nil then
         end
         local actual = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":p")
         for _, want in ipairs({ params.expected.path, params.file_path }) do
-            if want ~= nil and actual ~= vim.fn.fnamemodify(want, ":p") then
+            if want ~= nil and not same_path(actual, vim.fn.fnamemodify(want, ":p")) then
                 return context_fail("document path changed", { path = actual })
             end
         end

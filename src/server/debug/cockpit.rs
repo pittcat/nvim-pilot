@@ -744,33 +744,27 @@ async fn assert_visible_marker(
 ) -> Result<Value, String> {
     let timeout_ms = (remaining.as_millis() as u64).max(100);
     let steps_value = json!([
-        { "type": "lua", "code": "vim.cmd('redraw!'); return true" },
-        { "type": "screen_wait", "condition": "next_refresh", "timeout_ms": timeout_ms },
         { "type": "screen_wait", "condition": "text_present", "text": marker, "timeout_ms": timeout_ms },
-        { "type": "screen_assert", "frame_id": "step:2", "text": marker }
+        { "type": "screen_assert", "frame_id": "step:0", "text": marker }
     ]);
     let steps: Vec<Step> = serde_json::from_value(steps_value)
         .map_err(|error| format!("cannot build UI assertion steps: {error}"))?;
     let report = run_steps(sandbox, &steps, remaining.max(Duration::from_millis(100))).await;
     let json = report.to_json();
-    let frame_id = json
-        .get("steps")
-        .and_then(Value::as_array)
-        .and_then(|steps| steps.get(2))
-        .and_then(|step| step.get("result"))
-        .and_then(|result| result.get("matched_frame"))
-        .and_then(|frame| frame.get("frame_id"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            json.get("steps")
-                .and_then(Value::as_array)
-                .and_then(|steps| steps.get(2))
-                .and_then(|step| step.get("result"))
-                .and_then(|result| result.get("frame_id"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
+    let frame_from_step = |index: usize| -> Option<String> {
+        let result = json
+            .get("steps")
+            .and_then(Value::as_array)
+            .and_then(|steps| steps.get(index))
+            .and_then(|step| step.get("result"))?;
+        result
+            .get("matched_frame")
+            .and_then(|frame| frame.get("frame_id"))
+            .and_then(Value::as_str)
+            .or_else(|| result.get("frame_id").and_then(Value::as_str))
+            .map(str::to_string)
+    };
+    let frame_id = frame_from_step(0);
     let completed = report.completed;
     let stale = baseline_frame
         .zip(frame_id.as_deref())
@@ -852,6 +846,10 @@ pub async fn iterate(
     let eval_timeout = timeout
         .min(Duration::from_secs(10))
         .max(Duration::from_millis(500));
+    let trace_start = sandbox
+        .trace_recorder()
+        .filter(|recorder| recorder.is_active())
+        .map(|recorder| recorder.event_seq());
 
     // ------------------------------------------------------------------
     // Pre-reload phase: validation errors abort the request registration so
@@ -1224,6 +1222,73 @@ pub async fn iterate(
         },
         "elapsed_ms": started.elapsed().as_millis() as u64,
     });
+    if let Some(recorder) = sandbox
+        .trace_recorder()
+        .filter(|recorder| recorder.is_active())
+    {
+        let trace_end = recorder.event_seq();
+        let trace_start = trace_start.unwrap_or(trace_end);
+        let trace_event_seq =
+            (trace_end > trace_start).then(|| json!({"start": trace_start + 1, "end": trace_end}));
+        let mut correlation_gaps: Vec<Value> = Vec::new();
+        if params.visible_marker.is_some()
+            && ui_value.get("matched").and_then(Value::as_bool) != Some(true)
+        {
+            correlation_gaps.push(json!({
+                "kind": ui_value
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|reason| !reason.is_empty())
+                    .unwrap_or("ui_assertion_failed"),
+                "reason": ui_value
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("visible marker assertion failed"),
+            }));
+        }
+        if params.visible_marker.is_some() && frame_id.is_null() {
+            correlation_gaps.push(json!({
+                "kind": "no_frame",
+                "reason": "no frame was available for the visible marker assertion",
+            }));
+        }
+        let mut correlation = json!({
+            "kind": "managed_iteration",
+            "experiment_id": sandbox.id,
+            "target": params.target,
+            "request_id": params.request_id,
+            "verdict": verdict,
+            "reason": reasons.first(),
+            "reasons": reasons,
+            "batch_digest": batch,
+            "base_run_id": pre_last_run_id,
+            "run_id": run_id,
+            "generation": generation,
+            "revision": revision,
+            "previous_generation": snapshot.run.get("previous_generation").cloned().unwrap_or(Value::Null),
+            "previous_revision": snapshot.run.get("previous_revision").cloned().unwrap_or(Value::Null),
+            "cockpit_event_seq": {"start": pre_event_seq, "end": post_event_seq},
+            "frame_id": frame_id,
+            "probe_available": probe_available,
+            "probe_marker_matched": marker_matched,
+            "visible_marker_matched": ui_value.get("matched").cloned().unwrap_or(Value::Null),
+            "resource_delta": resource_diff.get("delta").cloned().unwrap_or(Value::Null),
+            "old_generation_active": resource_diff.get("old_generation_active").cloned().unwrap_or(Value::Null),
+            "active_resources_after": snapshot.resources.get("total").cloned().unwrap_or(Value::Null),
+        });
+        if let Some(sequence) = trace_event_seq {
+            correlation["trace_event_seq"] = sequence;
+        }
+        if !correlation_gaps.is_empty() {
+            correlation["gaps"] = Value::Array(correlation_gaps);
+        }
+        if let Err(error) = recorder.record_correlation(correlation) {
+            recorder.add_gap(json!({
+                "kind": "correlation_record_failed",
+                "reason": error,
+            }));
+        }
+    }
     registry.complete(&record_key, &digest, outcome.clone());
     Ok(outcome)
 }

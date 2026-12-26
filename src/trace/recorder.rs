@@ -194,6 +194,7 @@ struct RecorderState {
     assets: BTreeMap<String, Vec<u8>>,
     media: Option<(String, Vec<u8>)>,
     trials: Option<Value>,
+    correlations: Vec<Value>,
     seq: u64,
     bytes: usize,
     dropped_events: usize,
@@ -321,6 +322,7 @@ impl TraceRecorder {
                 assets: BTreeMap::new(),
                 media: None,
                 trials: None,
+                correlations: Vec::new(),
                 seq: 0,
                 bytes: 0,
                 dropped_events: 0,
@@ -809,6 +811,275 @@ impl TraceRecorder {
         Ok(())
     }
 
+    /// Current recorded event sequence number.
+    pub fn event_seq(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .seq
+    }
+
+    /// Record a versioned correlation operation, projecting only explicitly
+    /// allowed fields (KTD6) and rejecting cross-experiment or forged
+    /// references. Missing frames or events become explicit gaps.
+    pub fn record_correlation(&self, raw: Value) -> Result<Value, String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.status != RecorderStatus::Active {
+            return Err("recording is not active".to_string());
+        }
+        let entry = raw
+            .as_object()
+            .ok_or_else(|| "correlation record must be an object".to_string())?;
+        let record_id = match entry.get("record_id").and_then(Value::as_str) {
+            Some(value) if !value.is_empty() && value.len() <= 128 => value.to_string(),
+            Some(_) => return Err("correlation record_id is invalid".to_string()),
+            None => format!("corr-{}", random_hex(6)),
+        };
+        if state
+            .correlations
+            .iter()
+            .any(|item| item.get("record_id").and_then(Value::as_str) == Some(record_id.as_str()))
+        {
+            return Err(format!("duplicate correlation record_id {record_id}"));
+        }
+        let kind = entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("managed_iteration");
+        if kind.is_empty() || kind.len() > 64 {
+            return Err("correlation kind is invalid".to_string());
+        }
+        let experiment_id = entry
+            .get("experiment_id")
+            .and_then(Value::as_str)
+            .unwrap_or(self.experiment_id.as_str());
+        if experiment_id != self.experiment_id {
+            return Err("correlation record references another experiment".to_string());
+        }
+        let string_field = |name: &str, max: usize| -> Result<Option<String>, String> {
+            match entry.get(name) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) if text.len() <= max => {
+                    Ok(Some(super::redact::sanitize_text(text)))
+                }
+                Some(_) => Err(format!("correlation field {name} is invalid")),
+            }
+        };
+        let number_field = |name: &str| -> Result<Option<u64>, String> {
+            match entry.get(name) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+                    format!("correlation field {name} must be a non-negative integer")
+                }),
+            }
+        };
+        let bool_field = |name: &str| -> Result<Option<bool>, String> {
+            match entry.get(name) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value
+                    .as_bool()
+                    .map(Some)
+                    .ok_or_else(|| format!("correlation field {name} must be a boolean")),
+            }
+        };
+        let seq_field = |name: &str| -> Result<Option<Value>, String> {
+            match entry.get(name) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => {
+                    let object = value
+                        .as_object()
+                        .ok_or_else(|| format!("correlation field {name} must be an object"))?;
+                    let start = object
+                        .get("start")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| format!("correlation field {name}.start is required"))?;
+                    let end = object
+                        .get("end")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| format!("correlation field {name}.end is required"))?;
+                    if start > end {
+                        return Err(format!("correlation field {name} start exceeds end"));
+                    }
+                    Ok(Some(json!({"start": start, "end": end})))
+                }
+            }
+        };
+        let mut record = serde_json::Map::new();
+        record.insert("record_id".to_string(), json!(record_id));
+        record.insert("kind".to_string(), json!(kind));
+        record.insert("experiment_id".to_string(), json!(experiment_id));
+        for (name, max) in [
+            ("target", 255usize),
+            ("request_id", 256),
+            ("batch_digest", 128),
+            ("revision", 256),
+            ("previous_revision", 256),
+            ("frame_id", 512),
+            ("verdict", 16),
+            ("reason", 512),
+        ] {
+            if let Some(value) = string_field(name, max)? {
+                if name == "verdict" && !matches!(value.as_str(), "passed" | "failed") {
+                    return Err("correlation verdict must be passed or failed".to_string());
+                }
+                record.insert(name.to_string(), json!(value));
+            }
+        }
+        for name in [
+            "base_run_id",
+            "run_id",
+            "generation",
+            "previous_generation",
+            "active_resources_after",
+        ] {
+            if let Some(value) = number_field(name)? {
+                record.insert(name.to_string(), json!(value));
+            }
+        }
+        if let Some(value) = entry.get("resource_delta").and_then(Value::as_i64) {
+            record.insert("resource_delta".to_string(), json!(value));
+        }
+        for name in [
+            "probe_available",
+            "probe_marker_matched",
+            "visible_marker_matched",
+            "old_generation_active",
+        ] {
+            if let Some(value) = bool_field(name)? {
+                record.insert(name.to_string(), json!(value));
+            }
+        }
+        if let Some(reasons) = entry.get("reasons").and_then(Value::as_array) {
+            if reasons.len() > 32 {
+                return Err("correlation reasons list is too long".to_string());
+            }
+            let mut values = Vec::new();
+            for item in reasons {
+                let text = item
+                    .as_str()
+                    .ok_or_else(|| "correlation reasons must be strings".to_string())?;
+                if text.len() > 256 {
+                    return Err("correlation reason is too long".to_string());
+                }
+                values.push(json!(super::redact::sanitize_text(text)));
+            }
+            record.insert("reasons".to_string(), Value::Array(values));
+        }
+        for name in ["event_seq", "trace_event_seq", "cockpit_event_seq"] {
+            if let Some(value) = seq_field(name)? {
+                record.insert(name.to_string(), value);
+            }
+        }
+        let mut gaps: Vec<Value> = Vec::new();
+        if let Some(raw_gaps) = entry.get("gaps").and_then(Value::as_array) {
+            if raw_gaps.len() > 16 {
+                return Err("correlation gaps list is too long".to_string());
+            }
+            for gap in raw_gaps {
+                let object = gap
+                    .as_object()
+                    .ok_or_else(|| "correlation gaps must be objects".to_string())?;
+                let kind = object
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty() && value.len() <= 64)
+                    .ok_or_else(|| "correlation gap lacks kind".to_string())?;
+                let mut projected = serde_json::Map::new();
+                projected.insert("kind".to_string(), json!(kind));
+                if let Some(reason) = object.get("reason").and_then(Value::as_str) {
+                    projected.insert(
+                        "reason".to_string(),
+                        json!(super::redact::sanitize_text(
+                            &reason.chars().take(512).collect::<String>()
+                        )),
+                    );
+                }
+                if let Some(frame_id) = object.get("frame_id").and_then(Value::as_str) {
+                    projected.insert("frame_id".to_string(), json!(frame_id));
+                }
+                gaps.push(Value::Object(projected));
+            }
+        }
+        let mut frame_linked = false;
+        if let Some(frame_id) = record
+            .get("frame_id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+        {
+            match state.frames.get(&frame_id) {
+                Some(frame) => {
+                    let frame_experiment = frame
+                        .get("experiment_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(self.experiment_id.as_str());
+                    if frame_experiment != self.experiment_id {
+                        return Err(
+                            "correlation references a frame from another experiment".to_string()
+                        );
+                    }
+                    frame_linked = true;
+                }
+                None => {
+                    gaps.push(json!({
+                        "kind": "correlation_frame_gap",
+                        "frame_id": frame_id,
+                        "reason": "frame is not retained in this recording (frozen, evicted or not captured)",
+                    }));
+                }
+            }
+        }
+        let mut traced_event_linked = false;
+        if let Some(sequence) = record
+            .get("trace_event_seq")
+            .or_else(|| record.get("event_seq"))
+        {
+            let start = sequence.get("start").and_then(Value::as_u64).unwrap_or(0);
+            let end = sequence.get("end").and_then(Value::as_u64).unwrap_or(0);
+            traced_event_linked = state.events.iter().any(|event| {
+                event
+                    .get("seq")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|seq| seq >= start && seq <= end)
+            });
+            if !traced_event_linked {
+                gaps.push(json!({
+                    "kind": "correlation_event_gap",
+                    "start": start,
+                    "end": end,
+                    "reason": "no recorded event falls inside the declared event seq range",
+                }));
+            }
+        }
+        if !frame_linked && !traced_event_linked {
+            gaps.push(json!({
+                "kind": "correlation_unlinked",
+                "reason": "no explicit archived frame or event could be linked; see gaps",
+            }));
+        }
+        record.insert("frame_linked".to_string(), json!(frame_linked));
+        if !gaps.is_empty() {
+            record.insert("gaps".to_string(), Value::Array(gaps));
+        }
+        let value = Value::Object(record);
+        let bytes = serde_json::to_vec(&value)
+            .map(|data| data.len())
+            .unwrap_or(0);
+        if state.bytes + bytes > self.options.max_bytes {
+            state.dropped_gaps.push(json!({
+                "kind": "correlation_budget_exceeded",
+                "record_id": record_id,
+                "bytes": bytes,
+            }));
+            return Err("correlation record would exceed the recording byte budget".to_string());
+        }
+        state.bytes += bytes;
+        state.correlations.push(value.clone());
+        Ok(value)
+    }
+
     pub fn add_gap(&self, gap: Value) {
         let mut state = self
             .state
@@ -879,6 +1150,8 @@ impl TraceRecorder {
         if let Some(trials) = state.trials.clone() {
             combined.push(trials);
         }
+        let correlations_count = state.correlations.len();
+        combined.extend(state.correlations.iter().cloned());
         combined.extend(gaps.iter().cloned());
         redact_archive_values(&mut combined);
         let mut cursor = 0usize;
@@ -895,7 +1168,18 @@ impl TraceRecorder {
         } else {
             None
         };
+        let redacted_correlations: Vec<Value> =
+            combined[cursor..cursor + correlations_count].to_vec();
+        cursor += correlations_count;
         let redacted_gaps: Vec<Value> = combined[cursor..].to_vec();
+        let correlation_document = if redacted_correlations.is_empty() {
+            None
+        } else {
+            Some(json!({
+                "schema_version": super::CORRELATION_SCHEMA_VERSION,
+                "records": redacted_correlations,
+            }))
+        };
         let redacted_evidence: BTreeMap<String, Value> = state
             .evidence
             .keys()
@@ -938,6 +1222,8 @@ impl TraceRecorder {
                 "policy": "only authorized step metadata, assertions and approved media are stored",
             },
             "trials_included": state.trials.is_some(),
+            "correlations_recorded": correlations_count,
+            "correlation_schema_version": super::CORRELATION_SCHEMA_VERSION,
             "events_total": state.events.len(),
             "frames_total": state.frames.len(),
         });
@@ -947,6 +1233,7 @@ impl TraceRecorder {
             &state.frames,
             &redacted_evidence,
             redacted_trials.as_ref(),
+            correlation_document.as_ref(),
             &state.assets,
             state.media.as_ref(),
             partial,
@@ -976,6 +1263,12 @@ impl TraceRecorder {
                 "assets": validated.assets.len(),
                 "has_trials": validated.trials.is_some(),
                 "has_media": validated.media.is_some(),
+                "correlations": validated
+                    .correlations
+                    .as_ref()
+                    .and_then(|doc| doc.get("records").and_then(Value::as_array))
+                    .map(Vec::len)
+                    .unwrap_or(0),
                 "gaps": validated.gaps,
             },
             "gaps": validated.gaps,
@@ -989,6 +1282,7 @@ impl TraceRecorder {
         state.events = redacted_events;
         state.evidence = redacted_evidence;
         state.trials = redacted_trials;
+        state.correlations = redacted_correlations;
         state.package = Some(package.clone());
         Ok(package)
     }
@@ -1008,6 +1302,7 @@ impl TraceRecorder {
         state.assets.clear();
         state.media = None;
         state.trials = None;
+        state.correlations.clear();
         state.bytes = 0;
         state.gaps.clear();
         state.dropped_gaps.clear();
@@ -1090,4 +1385,195 @@ fn private_trace_directory() -> Result<std::path::PathBuf, String> {
         }
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recorder() -> TraceRecorder {
+        TraceRecorder::new(
+            "trace-test".to_string(),
+            "session-test".to_string(),
+            "exp-test".to_string(),
+            "temporary".to_string(),
+            24,
+            80,
+            TraceOptions::from_request(Some(true), Some(false), Some(60_000), None, None),
+            "2026-01-01T00:00:00.000Z".to_string(),
+            0,
+        )
+    }
+
+    fn insert_frame(recorder: &TraceRecorder, id: &str, experiment: &str) {
+        let mut state = recorder.state.lock().unwrap();
+        state.frames.insert(
+            id.to_string(),
+            json!({
+                "id": id,
+                "experiment_id": experiment,
+                "run_id": recorder.run_id,
+                "width": 8,
+                "height": 1,
+                "lines": ["safe"],
+            }),
+        );
+    }
+
+    #[test]
+    fn correlation_projects_only_allowed_fields_and_rejects_cross_experiment() {
+        let recorder = recorder();
+        insert_frame(&recorder, "frame-1", "exp-test");
+        recorder.state.lock().unwrap().events.push(json!({
+            "seq": 1,
+            "kind": "screen",
+            "status": "ok",
+        }));
+        let recorded = recorder
+            .record_correlation(json!({
+                "experiment_id": "exp-test",
+                "target": "/Users/alice/secret-project",
+                "request_id": "req-1",
+                "verdict": "failed",
+                "reason": "recovered_old_revision",
+                "reasons": ["recovered_old_revision", "ui_assertion_failed"],
+                "batch_digest": "a".repeat(64),
+                "run_id": 4,
+                "generation": 2,
+                "revision": "rev-2",
+                "frame_id": "frame-1",
+                "trace_event_seq": {"start": 1, "end": 1},
+                "cockpit_event_seq": {"start": 2, "end": 5},
+                "probe_available": true,
+                "probe_marker_matched": false,
+                "visible_marker_matched": true,
+                "resource_delta": 0,
+                "old_generation_active": false,
+                "active_resources_after": 3,
+                "raw_config": "SENTINEL-RAW-CONFIG",
+                "typed_text": "SENTINEL-TYPED-TEXT",
+                "environment": {"token": "SENTINEL-ENV"},
+                "snapshot": {"secret": "SENTINEL-SNAPSHOT"},
+            }))
+            .expect("record correlation");
+        let encoded = recorded.to_string();
+        for forbidden in [
+            "SENTINEL-RAW-CONFIG",
+            "SENTINEL-TYPED-TEXT",
+            "SENTINEL-ENV",
+            "SENTINEL-SNAPSHOT",
+            "/Users/alice",
+        ] {
+            assert!(
+                !encoded.contains(forbidden),
+                "{forbidden} leaked: {encoded}"
+            );
+        }
+        assert_eq!(recorded["frame_linked"], json!(true));
+        assert_eq!(recorded["verdict"], json!("failed"));
+        assert_eq!(recorded["verdict"], recorded["verdict"]);
+        assert!(recorded.get("gaps").is_none(), "{recorded}");
+        assert_eq!(recorder.state.lock().unwrap().correlations.len(), 1);
+
+        let error = recorder
+            .record_correlation(json!({
+                "experiment_id": "other-exp",
+                "target": "demo",
+                "frame_id": "frame-1",
+            }))
+            .expect_err("cross-experiment correlation must fail");
+        assert!(error.contains("another experiment"), "{error}");
+
+        insert_frame(&recorder, "frame-other", "other-exp");
+        let error = recorder
+            .record_correlation(json!({
+                "experiment_id": "exp-test",
+                "target": "demo",
+                "frame_id": "frame-other",
+            }))
+            .expect_err("cross-experiment frame reference must fail");
+        assert!(error.contains("another experiment"), "{error}");
+    }
+
+    #[test]
+    fn correlation_records_missing_frame_and_unlinked_gaps() {
+        let recorder = recorder();
+        let missing = recorder
+            .record_correlation(json!({
+                "experiment_id": "exp-test",
+                "target": "demo",
+                "request_id": "req-missing",
+                "verdict": "failed",
+                "frame_id": "frozen-frame",
+            }))
+            .expect("missing frame is recorded as a gap");
+        assert_eq!(missing["frame_linked"], json!(false));
+        assert!(
+            missing["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|gap| gap["kind"] == "correlation_frame_gap"),
+            "{missing}"
+        );
+        assert!(
+            missing["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|gap| gap["kind"] == "correlation_unlinked"),
+            "{missing}"
+        );
+        let unlinked = recorder
+            .record_correlation(json!({
+                "experiment_id": "exp-test",
+                "target": "demo",
+                "request_id": "req-unlinked",
+                "verdict": "passed",
+            }))
+            .expect("unlinked record is recorded with a gap");
+        assert!(
+            unlinked["gaps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|gap| gap["kind"] == "correlation_unlinked"),
+            "{unlinked}"
+        );
+    }
+
+    #[test]
+    fn correlation_respects_stop_and_archive_redaction() {
+        let recorder = recorder();
+        insert_frame(&recorder, "frame-1", "exp-test");
+        recorder
+            .record_correlation(json!({
+                "experiment_id": "exp-test",
+                "target": "demo",
+                "request_id": "req-1",
+                "verdict": "passed",
+                "reason": "ok",
+                "frame_id": "frame-1",
+            }))
+            .expect("record");
+        let package = recorder
+            .stop("2026-01-01T00:00:01.000Z".to_string(), 1)
+            .expect("stop");
+        assert_eq!(package["integrity"]["valid"], json!(true));
+        assert_eq!(package["integrity"]["correlations"], json!(1));
+        let path = package["package_path"].as_str().unwrap().to_string();
+        let archive = super::super::load_archive(&std::path::PathBuf::from(&path))
+            .expect("archive validates with correlation");
+        assert_eq!(
+            archive.correlations.as_ref().unwrap()["schema_version"],
+            "nvim-pilot-correlation/v1"
+        );
+        let _ = std::fs::remove_file(&path);
+        // After stop, further correlations cannot change the published archive.
+        assert!(
+            recorder
+                .record_correlation(json!({"experiment_id": "exp-test"}))
+                .is_err()
+        );
+    }
 }

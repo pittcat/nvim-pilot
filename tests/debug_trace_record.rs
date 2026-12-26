@@ -616,3 +616,314 @@ async fn u7_trace_budget_and_expiry_are_enforced_on_stop() -> Result<(), Box<dyn
     session.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn u7_correlation_record_links_failed_managed_iteration_to_frame()
+-> Result<(), Box<dyn std::error::Error>> {
+    const DEMO_INIT: &str = r#"
+local M = {}
+local runtime = {}
+local function render()
+  if not runtime.buf or vim.api.nvim_buf_is_valid(runtime.buf) == false then return end
+  vim.api.nvim_buf_set_option(runtime.buf, "modifiable", true)
+  vim.api.nvim_buf_set_lines(runtime.buf, 0, -1, false, { runtime.title .. " " .. runtime.marker, "Enter: " .. runtime.count })
+  vim.api.nvim_buf_set_option(runtime.buf, "modifiable", false)
+end
+function M.setup(scope, previous_state)
+  local ui = require("demo.ui")
+  runtime = {
+    scope = scope,
+    count = (type(previous_state) == "table" and tonumber(previous_state.count)) or 0,
+    title = ui.title(),
+    marker = ui.marker(),
+  }
+  runtime.buf = scope:buffer({ scratch = true, filetype = "demo_trace" })
+  runtime.win = scope:window(runtime.buf, true, { relative = "editor", row = 1, col = 1, width = 36, height = 5, style = "minimal", border = "single", title = "demo_trace" })
+  scope:register("state", "demo_trace", function() end)
+  render()
+end
+function M.snapshot()
+  return { ready = true, title = runtime.title, marker = runtime.marker, count = runtime.count }
+end
+return M
+"#;
+    let root = tempfile::tempdir()?;
+    let data = root.path().join("data");
+    std::fs::create_dir_all(&data)?;
+    let project = root.path().join("project");
+    std::fs::create_dir_all(project.join("lua/demo"))?;
+    std::fs::write(project.join("lua/demo/init.lua"), DEMO_INIT)?;
+    let write_ui = |marker: &str| -> Result<(), Box<dyn std::error::Error>> {
+        std::fs::write(
+            project.join("lua/demo/ui.lua"),
+            format!(
+                "local M = {{}}\nfunction M.title() return \"Panel Beta\" end\nfunction M.marker() return {marker:?} end\nreturn M\n"
+            ),
+        )?;
+        Ok(())
+    };
+    write_ui("v1")?;
+    std::fs::write(
+        project.join("nvim-pilot.toml"),
+        "schema_version = 1\n\n[dev]\ntrigger = \"agent\"\n\n[targets.demo_iter]\nroot = \".\"\nentry = \"demo\"\nmodules = [\"demo\", \"demo.ui\"]\ntests = [\"smoke\"]\n",
+    )?;
+    let tmp = root.path().to_string_lossy().into_owned();
+    let xdg = data.to_string_lossy().into_owned();
+    let mut session = McpSession::start_with_options(
+        &["--connect", "manual"],
+        &[("TMPDIR", tmp.as_str()), ("XDG_DATA_HOME", xdg.as_str())],
+        None,
+    )
+    .await?;
+
+    let plan_args = json!({
+        "action": "plan",
+        "mode": "custom",
+        "plugin_source": "link",
+        "ui_backend": "persistent",
+        "managed": { "target": project },
+        "confirm_trusted": true,
+    });
+    let plan = session.call("debug_sandbox", plan_args).await?;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let created = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "create",
+                "mode": "custom",
+                "plugin_source": "link",
+                "ui_backend": "persistent",
+                "managed": { "target": project },
+                "confirm_trusted": true,
+                "trust_digest": digest,
+            }),
+        )
+        .await?;
+    let experiment = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Start an authorized trace recording for the managed experiment.
+    let trace_plan = session
+        .call(
+            "debug_trace_record",
+            json!({
+                "action": "plan",
+                "experiment_id": experiment,
+                "include_text_frames": true,
+                "include_media": false,
+                "ttl_ms": 60000,
+                "max_bytes": 2097152,
+                "max_events": 1000
+            }),
+        )
+        .await?;
+    let trace_plan_id = trace_plan["data"]["plan_id"].as_str().unwrap().to_string();
+    let trace_digest = trace_plan["data"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let started = session
+        .call(
+            "debug_trace_record",
+            json!({
+                "action": "start",
+                "plan_id": trace_plan_id,
+                "trust_digest": trace_digest,
+                "confirm_trusted": true
+            }),
+        )
+        .await?;
+    let recording_id = started["data"]["recording_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // External edit plus one iteration whose visible marker assertion fails:
+    // the failure must still locate the exact new frame.
+    write_ui("v2")?;
+    let iteration = session
+        .call(
+            "cockpit",
+            json!({
+                "action": "iterate",
+                "experiment_id": experiment,
+                "target": "demo_iter",
+                "request_id": "req-trace-fail",
+                "marker": "v2",
+                "visible_marker": "Panel Missing",
+                "timeout_ms": 2000
+            }),
+        )
+        .await?;
+    assert_eq!(iteration["verdict"], json!("failed"), "{iteration}");
+    assert!(
+        iteration["reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|reason| reason == "ui_assertion_failed"),
+        "{iteration}"
+    );
+    let locked_frame = iteration["ui"]["frame_id"]
+        .as_str()
+        .expect("failed iteration should still expose the observed frame")
+        .to_string();
+
+    let stopped = session
+        .call(
+            "debug_trace_record",
+            json!({"action": "stop", "recording_id": recording_id}),
+        )
+        .await?;
+    assert_eq!(
+        stopped["data"]["integrity"]["correlations"],
+        json!(1),
+        "{stopped}"
+    );
+    let package_path = stopped["data"]["package_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let validate = Command::new(BIN)
+        .args(["trace", "validate", &package_path])
+        .output()?;
+    assert!(
+        validate.status.success(),
+        "trace validate failed: {}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    let summary: Value = serde_json::from_slice(&validate.stdout)?;
+    assert_eq!(summary["correlations"], json!(1), "{summary}");
+
+    // Inspect archive contents: the correlation joins run, generation,
+    // revision, event seq range and the exact frame id without host paths.
+    let archive_bytes = std::fs::read(&package_path)?;
+    let mut archive = zip::read(&archive_bytes)?;
+    let correlations: Value = serde_json::from_slice(
+        &archive
+            .remove("correlations.json")
+            .expect("archive holds correlations.json"),
+    )?;
+    assert_eq!(
+        correlations["schema_version"],
+        json!("nvim-pilot-correlation/v1")
+    );
+    let record = &correlations["records"][0];
+    assert_eq!(record["verdict"], json!("failed"), "{record}");
+    assert_eq!(record["target"], json!("demo_iter"));
+    assert_eq!(record["request_id"], json!("req-trace-fail"));
+    assert_eq!(record["experiment_id"], json!(experiment));
+    assert_eq!(record["frame_id"], json!(locked_frame), "{record}");
+    assert_eq!(record["frame_linked"], json!(true), "{record}");
+    assert!(record["run_id"].as_u64().is_some(), "{record}");
+    assert!(record["generation"].as_u64().is_some(), "{record}");
+    assert!(record["revision"].as_str().is_some(), "{record}");
+    assert!(record["cockpit_event_seq"]["end"].as_u64().is_some());
+    assert!(
+        !record
+            .to_string()
+            .contains(project.to_string_lossy().as_ref()),
+        "correlation leaked host path: {record}"
+    );
+
+    let out_dir = tempfile::tempdir()?;
+    let html_path = out_dir.path().join("correlation.html");
+    let export = Command::new(BIN)
+        .args([
+            "trace",
+            "export",
+            &package_path,
+            "--output",
+            html_path.to_str().unwrap(),
+        ])
+        .output()?;
+    assert!(
+        export.status.success(),
+        "trace export failed: {}",
+        String::from_utf8_lossy(&export.stderr)
+    );
+    let html = std::fs::read_to_string(&html_path)?;
+    assert!(
+        html.contains("Correlated managed iterations"),
+        "viewer correlation section missing"
+    );
+    assert!(
+        html.contains("Show linked frame") || html.contains("Show linked frame "),
+        "viewer linked-frame control missing"
+    );
+    assert!(html.contains(&locked_frame), "viewer lacks exact frame id");
+    assert!(
+        html.contains("req-trace-fail"),
+        "viewer lacks correlation record"
+    );
+    assert!(
+        !html.contains(project.to_string_lossy().as_ref()),
+        "export leaked host project path"
+    );
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action": "destroy", "experiment_id": experiment}),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}
+
+mod zip {
+    //! Minimal ZIP reader for the exact archive layout written by the
+    //! recorder (central directory + stored/deflated entries).
+    use std::collections::BTreeMap;
+    use std::io::Read;
+
+    pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        let mut out = BTreeMap::new();
+        let mut offset = 0usize;
+        while offset + 30 <= bytes.len() {
+            if &bytes[offset..offset + 4] != b"PK\x03\x04" {
+                break;
+            }
+            let method = u16::from_le_bytes([bytes[offset + 8], bytes[offset + 9]]);
+            let compressed = u32::from_le_bytes([
+                bytes[offset + 18],
+                bytes[offset + 19],
+                bytes[offset + 20],
+                bytes[offset + 21],
+            ]) as usize;
+            let name_len = u16::from_le_bytes([bytes[offset + 26], bytes[offset + 27]]) as usize;
+            let extra_len = u16::from_le_bytes([bytes[offset + 28], bytes[offset + 29]]) as usize;
+            let name_start = offset + 30;
+            let name_end = name_start + name_len;
+            let data_start = name_end + extra_len;
+            let data_end = data_start + compressed;
+            if data_end > bytes.len() {
+                return Err("truncated zip entry".to_string());
+            }
+            let name = String::from_utf8_lossy(&bytes[name_start..name_end]).into_owned();
+            let raw = &bytes[data_start..data_end];
+            let content = if method == 0 {
+                raw.to_vec()
+            } else if method == 8 {
+                let mut decoder = flate2::read::DeflateDecoder::new(raw);
+                let mut data = Vec::new();
+                decoder
+                    .read_to_end(&mut data)
+                    .map_err(|error| error.to_string())?;
+                data
+            } else {
+                return Err(format!("unsupported zip method {method}"));
+            };
+            out.insert(name, content);
+            offset = data_end;
+        }
+        Ok(out)
+    }
+}

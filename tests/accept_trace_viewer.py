@@ -71,6 +71,8 @@ def make_archive(
     partial=False,
     gaps=None,
     schema_version="1.0",
+    correlations=None,
+    experiment_id="exp-test",
     raw_extra=None,
     mutate_manifest=None,
     event_lines_override=None,
@@ -150,6 +152,8 @@ def make_archive(
         files[f"evidence/{key}.json"] = json.dumps(item, ensure_ascii=False).encode()
     if trials is not None:
         files["trials.json"] = json.dumps(trials, ensure_ascii=False).encode()
+    if correlations is not None:
+        files["correlations.json"] = json.dumps(correlations, ensure_ascii=False).encode()
     for name, data in (assets or {}).items():
         files[name] = data
     if media is not None:
@@ -162,7 +166,7 @@ def make_archive(
         "producer": {"name": "nvim-pilot-test", "version": "test"},
         "created_at": "2026-01-01T00:00:00.000Z",
         "environment": {"os": "linux", "arch": "x86_64", "backend": "temporary"},
-        "authorization": {"confirmed": True},
+        "authorization": {"confirmed": True, "experiment_id": experiment_id},
         "redaction": {"policy": "test"},
         "complete": not partial,
         "partial": partial,
@@ -228,6 +232,7 @@ class Suite:
         self.case_viewer_csp_and_injection()
         self.case_output_conflict()
         self.case_missing_evidence_and_reduction()
+        self.case_correlations()
         return all(item["status"] == "PASS" for item in self.results)
 
     def case_archive_export_and_offline(self):
@@ -464,6 +469,166 @@ class Suite:
         self.check("V23b", "viewer payload exposes gap and reduction mapping", proc.returncode == 4 and "frame evicted" in html and "original_step_id" in html and "run-a:x1:s0" in html, proc.stderr.strip())
         self.check("V23c", "missing frame is marked as a gap not an empty screen", "missing_reason" in html and '"partial":true' in html)
         self.check("V24", "viewer supports failure and keyboard navigation", "Prev failure" in html and "Next failure" in html and "ArrowRight" in html and "Home" in html and "End" in html)
+
+
+    def case_correlations(self):
+        # Old archives without correlations stay valid and unchanged.
+        old = make_archive(self.work / "old-no-correlations.trace.zip", schema_version="1.0")
+        proc = run_cli("trace", "validate", old)
+        data = parse_json(proc) or {}
+        self.check("V26a", "legacy archive without correlations validates unchanged",
+                   proc.returncode == 0 and data.get("valid") is True and data.get("correlations") == 0,
+                   (proc.stdout + proc.stderr).strip()[:300])
+
+        base_frames = {
+            "f1": {"id": "f1", "experiment_id": "exp-1", "width": 8, "height": 2,
+                   "lines": ["before", "ok"], "cursor": {"row": 0, "col": 0},
+                   "cursor_available": True, "mode": "normal", "source": "observed"},
+            "f2": {"id": "f2", "experiment_id": "exp-1", "width": 8, "height": 2,
+                   "lines": ["after", "FAIL"], "cursor": {"row": 0, "col": 0},
+                   "cursor_available": True, "mode": "normal", "source": "observed"},
+        }
+        record = {
+            "record_id": "op-1",
+            "kind": "managed_iteration",
+            "experiment_id": "exp-1",
+            "target": "demo_panel",
+            "request_id": "req-1",
+            "verdict": "failed",
+            "reason": "ui_assertion_failed",
+            "reasons": ["ui_assertion_failed"],
+            "batch_digest": "a" * 64,
+            "run_id": 2,
+            "generation": 2,
+            "revision": "rev-2",
+            "previous_generation": 1,
+            "previous_revision": "rev-1",
+            "trace_event_seq": {"start": 1, "end": 2},
+            "cockpit_event_seq": {"start": 3, "end": 5},
+            "frame_id": "f2",
+            "frame_linked": True,
+            "probe_available": True,
+            "probe_marker_matched": True,
+            "visible_marker_matched": False,
+            "resource_delta": 0,
+            "old_generation_active": False,
+            "active_resources_after": 3,
+        }
+        valid = make_archive(
+            self.work / "correlations.trace.zip",
+            schema_version="1.1",
+            experiment_id="exp-1",
+            frames=base_frames,
+            correlations={"schema_version": "nvim-pilot-correlation/v1", "records": [record]},
+        )
+        proc = run_cli("trace", "validate", valid)
+        data = parse_json(proc) or {}
+        self.check("V26b", "versioned correlation archive validates",
+                   proc.returncode == 0 and data.get("valid") is True and data.get("correlations") == 1,
+                   (proc.stdout + proc.stderr).strip()[:300])
+        html_path = self.work / "correlations.html"
+        proc = run_cli("trace", "export", valid, "--output", html_path)
+        html = html_path.read_text(encoding="utf-8") if html_path.is_file() else ""
+        self.check("V26c", "offline viewer renders correlated operation and linked frame",
+                   proc.returncode == 0 and "Correlated managed iterations" in html
+                   and "Show linked frame" in html and "req-1" in html
+                   and "demo_panel" in html and "f2" in html,
+                   (proc.stdout + proc.stderr).strip()[:300])
+        self.check("V26d", "correlation viewer helper uses text-only DOM",
+                   "innerHTML" not in html and "textContent" in html)
+
+        # Frozen/evicted/no-frame cases produce explicit gaps, never guessed links.
+        missing_records = [
+            {
+                **record,
+                "record_id": "op-missing-frame",
+                "request_id": "req-missing",
+                "frame_id": "frozen-frame",
+                "frame_linked": False,
+                "trace_event_seq": {"start": 50, "end": 55},
+                "gaps": [{"kind": "frame_frozen", "reason": "blackbox frozen before capture"}],
+            },
+            {
+                "record_id": "op-unlinked",
+                "kind": "managed_iteration",
+                "experiment_id": "exp-1",
+                "target": "demo_panel",
+                "request_id": "req-unlinked",
+                "verdict": "failed",
+                "reason": "no_frame",
+                "run_id": 3,
+                "generation": 3,
+                "revision": "rev-3",
+            },
+        ]
+        missing = make_archive(
+            self.work / "correlation-gaps.trace.zip",
+            schema_version="1.1",
+            experiment_id="exp-1",
+            frames=base_frames,
+            correlations={"schema_version": "nvim-pilot-correlation/v1", "records": missing_records},
+        )
+        proc = run_cli("trace", "validate", missing)
+        data = parse_json(proc) or {}
+        self.check("V26e", "missing/frozen frames and unlinked records validate as partial",
+                   proc.returncode == 4 and data.get("valid") is True and data.get("partial") is True,
+                   (proc.stdout + proc.stderr).strip()[:300])
+        gaps_path = self.work / "correlation-gaps.html"
+        proc = run_cli("trace", "export", missing, "--output", gaps_path)
+        gaps_html = gaps_path.read_text(encoding="utf-8") if gaps_path.is_file() else ""
+        self.check("V26f", "viewer shows explicit correlation gaps without time guessing",
+                   proc.returncode == 4 and "correlation_frame_gap" in gaps_html
+                   and "correlation_event_gap" in gaps_html
+                   and "correlation_unlinked" in gaps_html
+                   and "Linked frame missing" in gaps_html
+                   and "frame_frozen" in gaps_html,
+                   (proc.stdout + proc.stderr).strip()[:300])
+
+        # Forged and cross-experiment references are rejected.
+        forged_cases = [
+            ("experiment", {**record, "experiment_id": "exp-other"}),
+            ("frame", {**record, "frame_id": "other-exp-frame"}),
+            ("evidence", {**record, "evidence_ids": ["missing-evidence"]}),
+            ("field", {**record, "raw_config": "SENTINEL-CONFIG"}),
+        ]
+        forged_frames = dict(base_frames)
+        forged_frames["other-exp-frame"] = dict(base_frames["f2"], id="other-exp-frame", experiment_id="exp-other")
+        for label, broken in forged_cases:
+            bad = make_archive(
+                self.work / f"correlation-bad-{label}.trace.zip",
+                schema_version="1.1",
+                experiment_id="exp-1",
+                frames=forged_frames,
+                correlations={"schema_version": "nvim-pilot-correlation/v1", "records": [broken]},
+            )
+            proc = run_cli("trace", "validate", bad)
+            combined = (proc.stdout + proc.stderr).lower()
+            self.check(f"V26g-{label}", f"forged correlation rejected ({label})",
+                       proc.returncode == 3 and ("another experiment" in combined or "missing evidence" in combined or "unsupported field" in combined),
+                       (proc.stdout + proc.stderr).strip()[:300])
+        bad_schema = make_archive(
+            self.work / "correlation-schema.trace.zip",
+            schema_version="1.1",
+            experiment_id="exp-1",
+            frames=base_frames,
+            correlations={"schema_version": "nvim-pilot-correlation/v99", "records": [record]},
+        )
+        proc = run_cli("trace", "validate", bad_schema)
+        self.check("V26h", "unknown correlation schema rejected",
+                   proc.returncode == 3 and "schema_version" in (proc.stdout + proc.stderr).lower(),
+                   (proc.stdout + proc.stderr).strip()[:300])
+        sential_record = {**record, "request_id": "req-sentinel", "raw_config": "SENTINEL-CONFIG"}
+        sential_archive = make_archive(
+            self.work / "correlation-sentinel.trace.zip",
+            schema_version="1.1",
+            experiment_id="exp-1",
+            frames=base_frames,
+            correlations={"schema_version": "nvim-pilot-correlation/v1", "records": [sential_record]},
+        )
+        proc = run_cli("trace", "validate", sential_archive)
+        self.check("V26i", "forged archive carrying extra sensitive fields never exports",
+                   proc.returncode == 3 and "SENTINEL-CONFIG" not in proc.stdout,
+                   (proc.stdout + proc.stderr).strip()[:300])
 
     def case_output_conflict(self):
         archive = make_archive(self.work / "conflict.trace.zip")
