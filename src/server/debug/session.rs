@@ -215,6 +215,8 @@ pub struct DebugSession {
     /// Experiment identifiers destroyed in this session, used to report a
     /// closed experiment without leaking other sessions' identifiers.
     closed_sandboxes: DashMap<String, ()>,
+    /// Managed iteration idempotency records and per-target locks.
+    pub cockpit: super::cockpit::CockpitRegistry,
 }
 
 impl Drop for DebugSession {
@@ -294,6 +296,7 @@ impl DebugSession {
             artifacts: Arc::new(ArtifactStore::new(session_id_for_artifacts.clone())),
             media: Arc::new(MediaStore::new(session_id_for_artifacts)),
             closed_sandboxes: DashMap::new(),
+            cockpit: super::cockpit::CockpitRegistry::new(),
         });
 
         // The reaper only keeps a weak reference, so it ends with the session.

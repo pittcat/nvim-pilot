@@ -1458,6 +1458,44 @@ hidden from `tools/list` and direct calls return `tool_group_denied`.
     and the validated `nvim-forge/v1` payload; failures never retry
     automatically
 
+## Managed Cockpit Iteration
+
+- **`cockpit`**: Inspect and verify one managed Cockpit target inside a
+  session-owned managed experiment
+  - Parameters: `action` (status, run, events, resources, iterate);
+    `experiment_id`; `target`; `run_id`; `request_id`; `marker`;
+    `visible_marker`; `base_run_id`; `timeout_ms`; `after_seq`; `kind`;
+    `limit`
+  - `status` returns initialized/enabled/shutdown flags, per-target state,
+    generation, revision, `last_run_id`, watch flags, active resource count
+    and last failure (root paths are not returned), plus run count, event
+    seq and blackbox summary. `run` returns the exact `runs.get` record for
+    `run_id`. `events` is a bounded query on `after_seq`, `kind` and
+    `limit`. `resources` returns the independent resource snapshot for a
+    target
+  - `iterate` performs one operation: it validates the target and optional
+    `base_run_id` baseline (stale baselines return `stale_baseline` without
+    reloading), submits exactly one managed reload, waits up to
+    `timeout_ms` (default 5000, maximum 30000) for that run's terminal
+    record, requires terminal status ok (recovered old revisions,
+    precheck failures and restart-required fail), records the resource diff,
+    checks the target's `snapshot()` business probe for `marker`, and when
+    `visible_marker` is provided asserts it on one newly produced UI frame
+    using a same-frame `screen_assert`. Old frames containing the same text
+    do not satisfy the new marker
+  - Results include `verdict` (passed/failed), `reasons`, `request_id`,
+    `batch_digest`, `base_run_id`, run record (generation/revision/status),
+    run counts before/after, `resource_diff`, business probe snapshot, UI
+    frame evidence and an `evidence` object joining `run_id`, `generation`,
+    `revision`, `frame_id` and the event `seq` range
+  - Idempotency: records are keyed by experiment, target and `request_id`.
+    Resending the same id with identical parameters returns the recorded
+    result (`deduplicated: true`) without another reload; changing
+    parameters returns `request_conflict`; a concurrent request returns
+    `request_in_progress` or `target_busy`; expired or evicted records
+    return `request_expired` and are never replayed. Experiments are
+    session-scoped (`unknown_experiment` for other sessions)
+
 ## Dynamic tools
 
 Tools registered from Neovim Lua are listed next to the built-in tools. They

@@ -46,3 +46,10 @@ pub enum ServerError {
     #[error("Server error: {0}")]
     Server(String),
 }
+
+/// Explicit CLI managed dev mode (`nvim-pilot dev --managed ...`).
+pub async fn server_managed_dev(
+    args: &[std::ffi::OsString],
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    server::debug::cockpit::run_managed_dev_cli(args).await
+}

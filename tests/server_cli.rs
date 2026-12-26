@@ -521,3 +521,37 @@ fn version_and_help_use_the_new_package_identity() {
         "service options must not be accepted with management commands"
     );
 }
+
+#[test]
+fn managed_dev_flag_selects_pilot_mode_while_default_dev_stays_forge() {
+    let managed = Command::new(binary())
+        .args(["dev", "--managed"])
+        .output()
+        .expect("run dev --managed");
+    assert!(!managed.status.success());
+    let stderr = String::from_utf8_lossy(&managed.stderr);
+    assert!(
+        stderr.contains("managed dev requires --project"),
+        "managed dev did not select Pilot mode: {stderr}"
+    );
+
+    let default = Command::new(binary())
+        .args(["dev", "--help"])
+        .output()
+        .expect("run dev --help");
+    assert!(
+        default.status.success(),
+        "default dev help failed: {}",
+        String::from_utf8_lossy(&default.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&default.stdout);
+    assert!(
+        stdout.contains("nvim-forge dev")
+            || stdout.contains("isolated Neovim development instance"),
+        "default dev left Forge route: {stdout}"
+    );
+    assert!(
+        !stdout.contains("--managed"),
+        "default dev must not advertise Pilot managed options: {stdout}"
+    );
+}

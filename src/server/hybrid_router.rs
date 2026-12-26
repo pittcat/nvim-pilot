@@ -489,6 +489,7 @@ impl HybridToolRouter {
                 | "theme_get_screen"
                 | "theme_check_contrast"
                 | "project"
+                | "cockpit"
         ) {
             return result.map(attach_structured_content);
         }

@@ -10,6 +10,7 @@ pub mod agent_tty;
 pub mod artifacts;
 pub mod bisect;
 pub mod breakpoint;
+pub mod cockpit;
 pub mod health;
 pub mod live;
 pub mod profile;

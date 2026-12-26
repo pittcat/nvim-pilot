@@ -462,7 +462,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             Commands::Templates(args) => run_forge("templates", args).await?,
             Commands::Sync(args) => run_forge("sync", args).await?,
             Commands::Doctor(args) => run_forge("doctor", args).await?,
-            Commands::Dev(args) => run_forge("dev", args).await?,
+            Commands::Dev(args) => {
+                if args
+                    .args
+                    .iter()
+                    .any(|arg| arg.to_str() == Some("--managed"))
+                {
+                    nvim_pilot::server_managed_dev(&args.args).await?;
+                } else {
+                    run_forge("dev", args).await?
+                }
+            }
             Commands::Test(args) => run_forge("test", args).await?,
             Commands::Verify(args) => run_forge("verify", args).await?,
             Commands::Docs(args) => run_forge("docs", args).await?,

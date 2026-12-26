@@ -1650,6 +1650,7 @@ pub fn build_tool_router() -> ToolRouter<NvimPilotServer> {
     router.merge(crate::server::diagnosis::build_diagnosis_tool_router());
     router.merge(crate::server::reduction::build_reduction_tool_router());
     router.merge(crate::server::forge::build_forge_tool_router());
+    router.merge(crate::server::debug::cockpit::build_cockpit_tool_router());
     router
 }
 
