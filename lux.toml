@@ -1,0 +1,24 @@
+package = "nvim-cockpit"
+version = "0.1.0"
+lua = ">=5.1"
+
+[description]
+summary = "nvim-cockpit — Neovim plugin with setup, one user command, status API, checkhealth and mini.test unit/integration/UI tests"
+maintainer = "nvim-cockpit contributors"
+license = "MIT"
+
+# Replace OWNER with your repository owner before publishing a rockspec.
+[source]
+url = "https://github.com/OWNER/nvim-cockpit/archive/refs/tags/$(REF).tar.gz"
+dev = "git+https://github.com/OWNER/nvim-cockpit.git"
+
+[build]
+type = "builtin"
+
+[build.modules]
+"nvim_cockpit" = "lua/nvim_cockpit/init.lua"
+"nvim_cockpit.config" = "lua/nvim_cockpit/config.lua"
+"nvim_cockpit.health" = "lua/nvim_cockpit/health.lua"
+
+[test_dependencies]
+mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }

@@ -1,0 +1,91 @@
+*nvim_cockpit.txt*                         nvim-cockpit documentation
+
+==============================================================================
+CONTENTS                                             *nvim_cockpit-contents*
+
+1. Overview ......................................... |nvim_cockpit-overview|
+2. Setup ............................................ |nvim_cockpit-setup|
+3. Commands ......................................... |nvim_cockpit-commands|
+4. Functions ........................................ |nvim_cockpit-functions|
+5. Health check ..................................... |nvim_cockpit-health|
+6. Installation and verification ..................... |nvim_cockpit-install|
+
+==============================================================================
+1. Overview                                             *nvim_cockpit-overview*
+
+nvim-cockpit is a Neovim plugin generated with template `basic`.
+Requires Neovim >= 0.10.0 (LuaJIT / Lua 5.1 ABI).
+
+Lua namespace: `nvim_cockpit`
+User command: `:NvimCockpitStatus`
+
+==============================================================================
+2. Setup                                                 *nvim_cockpit-setup*
+
+`require("nvim_cockpit").setup(opts)`
+
+Options (all optional; defaults are shown):
+
+- `enabled` (boolean, default `true`)
+- `prefix` (string, default `"nvim_cockpit"`)
+
+Unknown keys and wrong value types raise an error and leave the previous
+configuration unchanged. Calling setup repeatedly is safe (idempotent).
+
+Example:
+>lua
+  require("nvim_cockpit").setup({ enabled = true, prefix = "nvim_cockpit" })
+<
+==============================================================================
+3. Commands                                           *nvim_cockpit-commands*
+
+:NvimCockpitStatus                                            *:NvimCockpitStatus*
+  Lazily requires the module and reports the current status via `vim.notify`.
+
+==============================================================================
+4. Functions                                         *nvim_cockpit-functions*
+
+`require("nvim_cockpit").setup(opts)` -> table
+  Validate and merge configuration, return the resolved config.
+
+`require("nvim_cockpit").status()` -> table
+  Return a snapshot `{ name, version, initialized, lua, config }`.
+
+`require("nvim_cockpit").show()` -> table
+  Notify the status lines and return the same snapshot.
+
+==============================================================================
+5. Health check                                         *nvim_cockpit-health*
+
+:checkhealth nvim_cockpit
+  Reports module load status, setup state, `vim.uv` availability and the Lua
+  runtime. Read-only.
+
+==============================================================================
+6. Installation and verification                      *nvim_cockpit-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository (and pinned
+`morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
+vim-plug declarations before `plug#end()`, and configure `setup(...)` after
+`plug#end()` for plugin templates. First use: run the generated user command and configuration. Consumers need
+only Neovim >= 0.10.0 (plus the pinned runtime dependency for tui).
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Release evidence: capture both managers' git reports
+and run `scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:
