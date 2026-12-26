@@ -1649,6 +1649,7 @@ pub fn build_tool_router() -> ToolRouter<NvimPilotServer> {
     router.merge(crate::server::debug::tools::build_debug_tool_router());
     router.merge(crate::server::diagnosis::build_diagnosis_tool_router());
     router.merge(crate::server::reduction::build_reduction_tool_router());
+    router.merge(crate::server::forge::build_forge_tool_router());
     router
 }
 
@@ -2293,6 +2294,22 @@ mod tests {
             "visual_evidence_incomplete",
             "recording",
             "recording_id",
+            "references/cli.md",
+            "references/templates.md",
+            "references/project-layout.md",
+            "references/dependencies.md",
+            "references/development.md",
+            "references/testing.md",
+            "references/mcp-integration.md",
+            "references/release.md",
+            "migration_differences",
+            "data.conflicts",
+            "scripts/test.lua",
+            "scripts/dev.lua",
+            "tests/scenarios/",
+            "tests/scenarios/panel.md",
+            "tests/scenarios/stream.md",
+            "lux.toml",
         ]
         .into_iter()
         .collect();

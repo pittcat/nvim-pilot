@@ -488,6 +488,7 @@ impl HybridToolRouter {
                 | "theme_inspect_region"
                 | "theme_get_screen"
                 | "theme_check_contrast"
+                | "project"
         ) {
             return result.map(attach_structured_content);
         }

@@ -341,6 +341,8 @@ pub struct NvimPilotServer {
     pub tool_groups: Vec<String>,
     /// Monitored execution records private to this service session.
     pub execution: Arc<ExecutionRegistry>,
+    /// Plan-confirmed bounded Forge project operations private to this session.
+    pub forge_projects: Arc<crate::server::forge::ForgeProjectRegistry>,
     /// Per-target async locks serializing install/replacement, so a stale
     /// connect attempt can never overwrite a newer generation.
     connect_locks: Arc<DashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -377,6 +379,7 @@ impl NvimPilotServer {
             reduction: Arc::new(ReductionRegistry::new()),
             tool_groups: Vec::new(),
             execution: Arc::new(ExecutionRegistry::new()),
+            forge_projects: Arc::new(crate::server::forge::ForgeProjectRegistry::new()),
             connect_locks: Arc::new(DashMap::new()),
             startup: None,
             auto_recovery: Arc::new(AutoRecovery {
@@ -415,7 +418,8 @@ impl NvimPilotServer {
         }
         matches!(
             name,
-            "get_targets"
+            "project"
+                | "get_targets"
                 | "list_instances"
                 | "inspect_instance"
                 | "resolve_instance"

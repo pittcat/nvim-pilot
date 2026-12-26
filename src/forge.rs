@@ -448,12 +448,14 @@ async fn wait_for_exit(
     }
 }
 
-/// Run a routed Forge command from the CLI.
-///
-/// Interactive `dev` and human-mode commands inherit stdio and return the
-/// child's exit code. Machine mode (`--json`) validates a single bounded JSON
-/// document before writing it to stdout.
-pub async fn run_cli(command: &str, args: &[OsString]) -> Result<(), ForgeBridgeError> {
+/// Outcome of a machine-mode Forge invocation.
+#[derive(Debug, Clone)]
+pub struct ForgeJsonOutcome {
+    pub payload: Value,
+    pub exit_code: i32,
+}
+
+async fn prepare(command: &str) -> Result<(PathBuf, PathBuf), ForgeBridgeError> {
     if !ROUTED_COMMANDS.contains(&command) {
         return Err(ForgeBridgeError::new(
             "unknown_command",
@@ -464,39 +466,32 @@ pub async fn run_cli(command: &str, args: &[OsString]) -> Result<(), ForgeBridge
     refuse_reentrant_route()?;
     let forge_root = resolve_forge_root()?;
     let uv = resolve_uv().await?;
-    let json_mode = command != "dev" && args.iter().any(|arg| arg == OsStr::new("--json"));
+    Ok((forge_root, uv))
+}
 
-    if command == "dev" || !json_mode {
-        let mut cmd = build_command(&uv, &forge_root, command, args);
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit());
-        isolate_process_group(&mut cmd);
-        let child = cmd.spawn().map_err(|error| {
-            ForgeBridgeError::new(
-                "spawn_failed",
-                format!("failed to spawn nvim-forge {command}: {error}"),
-                3,
-            )
-        })?;
-        let timeout = if command == "dev" {
-            None
-        } else {
-            machine_timeout()
-        };
-        let status = wait_for_exit(child, timeout).await?;
-        let code = status.code().unwrap_or(1);
-        if code != 0 {
-            return Err(ForgeBridgeError::new(
-                "command_failed",
-                format!("nvim-forge {command} exited with status {code}"),
-                normalize_exit_code(code),
-            ));
-        }
-        return Ok(());
+/// Run one routed Forge command in machine mode and return its validated
+/// `nvim-forge/v1` payload without printing it. `cwd` selects the project
+/// context (defaults to the process working directory).
+pub async fn run_json(
+    command: &str,
+    args: &[OsString],
+    cwd: Option<&Path>,
+) -> Result<ForgeJsonOutcome, ForgeBridgeError> {
+    let (forge_root, uv) = prepare(command).await?;
+    execute_json(command, args, cwd, &forge_root, &uv).await
+}
+
+async fn execute_json(
+    command: &str,
+    args: &[OsString],
+    cwd: Option<&Path>,
+    forge_root: &Path,
+    uv: &Path,
+) -> Result<ForgeJsonOutcome, ForgeBridgeError> {
+    let mut cmd = build_command(uv, forge_root, command, args);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
     }
-
-    let mut cmd = build_command(&uv, &forge_root, command, args);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -586,10 +581,62 @@ pub async fn run_cli(command: &str, args: &[OsString]) -> Result<(), ForgeBridge
         )
         .with_hint("No retry was attempted; inspect the project state read-only before retrying")
     })?;
-    validate_payload(command, &parsed, status.code().unwrap_or(1))?;
-    println!("{}", text.trim());
-    let code = status.code().unwrap_or(1);
-    if code != 0 || parsed.get("status").and_then(Value::as_str) == Some("error") {
+    let exit_code = status.code().unwrap_or(1);
+    validate_payload(command, &parsed, exit_code)?;
+    Ok(ForgeJsonOutcome {
+        payload: parsed,
+        exit_code,
+    })
+}
+
+/// Run a routed Forge command from the CLI.
+///
+/// Interactive `dev` and human-mode commands inherit stdio and return the
+/// child's exit code. Machine mode (`--json`) validates a single bounded JSON
+/// document before writing it to stdout.
+pub async fn run_cli(command: &str, args: &[OsString]) -> Result<(), ForgeBridgeError> {
+    let json_mode = command != "dev" && args.iter().any(|arg| arg == OsStr::new("--json"));
+
+    if command == "dev" || !json_mode {
+        let (forge_root, uv) = prepare(command).await?;
+        let mut cmd = build_command(&uv, &forge_root, command, args);
+        cmd.stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        isolate_process_group(&mut cmd);
+        let child = cmd.spawn().map_err(|error| {
+            ForgeBridgeError::new(
+                "spawn_failed",
+                format!("failed to spawn nvim-forge {command}: {error}"),
+                3,
+            )
+        })?;
+        let timeout = if command == "dev" {
+            None
+        } else {
+            machine_timeout()
+        };
+        let status = wait_for_exit(child, timeout).await?;
+        let code = status.code().unwrap_or(1);
+        if code != 0 {
+            return Err(ForgeBridgeError::new(
+                "command_failed",
+                format!("nvim-forge {command} exited with status {code}"),
+                normalize_exit_code(code),
+            ));
+        }
+        return Ok(());
+    }
+
+    let outcome = run_json(command, args, None).await?;
+    println!(
+        "{}",
+        serde_json::to_string(&outcome.payload).map_err(|error| {
+            ForgeBridgeError::new("invalid_json", format!("serialize output: {error}"), 1)
+        })?
+    );
+    let code = outcome.exit_code;
+    if code != 0 || outcome.payload.get("status").and_then(Value::as_str) == Some("error") {
         let exit = if code == 0 { 1 } else { code };
         return Err(ForgeBridgeError::new(
             "command_failed",

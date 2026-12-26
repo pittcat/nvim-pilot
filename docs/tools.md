@@ -1411,6 +1411,39 @@ replaced connection is rejected. Under `--tool-group diagnostics`, tools
 outside the fixed diagnostics allowlist, including the theme tools, are
 hidden from `tools/list` and direct calls return `tool_group_denied`.
 
+
+## Project Operations
+
+- **`project`**: Bounded `nvim-forge` project operations with a plan/apply
+  authorization gate
+  - Parameters: `action` (templates, doctor, plan, apply); `operation` (new,
+    init, sync, test, verify; required for plan); `target` (parent for new,
+    project directory for init/sync/test/verify, optional directory for
+    doctor); `name`, `template`, `no_mcp`, `managed` (new/init); `suite`
+    (smoke, unit, integration, ui, all); `manager` (lazy, vim-plug, all);
+    `source` (local only); `lua_version` (5.1 only); `plan_id` and
+    `plan_digest` (required for apply)
+  - `templates` and `doctor` are read-only discovery calls. `plan` validates
+    the operation without writing or running project code and returns
+    `plan_id`, `plan_digest`, the canonical root, normalized params,
+    `read_scope`, `write_scope`, a `network` allowance summary and an
+    `execution_risk` summary (`writes_files`, `dependency_sync` or
+    `executes_project_code`)
+  - `apply` accepts only `plan_id` and `plan_digest`, binds the plan to this
+    server session, re-verifies the target symlink chain/inode fingerprint and
+    consumes the plan before executing once in the target directory. Changed
+    parameters (`plan_params_changed`), a stale target (`plan_stale`), wrong
+    digest, cross-session plans, unknown plans and already-applied plans are
+    refused before any write
+  - `test` and `verify` execute project code and are marked as such; `verify`
+    is limited to `source=local`. Arbitrary shell commands, `dev`, `docs`,
+    `build`, `publish`, `bootstrap`, `skill` and `check` are never exposed
+  - Under the `diagnostics` tool group only `templates`, `doctor` and `plan`
+    are accepted; `apply` is refused with `tool_group_restricted`
+  - Returns structured content with `ok`, `action`, `operation`, `exit_code`
+    and the validated `nvim-forge/v1` payload; failures never retry
+    automatically
+
 ## Dynamic tools
 
 Tools registered from Neovim Lua are listed next to the built-in tools. They
