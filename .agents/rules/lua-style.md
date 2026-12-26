@@ -7,7 +7,7 @@
   (`& | ~ << >>`), no `goto`-dependent control flow, no `table.unpack`
   (use `unpack` if needed), no `utf8` stdlib assumptions.
 - Use `vim.uv` (not deprecated `vim.loop`) for libuv access. Target
-  Neovim >= 0.10.0.
+  Neovim >= 0.13.0.
 - Do not depend on `nvim-forge`, Python or uv at plugin runtime.
 
 ## Formatting and structure

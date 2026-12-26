@@ -51,10 +51,10 @@ Python, uv or nvim-forge.
 
 ## Runtime environment and capabilities
 
-- **Neovim >= 0.10.0** with LuaJIT (Lua 5.1 ABI).
-- **Runtime Lua dependencies:** No runtime Lua dependencies. `mini.nvim` is a test-only dependency (never shipped to consumers).
+- **Neovim >= 0.13.0** with LuaJIT (Lua 5.1 ABI).
+- **Runtime Lua dependencies:** `rxlua` 0.0.3-1 (`rx`) for the event adapter; installed with Lux via `lx sync --lua-version 5.1` or resolved from the generated rockspec. `mini.nvim` is a test-only dependency (never shipped to consumers).
 - **What you can do:** Configure `setup`, run `:NvimCockpitStatus` to show status via `vim.notify`, inspect `require("nvim_cockpit").status()`, and run `:checkhealth nvim_cockpit`.
-- **Distribution:** Git/pack and LuaRocks-style rockspec installation are supported.
+- **Distribution:** Git/pack and LuaRocks-style rockspec installation are supported; consumers need `rxlua` 0.0.3-1 available on `package.path`.
 
 Consumers never need Python, uv, nvim-forge or `mini.test`. Code, config and
 starter verification are self-contained in the repository; Forge is only a
@@ -271,7 +271,7 @@ CI example (generated project, no Forge):
 
 ## Requirements
 
-- Neovim >= 0.10.0 with LuaJIT (Lua 5.1 ABI).
+- Neovim >= 0.13.0 with LuaJIT (Lua 5.1 ABI).
 - Lux (`lx`) for developer dependency management (and for LuaRocks packages at
   release time). A dependency-free `basic` plugin loads from a plain Git
   checkout without running `lx`.

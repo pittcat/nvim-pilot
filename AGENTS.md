@@ -7,7 +7,7 @@ assume a client auto-discovers rules or that a global skill is installed.
 ## Project goal
 
 nvim-cockpit is a Neovim plugin generated from template `basic`.
-It targets Neovim >= 0.10.0 (LuaJIT / Lua 5.1 ABI) and exposes:
+It targets Neovim >= 0.13.0 (LuaJIT / Lua 5.1 ABI) and exposes:
 
 - Lua module `nvim_cockpit` (`lua/nvim_cockpit/init.lua`) with
   `setup(opts)`, `status()` and `show()`.

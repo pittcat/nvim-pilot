@@ -14,7 +14,8 @@ CONTENTS                                             *nvim_cockpit-contents*
 1. Overview                                             *nvim_cockpit-overview*
 
 nvim-cockpit is a Neovim plugin generated with template `basic`.
-Requires Neovim >= 0.10.0 (LuaJIT / Lua 5.1 ABI).
+Requires Neovim >= 0.13.0 (LuaJIT / Lua 5.1 ABI).
+Runtime Lua dependency: rxlua 0.0.3-1 (module `rx`), synchronized with Lux.
 
 Lua namespace: `nvim_cockpit`
 User command: `:NvimCockpitStatus`
@@ -69,7 +70,7 @@ replace `OWNER` and version references, declare the repository (and pinned
 `morph.nvim` v0.2.4 for tui) with lazy's `main` plus triggering `cmd` or with
 vim-plug declarations before `plug#end()`, and configure `setup(...)` after
 `plug#end()` for plugin templates. First use: run the generated user command and configuration. Consumers need
-only Neovim >= 0.10.0 (plus the pinned runtime dependency for tui).
+only Neovim >= 0.13.0 (plus the pinned runtime dependency for tui).
 
 Author verification works without nvim-forge:
 

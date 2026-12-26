@@ -22,3 +22,6 @@ type = "builtin"
 
 [test_dependencies]
 mini-nvim = { git = "github:echasnovski/mini.nvim", version = "v0.18.0" }
+
+[dependencies]
+rxlua = "==0.0.3"
