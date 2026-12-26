@@ -55,13 +55,18 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
     卸载后新进程无 `:NvimCockpitStatus`/`:Cockpit` 且 `require` 失败。
     原始报告 `docs/reports/d01-consumer-check.json`。
   - **D03 构建/安装验证**：隔离 tagged 副本中 `nvim-forge build --verify-install`
-    通过（`docs/reports/forge-build-d03.json`）；`scripts/d03_check.lua`
-    从 dist 产物在独立 Lua 5.1 树 `luarocks make` 安装：`rxlua 0.0.3` 自动
-    解析，Lua 模块与 `rx` 均来自安装树，无 `mini.nvim`；源码归档含
-    `plugin/`、`doc/`、`LICENSE`（20 文件，不含 tests/fixtures）；配套
-    runtimepath 目录提供入口/帮助/许可证，干净 Neovim 中命令、帮助
-    (`:help nvim_cockpit`) 与 RxLua 流均通过
-    （`docs/reports/d03-build-install.json`）。
+    此前在 `2321f2a` 通过；最终提交的隔离 `nvim-forge build` 产出 2 个
+    artifacts（该次调用的 `verify_install` 因上游 rxlua 源站瞬时抓取超时
+    标为 skipped，不作为通过依据）。`scripts/d03_check.lua` 对最终 artifacts
+    在独立 Lua 5.1 树 `luarocks make` 安装成功：`rxlua 0.0.3` 自动解析，
+    Lua 模块与 `rx` 均来自安装树，无 `mini.nvim`；源码归档含 `plugin/`、
+    `doc/`、`LICENSE`（20 文件，不含 tests/fixtures）；配套 runtimepath
+    目录提供入口/帮助/许可证，干净 Neovim 中命令、帮助 (`:help nvim_cockpit`)
+    与 RxLua 流均通过（`docs/reports/d03-build-install.json`）。
+    `nvim-forge publish --dry-run` 与 `--execute --confirm` 已执行本地发布
+    计划校验：`luarocks_publishable=true`、无外部动作（Forge 明确禁用真实
+    上传；ready=no 仅因非 strict `--release` 构建，发布前仍需确认真实
+    owner/源码地址/标签；见 `publish-dry-run.json`、`publish-plan.json`）。
   - **性能**：100 次采样见下表；原始 `docs/reports/performance.json`。
   - **静态检查/文档**：`nvim-forge fmt --check`（47 文件）、
     `nvim-forge docs --check`、`nvim-forge check --json`（16 passed，
@@ -72,26 +77,26 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
     （SSH 本地内网主机）0.13.0 均通过 smoke 与 72/72 全套测试；最新稳定版
     查询结果为 v0.13.0，与最低版本相同，每平台只执行一次。详见
     `docs/reports/platform-matrix.md`、`linux-0.13.0-all.json` 等。
-  - **Forge 管理器验证**：在代码提交 `2321f2a` 上
+  - **Forge 管理器验证**：在代码提交 `7da0ce2` 上
     `nvim-forge verify --manager all --source local` 与 `--source git`
     均为 lazy/vim-plug passed，cleanup passed；将 forge 包装报告中的原始
     `nvim-forge.verify/v1` 数据保存为 `verify-git-raw.json` 后，
-    `scripts/verify.lua --gate --expected-commit 2321f2a…` 返回 passed
+    `scripts/verify.lua --gate --expected-commit 7da0ce2…` 返回 passed
     （`verify-gate.json`）。`verify-git.json` 中两管理器
-    `commit=2321f2aa58a22d49dec0873991d6cb8f00149928`。
+    `commit=7da0ce22ca4f1d4921109d8ae214f8a80a8429ac`。
 
 ### 性能原始结果（macOS 0.13.0，预热 10 次后采样 100 次）
 
 | 指标 | 中位数 | P95 | 最大 | 目标 | 结果 |
 |---|---:|---:|---:|---:|---|
-| 小样例 reload（不含防抖） | 2.570 ms | 3.025 ms | 3.622 ms | P95 ≤ 100 ms | 通过 |
-| 空白目标 reload 基线 | 0.255 ms | 0.378 ms | 0.794 ms | — | 参考 |
-| 最后保存到可见刷新（含 200ms 防抖） | 208.884 ms | 215.754 ms | 219.033 ms | P95 ≤ 350 ms | 通过 |
+| 小样例 reload（不含防抖） | 2.511 ms | 3.065 ms | 3.532 ms | P95 ≤ 100 ms | 通过 |
+| 空白目标 reload 基线 | 0.228 ms | 0.310 ms | 0.409 ms | — | 参考 |
+| 最后保存到可见刷新（含 200ms 防抖） | 207.811 ms | 212.527 ms | 215.719 ms | P95 ≤ 350 ms | 通过 |
 | 未监听/面板关闭空闲 1000ms 新建插件 timer | — | 0 | — | 无周期轮询 | 通过（0 个，scheduler pending=0） |
 
 十轮打满 5000 条黑匣子缓冲后的 GC 堆（KB）：
-`5787.47, 5920.64, 5938.93, 5938.95, 5938.95, 5938.98, 5938.98, 5938.98, 5938.98, 5939.04`。
-第 3 轮起稳定在约 5939 KB（首末差 151.57 KB 为首轮填充），未持续增长。
+`5499.25, 5632.32, 5644.67, 5644.68, 5646.81, 5646.84, 5646.84, 5646.84, 5646.84, 5646.91`。
+第 3 轮起稳定在约 5647 KB（首末差 147.66 KB 为首轮填充），未持续增长。
 基准过程中发现并修复了环形缓冲淘汰槽保留旧引用与超大事件截断可能丢失
 信封字段的问题，并加入回归断言。
 
@@ -102,10 +107,13 @@ sha256 `c2d8998469a0…`，LuaRocks `3.13.0`。
 - **P1 候选能力**（外部编辑器文件监听、模块依赖图、Pilot 专用结构化
   action 适配器）：未实现，计划中列为 P1/后续；Pilot 通过公共 API 调用，
   未私改 `.trace.zip`。
-- **真实远端发布**：按计划 §10 “开发计划不包含对外发布操作”不进行外部
-  上传；`lux.toml` 中 `OWNER` 占位符保留，D03 在隔离临时副本中以本地
-  owner/标签执行构建、安装验证及 publish dry-run/计划验证，未提交生成
-  rockspec 到仓库根目录。发布前仍需用户确认真实所有者与干净标签。
+- **真实远端发布（范围外）**：计划 §10 明确“开发计划不包含对外发布操作”，
+  Forge `publish --execute --confirm` 也明确不执行外部动作；已执行
+  `publish --dry-run` 与 `--execute --confirm` 本地发布计划校验（无上传、
+  无网络发布请求），结果 `luarocks_publishable=true`，ready=no 仅因隔离
+  副本不是 strict `--release` 构建且未确认真实 owner/标签。`lux.toml` 中
+  `OWNER` 占位符保留，未提交生成 rockspec 到仓库根目录；正式发布仍需用户
+  确认真实源码地址并打干净标签。
 
 ### 已知限制与说明
 
@@ -192,12 +200,12 @@ nvim --headless --clean -u tests/minimal_init.lua \
 `d01-consumer-check.json`、`d03-build-install.json`、`performance.json`、
 `docs-check.txt`、`selene.txt`、`linux-0.13.0-all.json`、
 `linux-0.13.0-smoke.txt`、`linux-0.13.0-platform.txt`、`pilot-p01-p02.md`、
-`platform-matrix.md`。
-代码验证提交：`2321f2aa58a22d49dec0873991d6cb8f00149928`；本报告及
+`platform-matrix.md`、`publish-dry-run.json`、`publish-plan.json`。
+代码验证提交：`7da0ce22ca4f1d4921109d8ae214f8a80a8429ac`；本报告及
 `docs/reports/` 的最终整理提交仅含文档/报告更新，不改变运行时代码。
 
 ## 5. 阻塞/失败记录
 
-无未解决的代码失败。未执行的外部动作为真实远端发布（计划 §10 明确
-不包含对外发布操作；已提供本地发布计划验证），P1 能力保持后续范围；
-其余验收项均通过。
+无未解决的代码失败。真实远端上传按计划 §10 与 Forge 设计保持禁用
+（已提供本地发布计划/dry-run 验证），P1 能力保持后续范围；其余验收项
+均通过。

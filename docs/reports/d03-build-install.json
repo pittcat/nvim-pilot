@@ -1,53 +1,45 @@
 {
+    "clean_neovim": {
+        "stderr": "",
+        "exit_code": 0,
+        "result": {
+            "rx_source": "@/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/tree/share/lua/5.1/rx.lua",
+            "help_ok": true,
+            "plugin_entry": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/runtime/nvim-cockpit/plugin/nvim_cockpit.lua",
+            "help_buffer": "/private/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/runtime/nvim-cockpit/doc/nvim_cockpit.txt",
+            "doc_file": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/runtime/nvim-cockpit/doc/nvim_cockpit.txt",
+            "commands": {
+                "Cockpit": true,
+                "NvimCockpitStatus": true
+            },
+            "license_file": true,
+            "help_error": "",
+            "setup_source": "@/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/tree/share/lua/5.1/nvim_cockpit/init.lua",
+            "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/tree/share/lua/5.1/rx.lua",
+            "status_message": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: available 0.0.3-1",
+            "stream_ok": true
+        }
+    },
     "rockspec": {
         "sha256": "3d9d8af5d0649bc6bec1375f62f4d155cbbbd2c3479fd13bf4f99e3d5b8389eb",
-        "module_count": 15,
         "path": "/tmp/d03_final/repo/dist/nvim-cockpit-0.1.0-1.rockspec",
-        "dependencies": "\n\t\"lua>=5.1\",\n\t\"rxlua==0.0.3\",\n"
+        "dependencies": "\n\t\"lua>=5.1\",\n\t\"rxlua==0.0.3\",\n",
+        "module_count": 15
+    },
+    "protocol": "nvim-cockpit.d03/v1",
+    "cleanup": {
+        "work": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0",
+        "removed": true
     },
     "neovim": "0.13.0",
-    "archive": {
-        "has_help": true,
-        "has_fixtures": false,
-        "files": [
-            "LICENSE",
-            "README.md",
-            "doc/nvim_cockpit.txt",
-            "lua/nvim_cockpit/blackbox.lua",
-            "lua/nvim_cockpit/config.lua",
-            "lua/nvim_cockpit/events.lua",
-            "lua/nvim_cockpit/export.lua",
-            "lua/nvim_cockpit/health.lua",
-            "lua/nvim_cockpit/init.lua",
-            "lua/nvim_cockpit/reload.lua",
-            "lua/nvim_cockpit/resources.lua",
-            "lua/nvim_cockpit/ring.lua",
-            "lua/nvim_cockpit/runs.lua",
-            "lua/nvim_cockpit/scheduler.lua",
-            "lua/nvim_cockpit/scope.lua",
-            "lua/nvim_cockpit/targets.lua",
-            "lua/nvim_cockpit/ui/jump.lua",
-            "lua/nvim_cockpit/ui/panel.lua",
-            "lua/nvim_cockpit/util.lua",
-            "plugin/nvim_cockpit.lua"
-        ],
-        "extract_exit": 0,
-        "has_license": true,
-        "has_tests": false,
-        "path": "/tmp/d03_final/repo/dist/nvim-cockpit-0.1.0.tar.gz",
-        "has_plugin_entry": true
-    },
+    "dist": "/tmp/d03_final/repo/dist",
     "install": {
-        "mini_installed": false,
-        "companion_dir": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/runtime/nvim-cockpit",
-        "companion_plugin": true,
-        "companion_doc": true,
         "companion_license": true,
         "exit_code": 0,
-        "command": "luarocks --lua-version=5.1 make --tree /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/tree --deps-mode=all /tmp/d03_final/repo/dist/nvim-cockpit-0.1.0-1.rockspec",
-        "module_installed": true,
         "stderr_tail": "Cloning into 'RxLua'...\nNote: switching to 'f128b4844afd02740f423b66aa92b72c4efd8219'.\n\nYou are in 'detached HEAD' state. You can look around, make experimental\nchanges and commit them, and you can discard any commits you make in this\nstate without impacting any branches by switching back to a branch.\n\nIf you want to create a new branch to retain commits you create, you may\ndo so (now or later) by using -c with the switch command. Example:\n\n  git switch -c <new-branch-name>\n\nOr undo this operation with:\n\n  git switch -\n\nTurn off this advice by setting config variable advice.detachedHead to false\n\nNo existing manifest. Attempting to rebuild...\n",
-        "rxlua_auto_installed": true,
+        "module_installed": true,
+        "command": "luarocks --lua-version=5.1 make --tree /var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/tree --deps-mode=all /tmp/d03_final/repo/dist/nvim-cockpit-0.1.0-1.rockspec",
+        "plugin_in_rock_tree": false,
         "installed_files": [
             "lib/luarocks/rocks-5.1/manifest",
             "lib/luarocks/rocks-5.1/nvim-cockpit/0.1.0-1/doc/nvim_cockpit.txt",
@@ -135,35 +127,43 @@
             "share/lua/5.1/nvim_cockpit/util.lua",
             "share/lua/5.1/rx.lua"
         ],
-        "plugin_in_rock_tree": false,
         "doc_in_rock_tree": false,
-        "license_in_rock_tree": false
+        "license_in_rock_tree": false,
+        "mini_installed": false,
+        "companion_dir": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/cVCHdB/0/runtime/nvim-cockpit",
+        "companion_plugin": true,
+        "rxlua_auto_installed": true,
+        "companion_doc": true
     },
-    "cleanup": {
-        "removed": true,
-        "work": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0"
-    },
-    "dist": "/tmp/d03_final/repo/dist",
-    "clean_neovim": {
-        "result": {
-            "plugin_entry": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/runtime/nvim-cockpit/plugin/nvim_cockpit.lua",
-            "license_file": true,
-            "commands": {
-                "NvimCockpitStatus": true,
-                "Cockpit": true
-            },
-            "doc_file": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/runtime/nvim-cockpit/doc/nvim_cockpit.txt",
-            "setup_source": "@/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/tree/share/lua/5.1/nvim_cockpit/init.lua",
-            "status_message": "nvim-cockpit v0.1.0\ninitialized: true\nenabled: true\nlua: LuaJIT 2.1.1795877850\nprefix: nvim_cockpit\nneovim: 0.13.0 (>= 0.13.0: true)\ntargets: none\nrxlua: available 0.0.3-1",
-            "stream_ok": true,
-            "rx_source": "@/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/tree/share/lua/5.1/rx.lua",
-            "help_buffer": "/private/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/runtime/nvim-cockpit/doc/nvim_cockpit.txt",
-            "help_ok": true,
-            "rx_searchpath": "/var/folders/7y/2grn5mbd2db8q044ms_1kt_80000gn/T/nvim.pittcat/rub0JQ/0/tree/share/lua/5.1/rx.lua",
-            "help_error": ""
-        },
-        "exit_code": 0,
-        "stderr": ""
-    },
-    "protocol": "nvim-cockpit.d03/v1"
+    "archive": {
+        "has_fixtures": false,
+        "has_plugin_entry": true,
+        "has_tests": false,
+        "has_help": true,
+        "path": "/tmp/d03_final/repo/dist/nvim-cockpit-0.1.0.tar.gz",
+        "files": [
+            "LICENSE",
+            "README.md",
+            "doc/nvim_cockpit.txt",
+            "lua/nvim_cockpit/blackbox.lua",
+            "lua/nvim_cockpit/config.lua",
+            "lua/nvim_cockpit/events.lua",
+            "lua/nvim_cockpit/export.lua",
+            "lua/nvim_cockpit/health.lua",
+            "lua/nvim_cockpit/init.lua",
+            "lua/nvim_cockpit/reload.lua",
+            "lua/nvim_cockpit/resources.lua",
+            "lua/nvim_cockpit/ring.lua",
+            "lua/nvim_cockpit/runs.lua",
+            "lua/nvim_cockpit/scheduler.lua",
+            "lua/nvim_cockpit/scope.lua",
+            "lua/nvim_cockpit/targets.lua",
+            "lua/nvim_cockpit/ui/jump.lua",
+            "lua/nvim_cockpit/ui/panel.lua",
+            "lua/nvim_cockpit/util.lua",
+            "plugin/nvim_cockpit.lua"
+        ],
+        "extract_exit": 0,
+        "has_license": true
+    }
 }
