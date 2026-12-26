@@ -225,12 +225,35 @@ cmd_assets() {
       || fail "archive $name does not contain the nvim-pilot binary"
     combined+="${platform}:${actual}"$'\n'
   done
+  local resources_name="nvim-pilot-resources-v${version}.tar.gz"
+  local resources_archive="$dir/$resources_name"
+  [ -f "$resources_archive" ] || fail "missing resource archive: $resources_name"
+  [ -s "$resources_archive" ] || fail "empty resource archive: $resources_name"
+  local resources_checksum="$resources_archive.sha256"
+  [ -f "$resources_checksum" ] || fail "missing checksum file: $resources_name.sha256"
+  expected="$(awk '{print $1; exit}' "$resources_checksum")"
+  case "$expected" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+    *) fail "invalid checksum in $resources_name.sha256" ;;
+  esac
+  [ "${#expected}" -eq 64 ] || fail "checksum length is not SHA256 in $resources_name.sha256"
+  actual="$(sha256sum "$resources_archive" | awk '{print $1}')"
+  [ "$expected" = "$actual" ] || fail "checksum mismatch for $resources_name: expected $expected, got $actual"
+  tar -tzf "$resources_archive" | sed 's#^\./##' >"$dir/.resources-list.$$" || fail "cannot list $resources_name"
+  for required in manifest.json forge/pyproject.toml forge/uv.lock forge/src/nvim_forge/__init__.py \
+      lua/nvim-pilot/init.lua lua/nvim-pilot/cockpit/init.lua lux.toml lux.lock LICENSE NOTICE \
+      skills/nvim-pilot/SKILL.md skills/nvim-forge/SKILL.md; do
+    grep -qx "$required" "$dir/.resources-list.$$" \
+      || { rm -f "$dir/.resources-list.$$"; fail "resource archive $resources_name lacks $required"; }
+  done
+  rm -f "$dir/.resources-list.$$"
+  combined+="resources:${actual}"$'\n'
   local digest
   digest="$(printf '%s' "$combined" | sha256sum | awk '{print $1}')"
   if [ -n "$digest_out" ]; then
     printf '%s\n' "$digest" >"$digest_out"
   fi
-  say "assets: OK (${#PLATFORMS[@]} platforms)"
+  say "assets: OK (${#PLATFORMS[@]} platforms + resources)"
   say "digest=$digest"
 }
 

@@ -231,3 +231,34 @@ released CLI and real media when available.
   直接发信号。脚本 `scripts/check-skills-package.sh` 同步校验打包后离线安装
   的每个 Skill 都带有合法 manifest（Cargo 路径可跑；无 Nix 环境时记录 Nix
   产物未验证，不得声称双产物均已验证）。
+
+
+## 5. 配套资源包与离线安装（0.8.0 组件整合）
+
+- 发布物除四个平台二进制压缩包外，还包含同版本资源包
+  `nvim-pilot-resources-v<version>.tar.gz` 与 `.sha256`。资源包含 `forge/`
+  源码、模板与 `uv.lock`，`lua/nvim-pilot/`（核心与 Cockpit），根
+  `lux.toml`/`lux.lock`，`skills/`（含全局专用的 `nvim-forge` Skill）以及
+  `LICENSE`、`NOTICE` 和各组件 MIT 许可，并带 `manifest.json`
+  （`nvim-pilot-resources/v1`，逐文件 SHA-256 与 bundle 摘要）。
+- `scripts/check-release.sh assets` 在原有四平台校验之外，强制要求资源包存在、
+  校验和匹配，且归档内含 `manifest.json`、`forge/pyproject.toml`、
+  `forge/uv.lock`、Lua/Cockpit 入口、Lux 清单、许可与两份核心 Skill。
+- `release.yaml` 的 `resources` 作业使用 `scripts/build-resources.sh` 生成资源包；
+  `release-github` 的资产与摘要校验包含该归档。`nvim-pilot resources install
+  --from <目录或归档或源码树>` 先逐文件校验，再写入版本目录并原子切换
+  `current.json`；校验失败（损坏包、锁文件漂移、版本不符、符号链接、路径逃逸）
+  不会触碰旧版本，`resources rollback` 可切回上一套完整版本。
+- `install.sh` 在从源码树安装时自动执行 `resources install --from <checkout>`；
+  Nix 构建通过 `postInstall` 以同一 `resources pack` 内容安装到
+  `$out/share/nvim-pilot/resources/<version>`；Cargo 单独安装二进制没有资源，
+  必须按报错提示或 README 执行 `nvim-pilot resources install` 安装配套资源包。
+  `uv` 环境与缓存位于可写用户目录（`XDG_CACHE_HOME`/`~/.cache/nvim-pilot`）。
+- `forge/` 的 Python wheel/sdist 通过 `hatch_build.py` 从 `skills/nvim-forge`
+  打包 Skill；`nvim-pilot skills list` 现为 11 项，其中 `nvim-forge` 是全局
+  专用项，生成工程仍只安装 10 个项目级 Skill。
+- 未在本机执行的发布渠道（真实 crates.io 上传、GitHub Release 发布、远端
+  `nix flake check`）需在具备凭据/网络的维护者环境补齐；本地均已由
+  `tests/release_checks.sh`、`tests/workflow_checks.sh`、
+  `tests/resources_cli.rs` 与 `scripts/check-skills-package.sh` 做了离线替代
+  验证，不得以源码树直接运行代替安装后验证。

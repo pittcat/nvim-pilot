@@ -160,7 +160,27 @@ for platform in linux-x86_64 linux-arm64 macos-x86_64 macos-arm64; do
     sha256sum "nvim-pilot-v${version}-${platform}.tar.gz" >"nvim-pilot-v${version}-${platform}.tar.gz.sha256"
   )
 done
-expect_ok "four platform archives validate" \
+resources_stage="$work/stage-resources"
+mkdir -p "$resources_stage/forge/src/nvim_forge" "$resources_stage/lua/nvim-pilot/cockpit" \
+  "$resources_stage/skills/nvim-pilot" "$resources_stage/skills/nvim-forge"
+printf '{"schema_version":"nvim-pilot-resources/v1"}\n' >"$resources_stage/manifest.json"
+printf '[project]\n' >"$resources_stage/forge/pyproject.toml"
+printf 'version = 1\n' >"$resources_stage/forge/uv.lock"
+printf '' >"$resources_stage/forge/src/nvim_forge/__init__.py"
+printf '' >"$resources_stage/lua/nvim-pilot/init.lua"
+printf '' >"$resources_stage/lua/nvim-pilot/cockpit/init.lua"
+printf 'package = "nvim-pilot"\n' >"$resources_stage/lux.toml"
+printf '{}\n' >"$resources_stage/lux.lock"
+printf 'license\n' >"$resources_stage/LICENSE"
+printf 'notice\n' >"$resources_stage/NOTICE"
+printf -- '---\nname: nvim-pilot\n---\n' >"$resources_stage/skills/nvim-pilot/SKILL.md"
+printf -- '---\nname: nvim-forge\n---\n' >"$resources_stage/skills/nvim-forge/SKILL.md"
+tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$resources_stage" .
+(
+  cd "$assets"
+  sha256sum "nvim-pilot-resources-v${version}.tar.gz" >"nvim-pilot-resources-v${version}.tar.gz.sha256"
+)
+expect_ok "four platform archives and resource bundle validate" \
   bash "$script" assets --dir "$assets" --version "$version" --digest-out "$work/digest.txt"
 digest="$(tr -d '[:space:]' <"$work/digest.txt")"
 [ "${#digest}" -eq 64 ] || fail "digest is not SHA256"
@@ -180,6 +200,32 @@ expect_fail_output "missing platform archive blocks release" "missing platform a
 )
 expect_fail_output "checksum mismatch blocks release" "checksum mismatch" \
   bash "$script" assets --dir "$assets" --version "$version"
+
+# Restore the valid platform archive, then exercise resource bundle failures.
+rm -f "$assets/nvim-pilot-v${version}-macos-arm64.tar.gz"
+tar -czf "$assets/nvim-pilot-v${version}-macos-arm64.tar.gz" -C "$work/stage-macos-arm64" nvim-pilot LICENSE
+(
+  cd "$assets"
+  sha256sum "nvim-pilot-v${version}-macos-arm64.tar.gz" >"nvim-pilot-v${version}-macos-arm64.tar.gz.sha256"
+)
+mv "$assets/nvim-pilot-resources-v${version}.tar.gz" "$work/resources-good.tar.gz"
+mv "$assets/nvim-pilot-resources-v${version}.tar.gz.sha256" "$work/resources-good.sha256"
+expect_fail_output "missing resource archive blocks release" "missing resource archive" \
+  bash "$script" assets --dir "$assets" --version "$version"
+tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$work/stage-macos-arm64" nvim-pilot LICENSE
+(
+  cd "$assets"
+  sha256sum "nvim-pilot-resources-v${version}.tar.gz" >"nvim-pilot-resources-v${version}.tar.gz.sha256"
+)
+expect_fail_output "incomplete resource archive blocks release" "lacks manifest.json" \
+  bash "$script" assets --dir "$assets" --version "$version"
+mv "$work/resources-good.tar.gz" "$assets/nvim-pilot-resources-v${version}.tar.gz"
+cp "$work/resources-good.sha256" "$assets/nvim-pilot-resources-v${version}.tar.gz.sha256"
+printf '0000000000000000000000000000000000000000000000000000000000000000  nvim-pilot-resources-v%s.tar.gz\n' "$version" \
+  >"$assets/nvim-pilot-resources-v${version}.tar.gz.sha256"
+expect_fail_output "corrupt resource checksum blocks release" "checksum mismatch for nvim-pilot-resources" \
+  bash "$script" assets --dir "$assets" --version "$version"
+mv "$work/resources-good.sha256" "$assets/nvim-pilot-resources-v${version}.tar.gz.sha256"
 
 # --- channel resume/conflict fixtures -------------------------------------
 state="$work/state"

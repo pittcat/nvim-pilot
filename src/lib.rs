@@ -3,6 +3,7 @@ pub mod forge;
 pub mod http_transport;
 pub mod logging;
 mod neovim;
+pub mod resources;
 mod server;
 pub mod service;
 pub mod skills;

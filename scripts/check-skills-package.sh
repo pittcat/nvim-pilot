@@ -30,6 +30,10 @@ expected=(
   "skills/nvim-config-fix/SKILL.md"
   "skills/nvim-lsp-debug/SKILL.md"
   "skills/nvim-performance/SKILL.md"
+  "skills/nvim-forge/SKILL.md"
+  "skills/nvim-forge/references/cli.md"
+  "skills/nvim-forge/references/mcp-integration.md"
+  "skills/nvim-forge/references/templates.md"
   "skills/generate-safe-nvim-lua/SKILL.md"
   "skills/generate-safe-nvim-lua/templates.json"
   "skills/generate-safe-nvim-lua/lint_rules.py"
@@ -59,6 +63,7 @@ names=(
   nvim-performance
   generate-safe-nvim-lua
   rewrite-unsafe-nvim-lua
+  nvim-forge
 )
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
@@ -111,7 +116,7 @@ check_binary() {
     esac
 
     "$bin" skills list >list.txt
-    test "$(wc -l <list.txt)" -eq 10
+    test "$(wc -l <list.txt)" -eq 11
     for name in "${names[@]}"; do
       grep -q "^${name}	" list.txt
     done
@@ -119,7 +124,7 @@ check_binary() {
     mkdir -p "$run_dir/skills/nvim-mcp"
     printf 'legacy main skill\n' >"$run_dir/skills/nvim-mcp/SKILL.md"
     "$bin" skills install --dir "$run_dir/skills" >install.txt
-    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 11
+    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 12
     test "$(cat "$run_dir/skills/nvim-mcp/SKILL.md")" = "legacy main skill"
     for name in "${names[@]}"; do
       test -s "$run_dir/skills/$name/SKILL.md"
@@ -151,6 +156,8 @@ PYEOF
     test -s "$run_dir/skills/nvim-pilot/references/connection-safety.md"
     test -s "$run_dir/skills/nvim-theme-dev/references/ui-automation.md"
     test -s "$run_dir/skills/nvim-theme-dev/references/connection-operations.md"
+    test -s "$run_dir/skills/nvim-forge/references/cli.md"
+    test -s "$run_dir/skills/nvim-forge/references/mcp-integration.md"
     for rel in \
       nvim-plugin-dev/references/exploration.md \
       nvim-plugin-dev/references/ui-testing.md \

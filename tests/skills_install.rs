@@ -86,6 +86,10 @@ fn relative_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
+// Project-level skills receive the shared references; the global-only
+// nvim-forge skill keeps its own reference tree.
+const GLOBAL_ONLY_SKILLS: [&str; 1] = ["nvim-forge"];
+
 fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
     let source = source_root().join(skill);
     let mut files: Vec<(PathBuf, PathBuf)> = relative_files(&source)
@@ -164,6 +168,61 @@ fn expected_installed(skill: &str) -> Vec<(PathBuf, PathBuf)> {
         ));
     }
     files
+}
+
+#[test]
+fn nvim_forge_global_skill_keeps_its_own_reference_tree() {
+    assert_eq!(GLOBAL_ONLY_SKILLS, ["nvim-forge"]);
+    assert!(!NEW_SKILLS.contains(&"nvim-forge"));
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("global skills");
+    assert_ok(&install(&target, &["nvim-forge"]));
+    let skill_dir = target.join("nvim-forge");
+    assert!(skill_dir.join("SKILL.md").is_file());
+    for reference in [
+        "references/cli.md",
+        "references/dependencies.md",
+        "references/development.md",
+        "references/mcp-integration.md",
+        "references/project-layout.md",
+        "references/release.md",
+        "references/templates.md",
+        "references/testing.md",
+    ] {
+        assert!(skill_dir.join(reference).is_file(), "missing {reference}");
+    }
+    assert!(!skill_dir.join("references/connection-safety.md").exists());
+    assert!(
+        !skill_dir
+            .join("references/connection-operations.md")
+            .exists()
+    );
+    for (relative, source) in expected_installed("nvim-forge") {
+        assert_eq!(
+            fs::read(skill_dir.join(&relative)).unwrap(),
+            fs::read(&source).unwrap(),
+            "{} differs",
+            relative.display()
+        );
+    }
+    // This global-only skill describes generated-project files (AGENTS.md etc.)
+    // rather than installing shared connection references.
+    let links = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
+    for reference in [
+        "references/cli.md",
+        "references/dependencies.md",
+        "references/development.md",
+        "references/mcp-integration.md",
+        "references/project-layout.md",
+        "references/release.md",
+        "references/templates.md",
+        "references/testing.md",
+    ] {
+        assert!(
+            links.contains(reference),
+            "SKILL.md does not link {reference}"
+        );
+    }
 }
 
 #[test]

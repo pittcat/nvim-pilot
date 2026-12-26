@@ -132,7 +132,7 @@ jobs:
           ./target/release/nvim-pilot --version | tee version.txt
           grep -F "$VERSION" version.txt
           grep -F "$SHA" version.txt
-          [ "$(./target/release/nvim-pilot skills list | wc -l)" -eq 10 ]
+          [ "$(./target/release/nvim-pilot skills list | wc -l)" -eq 11 ]
           mkdir -p dist/pkg
           cp target/release/nvim-pilot dist/pkg/nvim-pilot
           cp LICENSE NOTICE README.md dist/pkg/
@@ -149,10 +149,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  resources:
+    needs:
+      - release-preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-nix
+      - name: Build matching resource bundle
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_COMMIT_SHA="$SHA"
+          export GIT_DIRTY=false
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "$SHA")"
+          nix develop . --command bash -c 'set -euo pipefail; cargo build --release --locked'
+          bash scripts/build-resources.sh --binary ./target/release/nvim-pilot --output dist --version "$VERSION"
+      - name: Upload resource bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-resources
+          path: dist/nvim-pilot-resources-v${{ needs.validate.outputs.version }}.tar.gz*
+          if-no-files-found: error
+          retention-days: 30
+
   release-github:
     needs:
       - release-preflight
       - build
+      - resources
     if: needs.validate.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: release
@@ -192,9 +219,15 @@ jobs:
           2. Add the Neovim plugin and call require("nvim-pilot").setup({});
              SETUP.md is included in the archive and the repository guide is at
              https://github.com/pittcat/nvim-pilot/blob/${TAG}/docs/skills/setup.md
-          3. Install the ten Skills offline:
+          3. Install the eleven Skills offline:
              nvim-pilot skills install --dir "$HOME/.agents/skills"
-          4. Migrating from nvim-mcp? Follow MIGRATION.md (included in the archive).
+          4. Install the matching runtime resources (Forge source/templates,
+             Lua plugin and Cockpit tree, Lux manifests, licences):
+             nvim-pilot resources install --from nvim-pilot-resources-v${VERSION}.tar.gz
+             (a Cargo-installed binary also needs this resource archive or a
+             source checkout; the matching docs are in README.md and
+             docs/release.md)
+          5. Migrating from nvim-mcp? Follow MIGRATION.md (included in the archive).
 
           ## Licence and provenance
 
@@ -308,6 +341,7 @@ jobs:
       - validate
       - release-preflight
       - build
+      - resources
       - release-github
       - release-cargo
     runs-on: ubuntu-latest
@@ -322,6 +356,7 @@ jobs:
             echo "- SHA: ${{ needs.validate.outputs.sha }}"
             echo "- Dry run: ${{ needs.validate.outputs.dry_run }}"
             echo "- build: ${{ needs.build.result }}"
+            echo "- resources: ${{ needs.resources.result }}"
             echo "- github release: ${{ needs.release-github.result }}"
             echo "- cargo: ${{ needs.release-cargo.result }}"
           } | tee -a "$GITHUB_STEP_SUMMARY"

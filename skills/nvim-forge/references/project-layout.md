@@ -4,7 +4,7 @@
 project/
   AGENTS.md, CLAUDE.md        # same generated content; read before editing
   .agents/rules/*.md           # shared rules (architecture, lua-style, neovim-api, dependencies, testing, debugging)
-  .agents/skills/<name>/       # upstream nvim-pilot skills (when MCP enabled)
+  <codex project skills dir>/<name>/  # upstream nvim-pilot skills (when MCP enabled)
   .claude/skills/<name>/       # same upstream skills for Claude Code (when MCP enabled)
   .mcp.json                    # Claude Code project stdio config (nvim-pilot --connect auto)
   .codex/config.toml           # Codex project stdio config ([mcp_servers.nvim])

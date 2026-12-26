@@ -41,20 +41,21 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/nvim_forge"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"skills" = "nvim_forge/skills"
 
 [tool.hatch.build.targets.sdist]
 include = [
   "/src",
   "/tests",
-  "/skills",
   "/docs",
   "/README.md",
   "/LICENSE",
   "/THIRD_PARTY_NOTICES.md",
   "/pyproject.toml",
+  "/hatch_build.py",
 ]
+
+[tool.hatch.build.hooks.custom]
+
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

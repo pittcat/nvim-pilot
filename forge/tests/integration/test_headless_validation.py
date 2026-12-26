@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from nvim_forge.adapters import minimal_env
+from nvim_forge.skill_bundle import skill_source_root
 
 pytestmark = pytest.mark.real_tools
 
@@ -32,9 +33,7 @@ def _require_nvim() -> str:
 
 
 def _documented_wrapper() -> str:
-    testing_doc = (REPO_ROOT / "skills" / "nvim-forge" / "references" / "testing.md").read_text(
-        encoding="utf-8"
-    )
+    testing_doc = (skill_source_root() / "references" / "testing.md").read_text(encoding="utf-8")
     match = re.search(
         r"## Safe headless validation checks.*?```lua\n(.*?)```",
         testing_doc,

@@ -6,7 +6,7 @@
   `mcpServers.nvim = {type:"stdio", command:"nvim-pilot", args:["--connect","auto"]}`.
 - `.codex/config.toml` (Codex project config):
   `[mcp_servers.nvim] command = "nvim-pilot"`, `args = ["--connect", "auto"]`.
-- Project skills installed by the real executable into `.agents/skills` and
+- Project skills installed by the real executable into the Codex and Claude Code project skill directories (for example `.agents` / `.claude` skills directories) and
   `.claude/skills` using `nvim-pilot skills install --dir ...`. Both trees are
   verified against nvim-pilot's own install preview and are identical for the
   managed files; no `nvim-forge` skill is added to projects.

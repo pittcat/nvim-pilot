@@ -66,6 +66,10 @@
               checkFlags = [
                 "--skip=integration_tests"
               ];
+              postInstall = ''
+                resource_dir="$out/share/nvim-pilot/resources/${version}"
+                "$out/bin/nvim-pilot" resources pack --from . --output "$resource_dir" --json >/dev/null
+              '';
             };
           run-test = pkgs.writeShellApplication {
             name = "run-test";

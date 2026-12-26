@@ -182,3 +182,39 @@ pub async fn your_tool(
     Ok(CallToolResult::success(vec![Content::json(result)?]))
 }
 ```
+
+
+## Forge and embedded Cockpit development
+
+Forge lives under `forge/` as an independent uv project (Python 3.12+). Its
+commands are also routed through the Pilot CLI:
+
+```bash
+cd forge
+uv lock --check
+uv run ruff check . && uv run ruff format --check .
+uv run ty check src tests
+uv run pytest
+
+# From the repository root, run the same commands through Pilot:
+cargo run -- templates --json
+cargo run -- new demo.nvim --template basic --no-mcp --dry-run --json
+```
+
+The embedded Cockpit lives at `lua/nvim-pilot/cockpit/` (namespace
+`nvim-pilot.cockpit`). Sync the locked Lua 5.1 dependencies in the repository
+root first (`lx sync --lua-version 5.1`), then run the migrated native suites:
+
+```bash
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite unit
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite all
+nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite smoke
+```
+
+Runtime resource bundles can be built, installed and inspected offline:
+
+```bash
+nvim-pilot resources pack --from . --output /tmp/nvim-pilot-bundle --json
+nvim-pilot resources install --from /tmp/nvim-pilot-bundle --json
+nvim-pilot resources status --json
+```

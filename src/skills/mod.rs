@@ -17,6 +17,13 @@ Install the bundled agent skills into a directory the client discovers:
   nvim-pilot skills install --dir \"$HOME/.agents/skills\"
   nvim-pilot skills install nvim-debug --dir \"$HOME/.claude/skills\" --dry-run
 
+Scaffold and work on plugin projects through the bundled nvim-forge routes:
+
+  nvim-pilot new --help
+  nvim-pilot init --help
+  nvim-pilot templates --help
+  nvim-pilot resources --help
+
 Show files or run one opt-in client hook event:
 
   nvim-pilot open --project . README.md
@@ -32,7 +39,7 @@ See `nvim-pilot skills install --help` for file operations and
 Neovim, Codex, Claude Code, connection verification and troubleshooting.";
 
 pub const SKILLS_LONG_HELP: &str = "\
-List and install the ten agent skills embedded in this binary.
+List and install the eleven agent skills embedded in this binary.
 
 The same resources work offline: listing, previewing and installing do not
 need the source tree, the network, Python or Neovim. The two Lua skills
@@ -50,7 +57,7 @@ Examples:
   nvim-pilot skills install nvim-debug --dir ./skills --force
 
 Each entry is written as DIR/<name>/SKILL.md plus its references. Omit the
-names to install all ten. A preview writes nothing. Different content blocks
+names to install all eleven. A preview writes nothing. Different content blocks
 the whole batch unless --force is given; --force replaces only same-named
 regular files of the selected skills and preserves extra files.
 

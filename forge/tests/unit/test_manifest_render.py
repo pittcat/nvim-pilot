@@ -12,6 +12,7 @@ from nvim_forge.scaffolding import render as render_mod
 from nvim_forge.scaffolding.manifest import TemplateFile, list_templates, load_template
 from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.scaffolding.render import render_project
+from nvim_forge.skill_bundle import skill_source_root
 
 
 def test_list_templates_has_basic_manifest_contract() -> None:
@@ -197,7 +198,7 @@ def test_debugging_rules_delegate_upstream_details_and_keep_project_constraints(
 
 
 def test_bundled_skill_docs_cover_mcp_fallback_and_routing() -> None:
-    skill_root = Path(__file__).resolve().parents[2] / "skills" / "nvim-forge"
+    skill_root = skill_source_root()
     skill_md = (skill_root / "SKILL.md").read_text(encoding="utf-8")
     mcp = (skill_root / "references" / "mcp-integration.md").read_text(encoding="utf-8")
     compact_skill = " ".join(skill_md.split())
@@ -225,7 +226,7 @@ def test_bundled_skill_docs_cover_mcp_fallback_and_routing() -> None:
 
 
 def test_bundled_skill_plan_driven_non_interactive_contract() -> None:
-    skill_root = Path(__file__).resolve().parents[2] / "skills" / "nvim-forge"
+    skill_root = skill_source_root()
     skill_md = (skill_root / "SKILL.md").read_text(encoding="utf-8")
     compact = " ".join(skill_md.split())
 
@@ -252,7 +253,7 @@ def test_bundled_skill_plan_driven_non_interactive_contract() -> None:
 
 
 def test_bundled_skill_release_docs_cover_delivery_conventions() -> None:
-    skill_root = Path(__file__).resolve().parents[2] / "skills" / "nvim-forge"
+    skill_root = skill_source_root()
     development = (skill_root / "references" / "development.md").read_text(encoding="utf-8")
     templates = (skill_root / "references" / "templates.md").read_text(encoding="utf-8")
     release = (skill_root / "references" / "release.md").read_text(encoding="utf-8")
@@ -292,7 +293,7 @@ def test_debugging_rules_keep_safe_headless_validation_entry(template_id: str) -
 
 
 def test_bundled_skill_testing_doc_covers_safe_headless_wrapper() -> None:
-    skill_root = Path(__file__).resolve().parents[2] / "skills" / "nvim-forge"
+    skill_root = skill_source_root()
     testing = (skill_root / "references" / "testing.md").read_text(encoding="utf-8")
     compact_testing = " ".join(testing.split())
 
@@ -427,11 +428,17 @@ def test_template_rules_and_scenarios_have_no_dangling_references(template_id: s
 def _owned_guidance_texts() -> dict[str, str]:
     repo_root = Path(__file__).resolve().parents[2]
     texts: dict[str, str] = {}
-    for base in ("src/nvim_forge", "skills"):
-        for path in sorted((repo_root / base).rglob("*")):
-            if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
-                continue
-            texts[path.relative_to(repo_root).as_posix()] = path.read_text(encoding="utf-8")
+    for path in sorted((repo_root / "src/nvim_forge").rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        texts[path.relative_to(repo_root).as_posix()] = path.read_text(encoding="utf-8")
+    skill_root = skill_source_root()
+    for path in sorted(skill_root.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        texts[f"skills/{path.relative_to(skill_root).as_posix()}"] = path.read_text(
+            encoding="utf-8"
+        )
     for rel in (
         "README.md",
         "docs/templates.md",
@@ -458,7 +465,7 @@ def test_forge_owned_content_has_no_direct_optional_tool_reference() -> None:
 
 def test_bundled_skill_docs_cover_interactive_guidance() -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    skill_root = repo_root / "skills" / "nvim-forge"
+    skill_root = skill_source_root()
     skill_md = " ".join((skill_root / "SKILL.md").read_text(encoding="utf-8").split())
     testing = " ".join(
         (skill_root / "references" / "testing.md").read_text(encoding="utf-8").split()

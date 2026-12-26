@@ -162,7 +162,7 @@ check("push:" in release_on and "tags:" in release_on and '"v*"' in release_on,
 check("workflow_dispatch:" in release_on, "release must support manual dry-run")
 check("permissions:\n  contents: read" in release, "release must default to read-only permissions")
 release_jobs = split_jobs(release)
-for job in ["validate", "core-ci", "release-preflight", "build", "release-github", "release-cargo", "release-summary"]:
+for job in ["validate", "core-ci", "release-preflight", "build", "resources", "release-github", "release-cargo", "release-summary"]:
     check(job in release_jobs, f"release.yaml missing job: {job}")
 core_ci = release_jobs.get("core-ci", "")
 check("uses: ./.github/workflows/CI.yaml" in core_ci, "release must reuse CI.yaml on the tag SHA")
@@ -175,8 +175,8 @@ for platform in ["linux-x86_64", "linux-arm64", "macos-x86_64", "macos-arm64"]:
 check("cargo build --release --locked" in build, "release build must compile locked release binary")
 check("GIT_COMMIT_SHA" in build and "SOURCE_DATE_EPOCH" in build,
       "release build must bake commit SHA and reproducible timestamp")
-check("skills list | wc -l" in build and "-eq 10" in build,
-      "release build must smoke test ten embedded skills")
+check("skills list | wc -l" in build and "-eq 11" in build,
+      "release build must smoke test eleven embedded skills")
 check("sha256sum" in build, "release build must generate SHA256 files")
 check("tar -czf" in build, "release build must produce archives")
 check("secrets." not in build, "release build job must not hold or use publishing secrets")
@@ -194,6 +194,11 @@ check("already published content differs" in release_jobs.get("release-github", 
       "release-github retry must stop when existing content differs")
 check("scripts/check-release.sh assets" in release_jobs.get("release-github", ""),
       "release-github must validate assets with check-release.sh")
+resources_job = release_jobs.get("resources", "")
+check("scripts/build-resources.sh" in resources_job,
+      "release resources job must build the matching resource bundle")
+check("release-resources" in resources_job,
+      "release resources job must upload the resource bundle artifact")
 cargo = release_jobs.get("release-cargo", "")
 check("environment: release" in cargo, "release-cargo must require the protected release environment")
 check("CARGO_REGISTRY_TOKEN" in cargo, "release-cargo must use Cargo token secret")

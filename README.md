@@ -170,8 +170,9 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
 - Remote hosts use a preconfigured fixed SSH stdio launch command: the MCP
   server and every path/sandbox run on the remote host, host-key checking is
   never disabled, and failures never fall back to a local instance.
-- Ten bundled Skills document the live-capture, runtime-debug and remote
-  workflows; install them offline with `nvim-pilot skills install --dir ...`.
+- Eleven bundled Skills document the live-capture, runtime-debug, remote and
+  Forge project workflows; install them offline with `nvim-pilot skills install --dir ...`.
+  `nvim-forge` is global-only and is never copied into generated projects.
   Explicit interactive DAP pause/multi-language debugging remain P2 scope.
 
 ## Features
@@ -335,13 +336,51 @@ another instance. The plugin sets no default global keymaps; optional mapping
 examples and clipboard fallback details are in
 [Selecting a Specific Neovim Instance](docs/usage.md#selecting-a-specific-neovim-instance).
 
-### 3. Install the agent skills (optional)
+### 3. Scaffold and work on plugin projects (nvim-forge)
 
-The binary ships ten agent skills and installs them without the source tree
+The bundled `nvim-forge` Python CLI is routed through the same `nvim-pilot`
+binary; no separate Forge entry point is required for these commands:
+
+```bash
+nvim-pilot templates --json
+nvim-pilot new my-plugin.nvim --template basic --dry-run
+nvim-pilot init --path ./existing-plugin --template basic --dry-run --json
+nvim-pilot sync --lua-version 5.1 --json
+nvim-pilot doctor --json
+nvim-pilot test --suite all --json
+nvim-pilot verify --manager all --source local --json
+nvim-pilot dev --headless
+nvim-pilot docs --check
+nvim-pilot build --json
+nvim-pilot publish --dry-run --json
+```
+
+Machine mode (`--json`) prints one bounded `nvim-forge/v1` document on stdout
+and forwards logs/errors on stderr; `dev` and human mode inherit the terminal
+and preserve the child exit status. The bridge needs `uv` (>= 0.5) and the
+matching runtime resources. Source checkouts and `install.sh` provide them
+automatically; a standalone Cargo/archive install runs:
+
+```bash
+nvim-pilot resources install --from nvim-pilot-resources-v0.8.0-rc.1.tar.gz
+nvim-pilot resources status --json
+```
+
+Resource bundles carry the Forge source/templates/uv lock, the Lua plugin and
+Cockpit tree, Lux manifests, bundled skills and licences; installs validate
+every SHA-256 digest and atomically switch the active version, keeping the
+previous complete version for `nvim-pilot resources rollback`. All install
+paths require Lux (`lx sync --lua-version 5.1`) to provision the locked Lua
+5.1 dependencies (`rxlua 0.0.3`; `mini.nvim` only for tests).
+
+### 4. Install the agent skills (optional)
+
+The binary ships eleven agent skills (including the global-only `nvim-forge`
+skill) and installs them without the source tree
 or the network:
 
 ```bash
-# List the ten entries and their purpose
+# List the eleven entries and their purpose
 nvim-pilot skills list
 
 # Install everything for Codex

@@ -10,7 +10,7 @@ Neovim plugins. Generated projects use **Lux (`lx`)** for Lua dependencies and
 **never** require Python, uv or nvim-forge at runtime or for consumers.
 
 This skill is installed only into an explicit user-level or temporary skills
-directory (for example `~/.claude/skills` or `~/.agents/skills`). It is never
+directory (for example the user-level Claude Code or Codex skills directory). It is never
 included in generated projects, and `nvim-forge new` / `init` never install it.
 
 ## Choose the right reference (load on demand)
@@ -27,6 +27,33 @@ included in generated projects, and `nvim-forge new` / `init` never install it.
 | Local build, artifacts and publish dry-run | `references/release.md` |
 | Interactive testing (keys/focus/render/streaming) | Enter through the generated project's `AGENTS.md`, `.agents/rules/testing.md` and the applicable `tests/scenarios/*.md`; upstream nvim-pilot skills own any automation details |
 | Task routing to upstream nvim-pilot skills (names, purposes, core vs optional) | `references/mcp-integration.md` |
+
+## nvim-pilot routing and installation scope
+
+`nvim-forge` is bundled with nvim-pilot as a **global-only** skill: it is
+installed into the user-level Claude Code or Codex skills directory and is
+never copied into generated projects (projects receive the
+ten project-level nvim-pilot skills instead). When an up-to-date `nvim-pilot`
+binary is available, the same commands can be routed through it instead of
+invoking Python directly:
+
+```bash
+nvim-pilot templates --json
+nvim-pilot init --path "$target" --template basic --dry-run --json
+nvim-pilot sync --lua-version 5.1 --json
+nvim-pilot test --suite smoke --json
+nvim-pilot dev --headless
+```
+
+The router accepts `new`, `init`, `templates`, `sync`, `doctor`, `dev`, `test`,
+`verify`, `docs`, `build` and `publish`, forwards one bounded `nvim-forge/v1`
+JSON document in `--json` mode, and preserves the Forge exit codes, paths with
+spaces/non-ASCII characters and interactive `dev` terminal passthrough. A
+standalone binary needs matching resources first (`nvim-pilot resources install
+--from <resource-archive-or-source-checkout>`; `nvim-pilot resources status
+--json` checks them). If `nvim-pilot` is unavailable or too old, fall back to
+the bounded `nvim-forge` CLI resolution below; never scan the filesystem or
+call a different nvim-pilot found on `PATH` from inside Forge callbacks.
 
 ## Plan-driven initialization (non-interactive)
 

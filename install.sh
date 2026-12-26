@@ -9,6 +9,7 @@ set -e
 
 # Configuration
 APP_NAME="nvim-pilot"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_LABEL="com.github.pittcat.$APP_NAME"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 DATA_DIR="${DATA_DIR:-$HOME/.local/share/nvim-pilot}"
@@ -220,6 +221,22 @@ install_binary() {
     cp "$src" "$dst"
     chmod +x "$dst"
     success "Installed: $dst"
+}
+
+# Install the matching runtime resources (Forge source, Lua/Cockpit tree,
+# Lux manifests, skills and licences) when running from a source checkout.
+install_resources() {
+    local binary="$INSTALL_DIR/$APP_NAME"
+    if [ ! -f "$SCRIPT_DIR/forge/pyproject.toml" ] || [ ! -f "$SCRIPT_DIR/lux.toml" ]; then
+        info "No source resource checkout found; skipping runtime resource install"
+        return 0
+    fi
+    info "Installing runtime resources..."
+    if ! "$binary" resources install --from "$SCRIPT_DIR" --json >/dev/null; then
+        error "Failed to install runtime resources from $SCRIPT_DIR; keeping the existing complete version untouched"
+        exit 1
+    fi
+    success "Installed runtime resources matching $("$binary" --version 2>/dev/null | head -n 1)"
 }
 
 # Check the port. Only this project's own service may be stopped; unknown
@@ -650,6 +667,9 @@ main() {
         build_from_source
         install_binary "$BINARY_PATH"
     fi
+
+    # Install matching runtime resources before exposing the new binary.
+    install_resources
 
     # Configure service
     setup_service

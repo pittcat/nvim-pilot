@@ -126,6 +126,9 @@ pub fn resolve_forge_root() -> Result<PathBuf, ForgeBridgeError> {
     if let Some(explicit) = std::env::var_os(FORGE_DIR_ENV) {
         candidates.push(PathBuf::from(explicit));
     }
+    if let Some(active) = crate::resources::current_forge_root() {
+        candidates.push(active);
+    }
     if let Some(data_home) = data_home() {
         let base = data_home.join("nvim-pilot");
         candidates.push(base.join("resources").join("current").join("forge"));
@@ -140,6 +143,15 @@ pub fn resolve_forge_root() -> Result<PathBuf, ForgeBridgeError> {
             if ancestor.join("Cargo.toml").is_file() {
                 candidates.push(ancestor.join("forge"));
             }
+        }
+        if let Some(prefix) = exe.parent().and_then(|dir| dir.parent()) {
+            candidates.push(prefix.join("share/nvim-pilot/forge"));
+            candidates.push(
+                prefix
+                    .join("share/nvim-pilot/resources")
+                    .join(env!("CARGO_PKG_VERSION"))
+                    .join("forge"),
+            );
         }
     }
     for candidate in &candidates {
@@ -301,6 +313,7 @@ fn build_command(uv: &Path, forge_root: &Path, command: &str, args: &[OsString])
     let mut cmd = Command::new(uv);
     cmd.arg("run")
         .arg("--frozen")
+        .arg("--no-dev")
         .arg("--project")
         .arg(forge_root)
         .arg("nvim-forge")
@@ -310,7 +323,34 @@ fn build_command(uv: &Path, forge_root: &Path, command: &str, args: &[OsString])
         cmd.env(FORGE_PILOT_CALLBACK_ENV, exe);
     }
     cmd.env(FORGE_ROUTE_GUARD_ENV, "1");
+    // Installed bundles may live in a read-only (for example Nix store)
+    // location; keep uv's virtualenv in the writable user cache.
+    if std::env::var_os("UV_PROJECT_ENVIRONMENT").is_none()
+        && is_resources_or_nix_forge(forge_root)
+        && let Some(cache) = crate::resources::cache_base()
+    {
+        cmd.env(
+            "UV_PROJECT_ENVIRONMENT",
+            cache
+                .join("forge")
+                .join(format!("{}-venv", env!("CARGO_PKG_VERSION"))),
+        );
+    }
     cmd
+}
+
+fn is_resources_or_nix_forge(forge_root: &Path) -> bool {
+    let text = forge_root.to_string_lossy();
+    if text.contains("/nvim-pilot/resources/")
+        || text.contains("/share/nvim-pilot/resources/")
+        || text.contains("/share/nvim-pilot/forge")
+    {
+        return true;
+    }
+    // A read-only forge tree (for example a Nix store path) uses the cache.
+    std::fs::metadata(forge_root)
+        .map(|meta| meta.permissions().readonly())
+        .unwrap_or(true)
 }
 
 #[cfg(unix)]

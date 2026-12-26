@@ -80,7 +80,7 @@ an explicit `--target-dir`. It is distinct from `nvim-pilot skills ...` (upstrea
 project skills). `new`/`init` never install the global Forge skill.
 For a client to auto-discover and trigger it from any project directory, install
 it once into that client's user skills root (for example
-`--target-dir ~/.agents/skills` or `--target-dir ~/.claude/skills`), and re-run
+`--target-dir <user-level skills directory>`), and re-run
 `skill install --target-dir ...` after Forge upgrades to refresh stale copies.
 `skill export --output FILE` writes a standalone deterministic zip (fixed
 timestamps, `nvim-forge/` tree plus `.nvim-forge-manifest.json` with version,

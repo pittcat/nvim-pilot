@@ -165,6 +165,11 @@ enum Commands {
     Open(OpenArgs),
     /// Synchronize externally edited files after a client hook event on stdin
     Hook(HookArgs),
+    /// Pack, validate, install, inspect or roll back runtime resource bundles
+    Resources {
+        #[command(subcommand)]
+        command: nvim_pilot::resources::ResourceCommand,
+    },
     /// Inspect and gracefully restart nvim-pilot services
     Service {
         #[command(subcommand)]
@@ -413,6 +418,12 @@ async fn main() -> std::process::ExitCode {
                 eprintln!("Error: {forge_error}");
                 return std::process::ExitCode::from(forge_error.exit_code);
             }
+            if let Some(resource_error) =
+                error.downcast_ref::<nvim_pilot::resources::ResourceError>()
+            {
+                eprintln!("Error: {resource_error}");
+                return std::process::ExitCode::from(resource_error.exit_code);
+            }
             eprintln!("Error: {error}");
             std::process::ExitCode::FAILURE
         }
@@ -444,6 +455,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             Commands::Open(args) => run_open(args).await?,
             Commands::Hook(args) => run_hook(args).await?,
             Commands::Trace { command } => run_trace(command)?,
+            Commands::Resources { command } => nvim_pilot::resources::run_cli(command)?,
             Commands::Service { command } => nvim_pilot::service::run_cli(command).await?,
             Commands::New(args) => run_forge("new", args).await?,
             Commands::Init(args) => run_forge("init", args).await?,

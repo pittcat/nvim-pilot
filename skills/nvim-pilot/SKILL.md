@@ -100,6 +100,25 @@ For authorized repair handoff and asynchronous plugin completion read
    `diagnose` use the existing probes. Permission denial stops; invalidated
    revisions require a full re-read.
 
+## Project scaffolding, resources and embedded Cockpit
+
+- The same binary routes bundled Forge project commands (`nvim-pilot new`,
+  `init`, `templates`, `sync`, `doctor`, `dev`, `test`, `verify`, `docs`,
+  `build`, `publish`). Use `--json` for one bounded `nvim-forge/v1` document;
+  never retry automatically after a timeout, corrupt JSON or protocol
+  mismatch — inspect the target read-only first.
+- If Forge assets are missing, run `nvim-pilot resources status --json` and ask
+  the user to install matching resources with `nvim-pilot resources install
+  --from <archive-or-checkout>`; never point Forge at another nvim-pilot
+  binary discovered on `PATH`.
+- The embedded Cockpit (`require("nvim-pilot.cockpit")`) is opt-in on Neovim
+  >= 0.13, requires `rxlua` for managed targets, and is enabled explicitly by
+  the plugin configuration (`require("nvim-pilot").setup({ cockpit = ... })`).
+  `:checkhealth nvim-pilot` reports base and enabled Cockpit state without
+  loading rx or starting timers. On older Neovim or missing `rxlua`, keep using
+  base Pilot operations and report the missing requirement instead of forcing
+  Cockpit setup.
+
 ## Discover UI automation capabilities
 
 Read `references/ui-automation.md` for the shared scenario, parameter, error

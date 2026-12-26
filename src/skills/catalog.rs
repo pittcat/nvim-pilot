@@ -303,6 +303,48 @@ pub const SKILLS: &[Skill] = &[
         ],
     },
     Skill {
+        name: "nvim-forge",
+        summary: "Scaffold, evolve and release Neovim plugin projects with the bundled nvim-forge CLI (global-only)",
+        files: &[
+            SkillFile {
+                relative_path: "SKILL.md",
+                contents: include_str!("../../skills/nvim-forge/SKILL.md"),
+            },
+            SkillFile {
+                relative_path: "references/cli.md",
+                contents: include_str!("../../skills/nvim-forge/references/cli.md"),
+            },
+            SkillFile {
+                relative_path: "references/dependencies.md",
+                contents: include_str!("../../skills/nvim-forge/references/dependencies.md"),
+            },
+            SkillFile {
+                relative_path: "references/development.md",
+                contents: include_str!("../../skills/nvim-forge/references/development.md"),
+            },
+            SkillFile {
+                relative_path: "references/mcp-integration.md",
+                contents: include_str!("../../skills/nvim-forge/references/mcp-integration.md"),
+            },
+            SkillFile {
+                relative_path: "references/project-layout.md",
+                contents: include_str!("../../skills/nvim-forge/references/project-layout.md"),
+            },
+            SkillFile {
+                relative_path: "references/release.md",
+                contents: include_str!("../../skills/nvim-forge/references/release.md"),
+            },
+            SkillFile {
+                relative_path: "references/templates.md",
+                contents: include_str!("../../skills/nvim-forge/references/templates.md"),
+            },
+            SkillFile {
+                relative_path: "references/testing.md",
+                contents: include_str!("../../skills/nvim-forge/references/testing.md"),
+            },
+        ],
+    },
+    Skill {
         name: "generate-safe-nvim-lua",
         summary: "Generate conservative, template-first Lua for exec_lua",
         files: &[
@@ -420,7 +462,7 @@ mod tests {
     fn names_are_unique_and_complete() {
         let names: Vec<_> = SKILLS.iter().map(|skill| skill.name).collect();
         let unique: HashSet<_> = names.iter().copied().collect();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 11);
         assert_eq!(unique.len(), names.len());
         for expected in [
             "nvim-pilot",
@@ -433,6 +475,7 @@ mod tests {
             "nvim-performance",
             "generate-safe-nvim-lua",
             "rewrite-unsafe-nvim-lua",
+            "nvim-forge",
         ] {
             assert!(unique.contains(expected), "missing skill {expected}");
         }
@@ -506,6 +549,32 @@ mod tests {
     #[test]
     fn shared_safety_file_is_expanded_for_every_skill() {
         for skill in SKILLS {
+            if skill.name == "nvim-forge" {
+                // nvim-forge is a global-only scaffolding workflow skill and
+                // keeps its own references instead of connection safety rules.
+                assert!(
+                    skill
+                        .files
+                        .iter()
+                        .any(|file| file.relative_path == "references/cli.md"),
+                    "nvim-forge lacks its CLI reference"
+                );
+                assert!(
+                    skill
+                        .files
+                        .iter()
+                        .any(|file| file.relative_path == "references/mcp-integration.md"),
+                    "nvim-forge lacks its MCP integration reference"
+                );
+                assert!(
+                    !skill
+                        .files
+                        .iter()
+                        .any(|file| file.relative_path == "references/connection-safety.md"),
+                    "nvim-forge must stay a global-only workflow skill"
+                );
+                continue;
+            }
             assert!(
                 skill
                     .files
@@ -558,6 +627,9 @@ mod tests {
     #[test]
     fn connection_operations_is_distributed_to_every_skill() {
         for skill in SKILLS {
+            if skill.name == "nvim-forge" {
+                continue;
+            }
             let operations = skill
                 .files
                 .iter()
@@ -725,6 +797,9 @@ mod tests {
             );
         }
         for skill in SKILLS {
+            if skill.name == "nvim-forge" {
+                continue;
+            }
             let safety = skill
                 .files
                 .iter()
