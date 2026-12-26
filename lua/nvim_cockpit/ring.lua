@@ -22,7 +22,8 @@ local function clamp_value(value, max_str, max_list, depth)
     local count = 0
     for key, item in pairs(value) do
       count = count + 1
-      if count > max_list * 4 then
+      -- Never drop top-level event envelope fields; only bound nested values.
+      if depth > 0 and count > max_list * 4 then
         break
       end
       if type(key) == "string" then
@@ -84,6 +85,7 @@ function M.new(opts)
     max_event_bytes = max_event_bytes,
     items = {},
     head = 1,
+    tail = 0,
     bytes = 0,
     dropped = 0,
     evicted = 0,
@@ -94,17 +96,22 @@ function M.new(opts)
 end
 
 function M:count()
-  return #self.items - self.head + 1
+  if self.tail < self.head then
+    return 0
+  end
+  return self.tail - self.head + 1
 end
 
 function M:_compact()
-  if self.head > 256 and self.head * 2 > #self.items then
+  local count = self:count()
+  if self.head > 256 and self.head * 2 > self.tail then
     local compacted = {}
-    for index = self.head, #self.items do
+    for index = self.head, self.tail do
       compacted[#compacted + 1] = self.items[index]
     end
     self.items = compacted
     self.head = 1
+    self.tail = count
   end
 end
 
@@ -122,12 +129,14 @@ function M:push(event)
       break
     end
     local oldest = self.items[self.head]
+    self.items[self.head] = nil
     self.bytes = math.max(0, self.bytes - #oldest.encoded)
     self.head = self.head + 1
     self.dropped = self.dropped + 1
     self.evicted = self.evicted + 1
   end
-  self.items[#self.items + 1] = { event = fitted, encoded = encoded }
+  self.tail = self.tail + 1
+  self.items[self.tail] = { event = fitted, encoded = encoded }
   self.bytes = self.bytes + size
   self.total = self.total + 1
   self:_compact()
@@ -136,7 +145,7 @@ end
 
 function M:list()
   local out = {}
-  for index = self.head, #self.items do
+  for index = self.head, self.tail do
     out[#out + 1] = self.items[index].event
   end
   return out
@@ -159,6 +168,7 @@ end
 function M:clear()
   self.items = {}
   self.head = 1
+  self.tail = 0
   self.bytes = 0
   self.dropped = 0
   self.evicted = 0

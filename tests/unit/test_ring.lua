@@ -64,6 +64,10 @@ T["capacity eviction keeps newest events and counts dropped"] = function()
     expect.equality(event.seq, index + 7)
   end
   expect.equality(stats.bytes <= stats.max_bytes, true)
+  -- Evicted slots are cleared immediately so stale event payloads are not
+  -- retained between compactions.
+  expect.equality(ring.items[ring.head - 1], nil)
+  expect.equality(ring:count(), 5)
 end
 
 T["byte limit bounds encoded payload with multibyte strings"] = function()
@@ -78,6 +82,11 @@ T["byte limit bounds encoded payload with multibyte strings"] = function()
   expect.equality(stats.dropped, 30 - stats.count)
   local last_seq = 0
   for _, event in ipairs(ring:list()) do
+    expect.equality(type(event.seq), "number")
+    expect.equality(type(event.monotonic_ns), "string")
+    expect.equality(event.kind, "test.event")
+    expect.equality(event.level, "info")
+    expect.equality(event.source, "unit")
     expect.equality(event.seq > last_seq, true)
     last_seq = event.seq
     local encoded = vim.json.encode(event)

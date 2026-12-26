@@ -3,7 +3,7 @@
 ==============================================================================
 CONTENTS                                             *nvim_cockpit-contents*
 
-1. Overview ......................................... |nvim_cockpit-overview|
+1. Overview ......................................... |nvim_cockpit-overview| *nvim_cockpit*
 2. Setup ............................................ |nvim_cockpit-setup|
 3. Commands ......................................... |nvim_cockpit-commands|
 4. Functions ........................................ |nvim_cockpit-functions|
@@ -292,7 +292,11 @@ templates. Install the rxlua dependency first, for example:
 
 and expose `<data>/nvim/luarocks/share/lua/5.1/?.lua` on `package.path`
 before setup, or install the generated rockspec which declares
-`rxlua ==0.0.3`. First use: run `:NvimCockpitStatus` or `:Cockpit`.
+`rxlua ==0.0.3`. The generated rockspec installs Lua modules only: place the
+source archive's `plugin/`, `doc/` and `LICENSE` in a runtimepath companion
+directory, add `<tree>/share/lua/5.1/?.lua` and `?/init.lua` to `package.path`,
+and generate help tags (`:helptags <companion>/doc`) for `:help nvim_cockpit`.
+First use: run `:NvimCockpitStatus` or `:Cockpit`.
 
 Author verification works without nvim-forge:
 

@@ -556,11 +556,29 @@ lx install-rockspec --lua-version 5.1 --tree /tmp/consumer-tree \
   directory, or a LuaRocks-capable manager). Missing RxLua produces an install
   hint in status/health/subscribe while core recording and status still work.
 - **LuaRocks:** install the generated rockspec through LuaRocks or Lux
-  (`lx install-rockspec`); the rockspec declares `rxlua ==0.0.3` and resolves
-  it automatically. Native C modules must match the Lua 5.1 ABI used by
-  Neovim's LuaJIT. A Lua-only rockspec installs modules under Lua's package
-  tree; add the repository's `plugin/`/`doc/`/`lua/` runtimepath entries (or
-  use a manager/pack directory) if you need the user commands and help tags.
+  (`lx install-rockspec` or `luarocks --lua-version=5.1 make --tree <tree> ...`);
+  the rockspec declares `rxlua ==0.0.3` and resolves it automatically. Native C
+  modules must match the Lua 5.1 ABI used by Neovim's LuaJIT. The generated
+  rockspec installs Lua modules only (no `plugin/`, `doc/`, `LICENSE` or
+  `rxlua.lua` copy); for commands and help, pair it with a runtimepath
+  companion from the source archive and expose the installed Lua tree:
+
+  ```bash
+  equivalent_src=/path/to/extracted/nvim-cockpit-0.1.0
+  companion="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/cockpit/start/nvim-cockpit"
+  mkdir -p "$companion"
+  cp -R "$equivalent_src/plugin" "$equivalent_src/doc" "$equivalent_src/LICENSE" "$companion/"
+  nvim --headless -u NONE -c "helptags $companion/doc" -c "qa!"
+  ```
+
+  ```lua
+  local tree = "/path/to/luarocks-tree"
+  package.path = tree .. "/share/lua/5.1/?.lua;" .. tree .. "/share/lua/5.1/?/init.lua;" .. package.path
+  ```
+
+  Then `require("nvim_cockpit")` and `require("rx")` load from the installed
+  tree, while `:NvimCockpitStatus`, `:Cockpit` and `:help nvim_cockpit` load
+  from the companion runtimepath directory (verified by `scripts/d03_check.lua`).
 
 ## Help tags, build outputs and delivery
 
