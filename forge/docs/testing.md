@@ -87,6 +87,30 @@ missing `smoke: ok` marker, `2` invalid arguments, `3` missing `mini.test` or
 missing runtime profile (run `lx sync --lua-version 5.1`). It resolves the
 project root from its own path, so it works from any cwd.
 
+## Chaos criteria and fixed regression assets
+
+Every template renders `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json`. The JSON file maps the seven layers to a
+scenario ID, falsifiable assertions, collected `tests/{unit,integration,ui}/
+test_*.lua` case names and evidence, or to a non-empty basis when the
+capability is genuinely absent. `scripts/test.lua` discovers only
+`test_*.lua`, so chaos scenarios stay documentation/agent guidance; CI runs
+only the fixed native cases (`nvim-pilot test --suite all --json` or the
+original grouped entry). Agent exploration is triggered separately and must
+not add a new command, suite, runner or report protocol.
+
+Local stand-ins are deterministic and local: `scripts/mock_cli.lua`,
+`scripts/mock_agent_cli.lua` (normal control plus predefined
+`duplicate-done`/`late-chunk`), `scripts/mock_rpc_server.lua` (normal methods
+plus predefined `defer`/`flush`, `duplicate`, `split`, `crash`) and
+`tests/support/barrier_transport.lua` (explicit event barriers and predefined
+local fault modes). Unknown modes are rejected; fault switches exist only in
+these test assets. New or old projects keep their existing tests; `init` only
+fills missing chaos files and never overwrites differing user rules/tests.
+Repository unit tests validate the six-template/42-cell completeness gate and
+fail on missing evidence, mislabeled `not_applicable` or a new template
+without adapted criteria.
+
 ## Plugin-manager verification (native and Forge)
 
 Every generated template ships a standalone `scripts/verify.lua` (with

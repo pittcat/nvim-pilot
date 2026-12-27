@@ -1,0 +1,305 @@
+{
+  "basic-normal": {
+    "exit": 0,
+    "counts": {
+      "skipped": 0,
+      "total": 14,
+      "passed": 14,
+      "failed": 0
+    }
+  },
+  "library-normal": {
+    "exit": 0,
+    "counts": {
+      "passed": 9,
+      "total": 9,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "cli-normal": {
+    "exit": 0,
+    "counts": {
+      "skipped": 0,
+      "total": 21,
+      "passed": 21,
+      "failed": 0
+    }
+  },
+  "tui-normal": {
+    "exit": 0,
+    "counts": {
+      "skipped": 0,
+      "failed": 0,
+      "total": 14,
+      "passed": 14
+    }
+  },
+  "agent-normal": {
+    "exit": 0,
+    "counts": {
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0,
+      "total": 19
+    }
+  },
+  "rpc-normal": {
+    "exit": 0,
+    "counts": {
+      "failed": 0,
+      "skipped": 0,
+      "total": 24,
+      "passed": 24
+    }
+  },
+  "V8": {
+    "defect": "V8-basic-status-copy",
+    "template": "basic",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "passed": 13,
+        "skipped": 0,
+        "failed": 1,
+        "total": 14
+      },
+      "failed_count": 1,
+      "failed_names": [
+        "tests/integration/test_plugin.lua / status configuration copy cannot mutate the actual config"
+      ],
+      "matched_targets": [
+        "tests/integration/test_plugin.lua / status configuration copy cannot mutate the actual config"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"mutated\"\n  Right: \"copy-safe\"\n  Traceback:\n    tests/integration/test_plugin.lua:135"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "total": 14,
+        "passed": 14,
+        "skipped": 0,
+        "failed": 0
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  },
+  "V9": {
+    "defect": "V9-library-chunk-tail",
+    "template": "library",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "passed": 6,
+        "failed": 3,
+        "skipped": 0,
+        "total": 9
+      },
+      "failed_count": 3,
+      "failed_names": [
+        "tests/unit/test_library.lua / chunk returns independent tables, preserves tail and validates input",
+        "tests/unit/test_library.lua / chunk does not retain released input tables across rounds",
+        "tests/unit/test_library.lua / module runs without a vim global in a standalone Lua process"
+      ],
+      "matched_targets": [
+        "tests/unit/test_library.lua / chunk returns independent tables, preserves tail and validates input"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values at key 3, left = nil, right = { 5 }\n  Left:  { { 1, 2 }, { 3, 4 } }\n  Right: { { 1, 2 }, { 3, 4 }, { 5 } }\n  Traceback:\n    tests/unit/test_library.lua:72"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "skipped": 0,
+        "total": 9,
+        "passed": 9,
+        "failed": 0
+      }
+    },
+    "pure_defect": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "E5113: Lua chunk: tests/pure_lua_spec.lua:84: attempt to get length of a nil value\nstack traceback:\n\ttests/pure_lua_spec.lua:84: in main chunk"
+    },
+    "pure_restored": {
+      "exit": 0,
+      "stdout": "pure lua spec: ok",
+      "stderr": ""
+    }
+  },
+  "V10": {
+    "defect": "V10-cli-wrongtype",
+    "template": "cli",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "total": 21,
+        "failed": 2,
+        "passed": 19,
+        "skipped": 0
+      },
+      "failed_count": 2,
+      "failed_names": [
+        "tests/unit/test_runner.lua / invalid output variants map to invalid_output and stderr on success is noted",
+        "tests/integration/test_cli.lua / exit code, signal, empty, bad JSON and wrong field classify distinctly"
+      ],
+      "matched_targets": [
+        "tests/unit/test_runner.lua / invalid output variants map to invalid_output and stderr on success is noted",
+        "tests/integration/test_cli.lua / exit code, signal, empty, bad JSON and wrong field classify distinctly"
+      ],
+      "first_failure_reason": "tests/unit/test_runner.lua:158: attempt to index local 'got_err' (a nil value)\n  Traceback:\n    tests/unit/test_runner.lua:158"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "failed": 0,
+        "skipped": 0,
+        "total": 21,
+        "passed": 21
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  },
+  "V1a": {
+    "defect": "V1a-tui-reopen-count",
+    "template": "tui",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "total": 14,
+        "failed": 2,
+        "skipped": 0,
+        "passed": 12
+      },
+      "failed_count": 2,
+      "failed_names": [
+        "tests/integration/test_panel.lua / reopen resets default count and reapplies configured initial count",
+        "tests/ui/test_panel_ui.lua / reopened panel shows reset count on the current screen"
+      ],
+      "matched_targets": [
+        "tests/integration/test_panel.lua / reopen resets default count and reapplies configured initial count",
+        "tests/ui/test_panel_ui.lua / reopened panel shows reset count on the current screen"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values\n  Left:  false\n  Right: true\n  Traceback:\n    tests/integration/test_panel.lua:178"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "passed": 14,
+        "skipped": 0,
+        "failed": 0,
+        "total": 14
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  },
+  "V1b": {
+    "defect": "V1b-tui-focus",
+    "template": "tui",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "skipped": 0,
+        "passed": 13,
+        "failed": 1,
+        "total": 14
+      },
+      "failed_count": 1,
+      "failed_names": [
+        "tests/integration/test_panel.lua / close restores focus, cursor and input to the source window"
+      ],
+      "matched_targets": [
+        "tests/integration/test_panel.lua / close restores focus, cursor and input to the source window"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values\n  Left:  false\n  Right: true\n  Traceback:\n    tests/integration/test_panel.lua:311"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "passed": 14,
+        "total": 14,
+        "skipped": 0,
+        "failed": 0
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  },
+  "V2": {
+    "defect": "V2-agent-session-pollution",
+    "template": "agent",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "skipped": 0,
+        "total": 19,
+        "passed": 18,
+        "failed": 1
+      },
+      "failed_count": 1,
+      "failed_names": [
+        "tests/unit/test_session.lua / cancelled session late events cannot change the next session"
+      ],
+      "matched_targets": [
+        "tests/unit/test_session.lua / cancelled session late events cannot change the next session"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"B-ONLYA-TAIL-AGAIN\"\n  Right: \"B-ONLY\"\n  Traceback:\n    tests/unit/test_session.lua:288"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "skipped": 0,
+        "passed": 19,
+        "failed": 0,
+        "total": 19
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  },
+  "V3": {
+    "defect": "V3-rpc-id-mismatch",
+    "template": "rpc",
+    "ok": true,
+    "defect_round": {
+      "exit": 1,
+      "counts": {
+        "total": 24,
+        "passed": 20,
+        "skipped": 0,
+        "failed": 4
+      },
+      "failed_count": 4,
+      "failed_names": [
+        "tests/unit/test_client.lua / concurrent requests match ids out of order",
+        "tests/unit/test_client.lua / split chunks match response ids and duplicate responses notify once",
+        "tests/integration/test_stdio_server.lua / timeout and cancellation with slow server method",
+        "tests/integration/test_stdio_server.lua / out of order, duplicate and split responses match request ids"
+      ],
+      "matched_targets": [
+        "tests/unit/test_client.lua / split chunks match response ids and duplicate responses notify once",
+        "tests/integration/test_stdio_server.lua / out of order, duplicate and split responses match request ids"
+      ],
+      "first_failure_reason": "\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    code = -32001,\n    message = \"request timed out after 500ms\"\n  }\n  Right: nil\n  Traceback:\n    tests/unit/test_client.lua:312"
+    },
+    "restored_round": {
+      "exit": 0,
+      "counts": {
+        "passed": 24,
+        "failed": 0,
+        "skipped": 0,
+        "total": 24
+      }
+    },
+    "pure_defect": null,
+    "pure_restored": null
+  }
+}

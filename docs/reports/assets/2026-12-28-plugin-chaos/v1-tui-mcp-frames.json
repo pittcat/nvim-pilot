@@ -1,0 +1,726 @@
+{
+  "verdict": "pass",
+  "failed_index": null,
+  "steps": [
+    {
+      "kind": "lua",
+      "status": "ok",
+      "result": {
+        "count": 0,
+        "returned": null
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "+",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "+"
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 14999,
+        "satisfied": true,
+        "timeout_ms": 1500
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "+",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "+"
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 14999,
+        "satisfied": true,
+        "timeout_ms": 1500
+      }
+    },
+    {
+      "kind": "query",
+      "status": "ok",
+      "result": {
+        "basis": "current tabpage windows from nvim_list_wins with float config, screen position, borders and z-order occlusion",
+        "count": 1,
+        "floats": [
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 3,
+            "col": 19,
+            "config_col": 19,
+            "config_row": 10,
+            "end_col": 81,
+            "end_row": 18,
+            "first_line": "tui-check.nvim",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 8,
+            "hide": false,
+            "lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 10,
+            "screen": {
+              "col": 20,
+              "end_col": 81,
+              "end_row": 18,
+              "height": 8,
+              "outer_col": 19,
+              "outer_height": 10,
+              "outer_row": 10,
+              "outer_width": 64,
+              "row": 11,
+              "width": 62
+            },
+            "screen_col": 20,
+            "screen_row": 11,
+            "source": "observed",
+            "style": "minimal",
+            "text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "visible": true,
+            "visible_lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "visible_text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "width": 62,
+            "win": 1003,
+            "zindex": 50
+          }
+        ],
+        "observation_source": "rpc_semantic",
+        "source": "observed",
+        "tabpage": 1,
+        "visible_count": 1,
+        "windows": [
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 2,
+            "end_col": 49,
+            "end_row": 27,
+            "first_line": "OTHER-SENTINEL",
+            "floating": false,
+            "focusable": true,
+            "height": 28,
+            "hide": false,
+            "lines": [
+              "OTHER-SENTINEL"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 0,
+              "end_col": 49,
+              "end_row": 27,
+              "height": 28,
+              "outer_col": 0,
+              "outer_height": 28,
+              "outer_row": 0,
+              "outer_width": 50,
+              "row": 0,
+              "width": 50
+            },
+            "screen_col": 0,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "OTHER-SENTINEL",
+            "width": 50,
+            "win": 1001,
+            "zindex": 0
+          },
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 1,
+            "end_col": 99,
+            "end_row": 27,
+            "first_line": "source-line-1",
+            "floating": false,
+            "focusable": true,
+            "height": 28,
+            "hide": false,
+            "lines": [
+              "source-line-1",
+              "source-line-2"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 51,
+              "end_col": 99,
+              "end_row": 27,
+              "height": 28,
+              "outer_col": 51,
+              "outer_height": 28,
+              "outer_row": 0,
+              "outer_width": 49,
+              "row": 0,
+              "width": 49
+            },
+            "screen_col": 51,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "source-line-1\nsource-line-2",
+            "width": 49,
+            "win": 1000,
+            "zindex": 0
+          },
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 3,
+            "col": 19,
+            "config_col": 19,
+            "config_row": 10,
+            "end_col": 81,
+            "end_row": 18,
+            "first_line": "tui-check.nvim",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 8,
+            "hide": false,
+            "lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 10,
+            "screen": {
+              "col": 20,
+              "end_col": 81,
+              "end_row": 18,
+              "height": 8,
+              "outer_col": 19,
+              "outer_height": 10,
+              "outer_row": 10,
+              "outer_width": 64,
+              "row": 11,
+              "width": 62
+            },
+            "screen_col": 20,
+            "screen_row": 11,
+            "source": "observed",
+            "style": "minimal",
+            "text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "visible": true,
+            "visible_lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "visible_text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "width": 62,
+            "win": 1003,
+            "zindex": 50
+          }
+        ]
+      }
+    },
+    {
+      "kind": "resize",
+      "status": "ok",
+      "result": {
+        "basis": "nvim_ui_attach ext_linegrid grid_line notifications",
+        "columns_source": "grid",
+        "cursor": {
+          "col": 28,
+          "row": 9
+        },
+        "cursor_available": true,
+        "frame_id": "93ced40a:exp-0001:g1:f11",
+        "generation": 1,
+        "height": 26,
+        "lines": [
+          "OTHER-SENTINEL                                    │source-line-1",
+          "~                                                 │source-line-2",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~             ╭────────────────────────tui-check.nvim────────────────────────╮",
+          "~             │tui-check.nvim                                                │",
+          "~             │Count: 2                                                      │",
+          "~             │Parity: even                                                  │",
+          "~             │[+ / <CR>] increment  [-] decrement  [r] reset  [q] close     │",
+          "~             │                                                              │",
+          "~             │                                                              │",
+          "~             │                                                              │",
+          "~             │                                                              │",
+          "~             ╰──────────────────────────────────────────────────────────────╯",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "~                                                 │~",
+          "[No Name] [+]                   1,1            All [No Name] [+]        2,4            All",
+          "                                                                        1,14           All"
+        ],
+        "mode": "",
+        "page": {
+          "cursor": 0,
+          "limit": 26,
+          "next_cursor": null,
+          "returned": 26,
+          "total": 26,
+          "truncated_line": false
+        },
+        "requested": {
+          "height": 26,
+          "width": 90
+        },
+        "resized": true,
+        "seq": 11,
+        "size": {
+          "height": 26,
+          "width": 90
+        },
+        "source": "observed",
+        "width": 90
+      }
+    },
+    {
+      "kind": "query",
+      "status": "ok",
+      "result": {
+        "basis": "current tabpage windows from nvim_list_wins with float config, screen position, borders and z-order occlusion",
+        "count": 1,
+        "floats": [
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 3,
+            "col": 14,
+            "config_col": 14,
+            "config_row": 8,
+            "end_col": 76,
+            "end_row": 16,
+            "first_line": "tui-check.nvim",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 8,
+            "hide": false,
+            "lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 8,
+            "screen": {
+              "col": 15,
+              "end_col": 76,
+              "end_row": 16,
+              "height": 8,
+              "outer_col": 14,
+              "outer_height": 10,
+              "outer_row": 8,
+              "outer_width": 64,
+              "row": 9,
+              "width": 62
+            },
+            "screen_col": 15,
+            "screen_row": 9,
+            "source": "observed",
+            "style": "minimal",
+            "text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "visible": true,
+            "visible_lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "visible_text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "width": 62,
+            "win": 1003,
+            "zindex": 50
+          }
+        ],
+        "observation_source": "rpc_semantic",
+        "source": "observed",
+        "tabpage": 1,
+        "visible_count": 1,
+        "windows": [
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 2,
+            "end_col": 49,
+            "end_row": 23,
+            "first_line": "OTHER-SENTINEL",
+            "floating": false,
+            "focusable": true,
+            "height": 24,
+            "hide": false,
+            "lines": [
+              "OTHER-SENTINEL"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 0,
+              "end_col": 49,
+              "end_row": 23,
+              "height": 24,
+              "outer_col": 0,
+              "outer_height": 24,
+              "outer_row": 0,
+              "outer_width": 50,
+              "row": 0,
+              "width": 50
+            },
+            "screen_col": 0,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "OTHER-SENTINEL",
+            "width": 50,
+            "win": 1001,
+            "zindex": 0
+          },
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 1,
+            "end_col": 89,
+            "end_row": 23,
+            "first_line": "source-line-1",
+            "floating": false,
+            "focusable": true,
+            "height": 24,
+            "hide": false,
+            "lines": [
+              "source-line-1",
+              "source-line-2"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 51,
+              "end_col": 89,
+              "end_row": 23,
+              "height": 24,
+              "outer_col": 51,
+              "outer_height": 24,
+              "outer_row": 0,
+              "outer_width": 39,
+              "row": 0,
+              "width": 39
+            },
+            "screen_col": 51,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "source-line-1\nsource-line-2",
+            "width": 39,
+            "win": 1000,
+            "zindex": 0
+          },
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 3,
+            "col": 14,
+            "config_col": 14,
+            "config_row": 8,
+            "end_col": 76,
+            "end_row": 16,
+            "first_line": "tui-check.nvim",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 8,
+            "hide": false,
+            "lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 8,
+            "screen": {
+              "col": 15,
+              "end_col": 76,
+              "end_row": 16,
+              "height": 8,
+              "outer_col": 14,
+              "outer_height": 10,
+              "outer_row": 8,
+              "outer_width": 64,
+              "row": 9,
+              "width": 62
+            },
+            "screen_col": 15,
+            "screen_row": 9,
+            "source": "observed",
+            "style": "minimal",
+            "text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "visible": true,
+            "visible_lines": [
+              "tui-check.nvim",
+              "Count: 2",
+              "Parity: even",
+              "[+ / <CR>] increment  [-] decrement  [r] reset  [q] close"
+            ],
+            "visible_text": "tui-check.nvim\nCount: 2\nParity: even\n[+ / <CR>] increment  [-] decrement  [r] reset  [q] close",
+            "width": 62,
+            "win": 1003,
+            "zindex": 50
+          }
+        ]
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "q",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "q"
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 14999,
+        "satisfied": true,
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "kind": "lua",
+      "status": "ok",
+      "result": {
+        "count": 1,
+        "returned": true
+      }
+    },
+    {
+      "kind": "assert",
+      "status": "ok",
+      "result": {
+        "actual": true,
+        "expected": true,
+        "observation_source": "rpc_semantic"
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "i",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "i"
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "MCP-FOCUS",
+        "mode": "insert",
+        "observation_source": "editor_input",
+        "sent": "iMCP-FOCUS<Esc>"
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "<Esc>",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "<Esc>"
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 14999,
+        "satisfied": true,
+        "timeout_ms": 1500
+      }
+    },
+    {
+      "kind": "assert",
+      "status": "ok",
+      "result": {
+        "actual": true,
+        "expected": true,
+        "observation_source": "rpc_semantic"
+      }
+    },
+    {
+      "kind": "query",
+      "status": "ok",
+      "result": {
+        "basis": "current tabpage windows from nvim_list_wins with float config, screen position, borders and z-order occlusion",
+        "count": 0,
+        "floats": [],
+        "observation_source": "rpc_semantic",
+        "source": "observed",
+        "tabpage": 1,
+        "visible_count": 0,
+        "windows": [
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 2,
+            "end_col": 49,
+            "end_row": 23,
+            "first_line": "OTHER-SENTINEL",
+            "floating": false,
+            "focusable": true,
+            "height": 24,
+            "hide": false,
+            "lines": [
+              "OTHER-SENTINEL"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 0,
+              "end_col": 49,
+              "end_row": 23,
+              "height": 24,
+              "outer_col": 0,
+              "outer_height": 24,
+              "outer_row": 0,
+              "outer_width": 50,
+              "row": 0,
+              "width": 50
+            },
+            "screen_col": 0,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "OTHER-SENTINEL",
+            "width": 50,
+            "win": 1001,
+            "zindex": 0
+          },
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 1,
+            "end_col": 89,
+            "end_row": 23,
+            "first_line": "source-line-1",
+            "floating": false,
+            "focusable": true,
+            "height": 24,
+            "hide": false,
+            "lines": [
+              "source-line-1",
+              "souiMCP-FOCUSrce-line-2"
+            ],
+            "relative": "",
+            "screen": {
+              "col": 51,
+              "end_col": 89,
+              "end_row": 23,
+              "height": 24,
+              "outer_col": 51,
+              "outer_height": 24,
+              "outer_row": 0,
+              "outer_width": 39,
+              "row": 0,
+              "width": 39
+            },
+            "screen_col": 51,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "source-line-1\nsouiMCP-FOCUSrce-line-2",
+            "width": 39,
+            "win": 1000,
+            "zindex": 0
+          }
+        ]
+      }
+    }
+  ],
+  "cleanup": {
+    "directory_removed": true,
+    "notes": [],
+    "process_reaped": true
+  }
+}

@@ -131,7 +131,7 @@ check_binary() {
     mkdir -p "$run_dir/skills/nvim-mcp"
     printf 'legacy main skill\n' >"$run_dir/skills/nvim-mcp/SKILL.md"
     "$bin" skills install --dir "$run_dir/skills" >install.txt
-    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 12
+    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 13
     test "$(cat "$run_dir/skills/nvim-mcp/SKILL.md")" = "legacy main skill"
     for name in "${names[@]}"; do
       test -s "$run_dir/skills/$name/SKILL.md"
@@ -165,6 +165,11 @@ PYEOF
     test -s "$run_dir/skills/nvim-theme-dev/references/connection-operations.md"
     test -s "$run_dir/skills/nvim-forge/references/cli.md"
     test -s "$run_dir/skills/nvim-forge/references/mcp-integration.md"
+    test -s "$run_dir/skills/nvim-chaos-test/references/capabilities.md"
+    test -s "$run_dir/skills/nvim-chaos-test/references/seven-layers.md"
+    test -s "$run_dir/skills/nvim-chaos-test/references/templates.md"
+    test -s "$run_dir/skills/nvim-chaos-test/references/evidence.md"
+    test -s "$run_dir/skills/nvim-chaos-test/references/regression.md"
     for rel in \
       nvim-plugin-dev/references/exploration.md \
       nvim-plugin-dev/references/ui-testing.md \

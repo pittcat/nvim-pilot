@@ -142,21 +142,27 @@ Forge generates project loading, development, testing and acceptance knowledge;
 it does not duplicate general debugging or terminal automation instructions.
 Every template generates `.agents/rules/testing.md` and
 `.agents/rules/debugging.md`, and both `AGENTS.md` and `CLAUDE.md` link to
-those local rules. `tui` generates `tests/scenarios/panel.md` and `agent`
-generates `tests/scenarios/stream.md`; other templates have no scenario file.
-Each scenario is written for people and agents directly: preconditions, real
-inputs (keys), expected visible results, failure criteria and exit/cleanup
-conditions. It does not contain terminal-tool commands, session handles or
-screenshot pipelines.
+those local rules. All six templates generate `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json` with seven-layer criteria (`UI`, `交互`, `状态`,
+`协议`, `生命周期`, `资源`, `环境`), scenario IDs, assertions, collected
+native case names, evidence and explicit basis for `not_applicable` cells.
+`tui` also generates `tests/scenarios/panel.md` and `agent` generates
+`tests/scenarios/stream.md` as normal interactive scenarios. Each scenario is
+written for people and agents directly: preconditions, real inputs (keys),
+expected normal/fault/insufficient-evidence results, failure criteria and
+exit/cleanup conditions. It does not contain terminal-tool commands, session
+handles or screenshot pipelines. Local stand-ins carry only predefined local
+test modes (fault switches stay in test assets, not production code), and CI
+runs fixed native cases only.
 
-| Template | Interactive trigger | Scenario |
-|---|---|---|
-| `basic` | Command output, notifications, key handling, floating windows, screen layout | none |
-| `library` | Neovim consumer-side UI/input or rendering only (pure Lua stays native) | none |
-| `tui` | Panel keys, focus, resize, rendering and close/reopen | `tests/scenarios/panel.md` |
-| `agent` | Streaming UI state, rendering and cancel key | `tests/scenarios/stream.md` |
-| `rpc` | User-visible command, status message, window or screen output | none |
-| `cli` | User-visible command or notification text | none |
+| Template | Interactive trigger | Normal scenario | Chaos criteria |
+|---|---|---|---|
+| `basic` | Command output, notifications, key handling, floating windows, screen layout | baseline in chaos criteria | `tests/scenarios/chaos.md` + `chaos.json` |
+| `library` | Neovim consumer-side UI/input or rendering only (pure Lua stays native) | pure Lua spec baseline | `tests/scenarios/chaos.md` + `chaos.json` |
+| `tui` | Panel keys, focus, resize, rendering and close/reopen | `tests/scenarios/panel.md` | `tests/scenarios/chaos.md` + `chaos.json` |
+| `agent` | Streaming UI state, rendering and cancel key | `tests/scenarios/stream.md` | `tests/scenarios/chaos.md` + `chaos.json` |
+| `rpc` | User-visible command, status message, window or screen output | framing/stdio baseline | `tests/scenarios/chaos.md` + `chaos.json` |
+| `cli` | User-visible command or notification text | demo query baseline | `tests/scenarios/chaos.md` + `chaos.json` |
 
 Generic debugging, interactive operation, authorization flow and cleanup are
 owned by the installed upstream nvim-pilot skills

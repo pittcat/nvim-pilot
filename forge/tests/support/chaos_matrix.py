@@ -150,3 +150,36 @@ def validate_chaos_files(
             problems.append(f"{label}: applicable layer needs evidence")
         problems.extend(_validate_case_entries(cell.get("cases"), files, collected, label))
     return problems
+
+
+def audit_template_set(
+    template_ids: list[str] | tuple[str, ...],
+    criteria_template_ids: list[str] | tuple[str, ...],
+    skill_templates_doc: str,
+    skill_seven_layers_doc: str,
+) -> list[str]:
+    """Compare manifest template IDs, criteria IDs and Skill documentation.
+
+    A new template without criteria or Skill coverage fails; a criteria entry
+    for a removed template also fails.
+    """
+    problems: list[str] = []
+    actual = set(template_ids)
+    criteria = set(criteria_template_ids)
+    if not actual:
+        problems.append("no templates discovered")
+    missing_criteria = sorted(actual - criteria)
+    if missing_criteria:
+        problems.append("templates without chaos criteria: " + ", ".join(missing_criteria))
+    extra_criteria = sorted(criteria - actual)
+    if extra_criteria:
+        problems.append("chaos criteria without template: " + ", ".join(extra_criteria))
+    for template in sorted(actual):
+        if template not in skill_templates_doc:
+            problems.append(f"Skill templates criteria lack {template}")
+        if template not in skill_seven_layers_doc:
+            problems.append(f"Skill seven-layer matrix lacks {template}")
+    for layer in LAYERS:
+        if layer not in skill_seven_layers_doc:
+            problems.append(f"Skill seven-layer matrix lacks layer {layer}")
+    return problems

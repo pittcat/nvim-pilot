@@ -399,6 +399,9 @@ locally (the templates support an offline `NVIM_PLUGIN_DEPS` list). The
 `nvim-chaos-test` skill selects Chaos variants by plugin capability, applies
 the six-template seven-layer acceptance matrix, requires explicit async event
 barriers and turns stable findings into deterministic project-native tests.
+Forge templates ship `tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`
+with local stand-ins and collected offline cases; default CI runs only those
+fixed cases, while Agent exploration is triggered separately.
 
 ## Upgrade notes
 

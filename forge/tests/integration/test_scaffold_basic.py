@@ -417,10 +417,23 @@ def test_generated_guidance_needs_no_optional_tools(
     assert "scripts/dev.lua" in agents
     assert "agent-tty" not in (project / "lux.toml").read_text(encoding="utf-8")
     assert not (project / ".mcp.json").exists()
-    if scenario is None:
-        assert not (project / "tests" / "scenarios").exists()
-        assert "tests/scenarios/" not in agents
-    else:
+    scenario_dir = project / "tests" / "scenarios"
+    expected_scenarios = ["chaos.json", "chaos.md"]
+    if scenario is not None:
+        expected_scenarios.append(Path(scenario).name)
+    assert sorted(path.name for path in scenario_dir.iterdir()) == sorted(expected_scenarios)
+    assert "tests/scenarios/chaos.md" in agents
+    assert "tests/scenarios/chaos.json" in testing
+    chaos_md = (scenario_dir / "chaos.md").read_text(encoding="utf-8")
+    chaos_json = (scenario_dir / "chaos.json").read_text(encoding="utf-8")
+    assert names.namespace in chaos_md
+    if template_id != "library":
+        assert names.command_name in chaos_md
+    assert '"template": "' + template_id + '"' in chaos_json
+    assert "agent-tty" not in chaos_md.lower()
+    assert "scripts/dev.lua" in chaos_md
+    assert "unverified" in chaos_md
+    if scenario is not None:
         scenario_file = project / scenario
         assert scenario_file.is_file()
         scenario_text = scenario_file.read_text(encoding="utf-8")

@@ -19,7 +19,23 @@ pytestmark = pytest.mark.real_tools
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _pilot_binary() -> str:
+    configured = os.environ.get("NVIM_PILOT_BIN")
+    if configured and Path(configured).is_file():
+        return configured
+    built = REPO_ROOT.parent / "target" / "debug" / "nvim-pilot"
+    if built.is_file():
+        return str(built)
+    found = shutil.which("nvim-pilot")
+    if found:
+        return found
+    pytest.skip("required real tool not available on PATH: nvim-pilot")
+    raise AssertionError("unreachable")
+
+
 def _require(name: str) -> str:
+    if name == "nvim-pilot":
+        return _pilot_binary()
     found = shutil.which(name)
     if not found:
         pytest.skip(f"required real tool not available on PATH: {name}")
@@ -61,9 +77,15 @@ def _run_cli(
     env.pop("HTTPS_PROXY", None)
     env.pop("http_proxy", None)
     env.pop("https_proxy", None)
+    pilot = REPO_ROOT.parent / "target" / "debug" / "nvim-pilot"
+    prefix = []
+    if pilot.is_file():
+        prefix.append(str(pilot.parent))
     lx = shutil.which("lx")
     if lx:
-        env["PATH"] = os.pathsep.join([str(Path(lx).parent), env.get("PATH", "")])
+        prefix.append(str(Path(lx).parent))
+    if prefix:
+        env["PATH"] = os.pathsep.join([*prefix, env.get("PATH", "")])
     if env_extra:
         env.update(env_extra)
     return subprocess.run(

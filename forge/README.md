@@ -69,9 +69,12 @@ Available templates (`--template <id>`):
 | `rpc` | Local JSON-RPC 2.0 over stdio with strict Content-Length framing, timeout/cancel/shutdown |
 | `cli` | One-shot external CLI runs via async `vim.system` argv, JSON result adapter, timeout/cancel and child cleanup |
 
-See [docs/templates.md](docs/templates.md) for the capability matrix, dependency
-matrix and template-specific distribution limits (for example `tui` is Git-only
-because `morph.nvim` is not on LuaRocks).
+All templates also ship `tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`
+with seven-layer criteria, predefined local stand-ins and collected offline
+cases; `tui` and `agent` add `panel.md` / `stream.md` as normal interactive
+scenarios. See [docs/templates.md](docs/templates.md) for the capability matrix,
+dependency matrix and template-specific distribution limits (for example `tui`
+is Git-only because `morph.nvim` is not on LuaRocks).
 
 `new --path DIR` places the project in `DIR/NAME`; `init --path DIR` targets the
 existing project directory itself. Name normalization previews the mapping:

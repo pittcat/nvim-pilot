@@ -7,11 +7,18 @@ All six templates generate `.agents/rules/testing.md` and
 rules. The rules cover choosing between native mini.test suites and real
 terminal reproduction, reproducing before fixing, sending real keys, bounded
 waits with hit-enter handling, isolated runs and separate result reporting.
-`tui` projects generate `tests/scenarios/panel.md`; `agent` projects generate
-`tests/scenarios/stream.md`. Other templates have no scenario file. Older
-projects may still contain a historical `.agents/rules/interactive-testing.md`
-file; `init` leaves it untouched, so review and merge it manually against the
-current rules and scenarios.
+All six templates generate `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json` with seven-layer criteria, normal/fault/
+insufficient-evidence expectations and collected offline cases; `tui` also
+generates the normal `tests/scenarios/panel.md` and `agent` generates
+`tests/scenarios/stream.md`. Local stand-ins (for example `scripts/mock_cli.lua`,
+`scripts/mock_agent_cli.lua`, `scripts/mock_rpc_server.lua` and
+`tests/support/barrier_transport.lua`) accept only predefined local modes;
+fault switches exist only in test assets. CI runs fixed native cases only;
+Agent chaos exploration is triggered separately. Older projects may still
+contain a historical `.agents/rules/interactive-testing.md` file or no chaos
+scenarios; `init` leaves differing rule files untouched, fills missing chaos
+assets without overwriting user tests, and preserves the existing suite.
 
 - Generated projects never require an optional terminal automation tool: the
   native `scripts/test.lua` suites and smoke checks stay mandatory and must

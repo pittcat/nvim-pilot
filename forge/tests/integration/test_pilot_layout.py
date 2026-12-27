@@ -62,11 +62,13 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "tests/integration/test_stream_ui.lua",
             "tests/scenarios/stream.md",
             "tests/unit/test_session.lua",
+            "selene.toml",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "tests/support/barrier_transport.lua",
+            "vim.yml",
         },
     },
     "basic": {
@@ -75,10 +77,12 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "AGENTS.md",
             "CLAUDE.md",
             "tests/integration/test_plugin.lua",
+            "selene.toml",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
+            "vim.yml",
         },
     },
     "library": {
@@ -88,10 +92,12 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "CLAUDE.md",
             "tests/pure_lua_spec.lua",
             "tests/unit/test_library.lua",
+            "selene.toml",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
+            "vim.yml",
         },
     },
     "rpc": {
@@ -103,10 +109,12 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "scripts/mock_rpc_server.lua",
             "tests/integration/test_stdio_server.lua",
             "tests/unit/test_client.lua",
+            "selene.toml",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
+            "vim.yml",
         },
     },
     "tui": {
@@ -118,10 +126,12 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "tests/integration/test_panel.lua",
             "tests/ui/test_panel_ui.lua",
             "tests/scenarios/panel.md",
+            "selene.toml",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
+            "vim.yml",
         },
     },
 }

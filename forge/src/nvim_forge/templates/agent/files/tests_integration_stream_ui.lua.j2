@@ -474,7 +474,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
-  local duplicate_events = child.lua_get(([[
+  local duplicate_events = child.lua_get([[
     (function()
       local done = 0
       for _, event in ipairs(_G.__fault_session.events) do
@@ -484,7 +484,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
       end
       return { done = done, count = #_G.__fault_session.events }
     end)()
-  ]]))
+  ]])
   expect.equality(duplicate_events.done, 1)
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
 
@@ -492,7 +492,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
-  local late_text = child.lua_get(([[
+  local late_text = child.lua_get([[
     (function()
       local found = false
       for _, event in ipairs(_G.__fault_session.events) do
@@ -502,7 +502,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
       end
       return found
     end)()
-  ]]))
+  ]])
   expect.equality(late_text, false)
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
 

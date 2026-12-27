@@ -41,6 +41,28 @@ def valid_chaos_project(template_id: str, project: Path) -> list[str]:
     return validate_chaos_files(template_id, files)
 
 
+def assert_chaos_cases_collected(template_id: str, project: Path, data: dict) -> None:
+    criteria = json.loads(
+        (project / "tests" / "scenarios" / "chaos.json").read_text(encoding="utf-8")
+    )
+    required: list[tuple[str, str]] = [
+        (case["file"], case["name"]) for case in criteria["baseline"]["cases"]
+    ]
+    for cell in criteria["layers"].values():
+        if cell["status"] == "applicable":
+            required.extend((case["file"], case["name"]) for case in cell["cases"])
+    # Report names are "file / case name".
+    for file, name in required:
+        full = f"{file} / {name}"
+        matching = [
+            case
+            for case in data.get("cases", [])
+            if case.get("name") == full or case.get("name") == name
+        ]
+        assert matching, f"{template_id}: chaos case not collected: {full}"
+        assert matching[0]["state"] == "passed", f"{template_id}: chaos case not passed: {full}"
+
+
 def _require(name: str) -> str:
     found = shutil.which(name)
     if not found:
@@ -376,6 +398,7 @@ def test_library_template_real_sync_tests_rockspec_and_consumer(
     assert tested.data["state"] == "passed"
     assert tested.data["counts"]["passed"] == 9
     assert tested.data["counts"]["total"] == 9
+    assert_chaos_cases_collected("library", project, tested.data)
 
     check = run_check(test_config)
     assert check.exit_code == EXIT_OK, check.message
@@ -509,6 +532,7 @@ def test_tui_template_real_sync_tests_and_git_consumer_pack(
     assert tested.ok, tested.message
     assert tested.data is not None
     assert tested.data["counts"] == {"passed": 14, "failed": 0, "skipped": 0, "total": 14}
+    assert_chaos_cases_collected("tui", project, tested.data)
     assert baseline.read_bytes() == baseline_before
 
     check = run_check(test_config)
@@ -589,6 +613,7 @@ def test_agent_template_real_sync_tests_and_consumer(
     assert tested.data is not None
     assert tested.data["counts"]["total"] == 19
     assert tested.data["counts"]["failed"] == 0
+    assert_chaos_cases_collected("agent", project, tested.data)
     smoke = CommandRunner().run(
         [
             tool_paths["nvim"],
@@ -667,6 +692,7 @@ def test_rpc_template_real_sync_tests_and_consumer(
     assert tested.data is not None
     assert tested.data["counts"]["total"] == 24
     assert tested.data["counts"]["failed"] == 0
+    assert_chaos_cases_collected("rpc", project, tested.data)
     smoke = CommandRunner().run(
         [
             tool_paths["nvim"],
@@ -725,6 +751,68 @@ io.stdout:flush()
     consumer = _run_consumer_script(tool_paths, home, tmp_path, script)
     assert consumer.returncode == 0, consumer.stdout + consumer.stderr
     assert "CONSUMER_OK" in consumer.stdout
+
+
+def test_basic_template_real_sync_tests_and_chaos_cases(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    config = _config(tmp_path, tool_paths)
+    created = run_new(config, name="basic-chaos.nvim", template="basic", path=tmp_path)
+    assert created.ok, created.message
+    project = tmp_path / "basic-chaos.nvim"
+    _verify_contract(project, "basic", "basic-chaos.nvim", mcp_enabled=True)
+    _sync(project, tool_paths, tmp_path / "lux-sandbox-basic")
+    test_config = _config(project, tool_paths)
+    tested = run_test(test_config, suite="all")
+    assert tested.ok, tested.message
+    assert tested.data is not None
+    assert tested.data["counts"] == {"passed": 14, "failed": 0, "skipped": 0, "total": 14}
+    assert_chaos_cases_collected("basic", project, tested.data)
+
+
+def test_old_project_without_scenarios_compatibility_and_init_adds_chaos_assets(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    config = _config(tmp_path, tool_paths)
+    created = run_new(config, name="old-project.nvim", template="basic", path=tmp_path, no_mcp=True)
+    assert created.ok, created.message
+    project = tmp_path / "old-project.nvim"
+    (project / "tests" / "scenarios" / "chaos.md").unlink()
+    (project / "tests" / "scenarios" / "chaos.json").unlink()
+    (project / "tests" / "scenarios").rmdir()
+    rule_path = project / ".agents" / "rules" / "testing.md"
+    rule_path.write_text(
+        rule_path.read_text(encoding="utf-8") + "\nOLD_PROJECT_CUSTOM_RULE\n", encoding="utf-8"
+    )
+    _sync(project, tool_paths, tmp_path / "lux-sandbox-old")
+    test_config = _config(project, tool_paths)
+    old_tests = run_test(test_config, suite="all")
+    assert old_tests.ok, old_tests.message
+    assert old_tests.data is not None
+    assert old_tests.data["counts"]["total"] == 14
+    before = {
+        path.relative_to(project).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in project.rglob("*")
+        if path.is_file() and ".git" not in path.parts
+    }
+
+    migrated = run_init(config, path=project, no_mcp=True)
+    assert migrated.ok, migrated.message
+    assert migrated.data is not None
+    statuses = {item["path"]: item["status"] for item in migrated.data["files"]}
+    assert statuses["tests/scenarios/chaos.md"] == "create"
+    assert statuses["tests/scenarios/chaos.json"] == "create"
+    assert "OLD_PROJECT_CUSTOM_RULE" in rule_path.read_text(encoding="utf-8")
+    for rel, digest in before.items():
+        if rel in {"tests/scenarios/chaos.md", "tests/scenarios/chaos.json"}:
+            continue
+        assert hashlib.sha256((project / rel).read_bytes()).hexdigest() == digest, rel
+    assert (project / "tests" / "scenarios" / "chaos.md").is_file()
+    assert (project / "tests" / "scenarios" / "chaos.json").is_file()
+    after_tests = run_test(test_config, suite="all")
+    assert after_tests.ok, after_tests.message
+    assert after_tests.data is not None
+    assert after_tests.data["counts"]["total"] == 14
 
 
 def test_all_templates_default_and_no_mcp_generation_contracts(
@@ -1050,6 +1138,7 @@ def test_cli_template_real_sync_tests_and_consumer(
     assert tested.data is not None
     assert tested.data["counts"]["failed"] == 0
     assert tested.data["counts"]["passed"] == 21
+    assert_chaos_cases_collected("cli", project, tested.data)
     check = run_check(test_config)
     assert check.exit_code == EXIT_OK, check.message
 

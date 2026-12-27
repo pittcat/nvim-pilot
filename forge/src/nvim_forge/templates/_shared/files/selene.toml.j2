@@ -1,4 +1,11 @@
-std = "lua51"
+# Selene 0.33+: custom vim standard library in vim.yml plus allowances for
+# existing shared helper scripts; keeps undefined-variable checks active.
+std = "vim"
+exclude = [".lux/**/*.lua", ".lux/**"]
 
-[config]
-vim = { any = true }
+[lints]
+empty_if = "allow"
+global_usage = "allow"
+if_same_then_else = "allow"
+mixed_table = "allow"
+unused_variable = "allow"

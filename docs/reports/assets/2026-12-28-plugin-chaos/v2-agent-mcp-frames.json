@@ -1,0 +1,298 @@
+{
+  "verdict": "pass",
+  "failed_index": null,
+  "steps": [
+    {
+      "kind": "lua",
+      "status": "ok",
+      "result": {
+        "count": 0,
+        "returned": null
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 11999,
+        "satisfied": true,
+        "timeout_ms": 2500
+      }
+    },
+    {
+      "kind": "query",
+      "status": "ok",
+      "result": {
+        "basis": "current tabpage windows from nvim_list_wins with float config, screen position, borders and z-order occlusion",
+        "count": 1,
+        "floats": [
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 2,
+            "col": 18,
+            "config_col": 18,
+            "config_row": 8,
+            "end_col": 82,
+            "end_row": 20,
+            "first_line": "agent-check.nvim agent session",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 12,
+            "hide": false,
+            "lines": [
+              "agent-check.nvim agent session",
+              "state: completed | transport: fixture",
+              "--- prompt ---",
+              "greet",
+              "--- response ---",
+              "Hello agent",
+              "--- last event ---",
+              "done",
+              "[q] close  [c] cancel"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 8,
+            "screen": {
+              "col": 19,
+              "end_col": 82,
+              "end_row": 20,
+              "height": 12,
+              "outer_col": 18,
+              "outer_height": 14,
+              "outer_row": 8,
+              "outer_width": 66,
+              "row": 9,
+              "width": 64
+            },
+            "screen_col": 19,
+            "screen_row": 9,
+            "source": "observed",
+            "style": "minimal",
+            "text": "agent-check.nvim agent session\nstate: completed | transport: fixture\n--- prompt ---\ngreet\n--- response ---\nHello agent\n--- last event ---\ndone\n[q] close  [c] cancel",
+            "visible": true,
+            "visible_lines": [
+              "agent-check.nvim agent session",
+              "state: completed | transport: fixture",
+              "--- prompt ---",
+              "greet",
+              "--- response ---",
+              "Hello agent",
+              "--- last event ---",
+              "done",
+              "[q] close  [c] cancel"
+            ],
+            "visible_text": "agent-check.nvim agent session\nstate: completed | transport: fixture\n--- prompt ---\ngreet\n--- response ---\nHello agent\n--- last event ---\ndone\n[q] close  [c] cancel",
+            "width": 64,
+            "win": 1002,
+            "zindex": 50
+          }
+        ],
+        "observation_source": "rpc_semantic",
+        "source": "observed",
+        "tabpage": 1,
+        "visible_count": 1,
+        "windows": [
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 1,
+            "end_col": 99,
+            "end_row": 27,
+            "first_line": "",
+            "floating": false,
+            "focusable": true,
+            "height": 28,
+            "hide": false,
+            "lines": [
+              ""
+            ],
+            "relative": "",
+            "screen": {
+              "col": 0,
+              "end_col": 99,
+              "end_row": 27,
+              "height": 28,
+              "outer_col": 0,
+              "outer_height": 28,
+              "outer_row": 0,
+              "outer_width": 100,
+              "row": 0,
+              "width": 100
+            },
+            "screen_col": 0,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "",
+            "width": 100,
+            "win": 1000,
+            "zindex": 0
+          },
+          {
+            "anchor": "NW",
+            "basis": "nvim_win_get_config/position plus zindex overlap masking of higher floating windows",
+            "border": [
+              "╭",
+              "─",
+              "╮",
+              "│",
+              "╯",
+              "─",
+              "╰",
+              "│"
+            ],
+            "buffer": 2,
+            "col": 18,
+            "config_col": 18,
+            "config_row": 8,
+            "end_col": 82,
+            "end_row": 20,
+            "first_line": "agent-check.nvim agent session",
+            "floating": true,
+            "focusable": true,
+            "fully_occluded": false,
+            "height": 12,
+            "hide": false,
+            "lines": [
+              "agent-check.nvim agent session",
+              "state: completed | transport: fixture",
+              "--- prompt ---",
+              "greet",
+              "--- response ---",
+              "Hello agent",
+              "--- last event ---",
+              "done",
+              "[q] close  [c] cancel"
+            ],
+            "occluded_by": [],
+            "relative": "editor",
+            "row": 8,
+            "screen": {
+              "col": 19,
+              "end_col": 82,
+              "end_row": 20,
+              "height": 12,
+              "outer_col": 18,
+              "outer_height": 14,
+              "outer_row": 8,
+              "outer_width": 66,
+              "row": 9,
+              "width": 64
+            },
+            "screen_col": 19,
+            "screen_row": 9,
+            "source": "observed",
+            "style": "minimal",
+            "text": "agent-check.nvim agent session\nstate: completed | transport: fixture\n--- prompt ---\ngreet\n--- response ---\nHello agent\n--- last event ---\ndone\n[q] close  [c] cancel",
+            "visible": true,
+            "visible_lines": [
+              "agent-check.nvim agent session",
+              "state: completed | transport: fixture",
+              "--- prompt ---",
+              "greet",
+              "--- response ---",
+              "Hello agent",
+              "--- last event ---",
+              "done",
+              "[q] close  [c] cancel"
+            ],
+            "visible_text": "agent-check.nvim agent session\nstate: completed | transport: fixture\n--- prompt ---\ngreet\n--- response ---\nHello agent\n--- last event ---\ndone\n[q] close  [c] cancel",
+            "width": 64,
+            "win": 1002,
+            "zindex": 50
+          }
+        ]
+      }
+    },
+    {
+      "kind": "keys",
+      "status": "ok",
+      "result": {
+        "keys": "q",
+        "mode": "input",
+        "observation_source": "editor_input",
+        "sent": "q"
+      }
+    },
+    {
+      "kind": "wait",
+      "status": "ok",
+      "result": {
+        "last": true,
+        "observation_source": "rpc_semantic",
+        "remaining_step_ms": 11999,
+        "satisfied": true,
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "kind": "query",
+      "status": "ok",
+      "result": {
+        "basis": "current tabpage windows from nvim_list_wins with float config, screen position, borders and z-order occlusion",
+        "count": 0,
+        "floats": [],
+        "observation_source": "rpc_semantic",
+        "source": "observed",
+        "tabpage": 1,
+        "visible_count": 0,
+        "windows": [
+          {
+            "basis": "nvim_win_get_config, nvim_win_get_position, nvim_win_get_width/height and buffer lines",
+            "buffer": 1,
+            "end_col": 99,
+            "end_row": 27,
+            "first_line": "",
+            "floating": false,
+            "focusable": true,
+            "height": 28,
+            "hide": false,
+            "lines": [
+              ""
+            ],
+            "relative": "",
+            "screen": {
+              "col": 0,
+              "end_col": 99,
+              "end_row": 27,
+              "height": 28,
+              "outer_col": 0,
+              "outer_height": 28,
+              "outer_row": 0,
+              "outer_width": 100,
+              "row": 0,
+              "width": 100
+            },
+            "screen_col": 0,
+            "screen_row": 0,
+            "source": "observed",
+            "style": "",
+            "text": "",
+            "width": 100,
+            "win": 1000,
+            "zindex": 0
+          }
+        ]
+      }
+    }
+  ],
+  "cleanup": {
+    "directory_removed": true,
+    "notes": [],
+    "process_reaped": true
+  }
+}

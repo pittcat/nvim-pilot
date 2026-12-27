@@ -113,7 +113,7 @@ def test_precached_project_workflows_run_without_network(
     assert tested.ok, tested.message
     assert tested.data is not None
     assert tested.data["state"] == "passed"
-    assert tested.data["counts"] == {"passed": 11, "failed": 0, "skipped": 0, "total": 11}
+    assert tested.data["counts"] == {"passed": 14, "failed": 0, "skipped": 0, "total": 14}
 
     dev = run_dev(offline_config, headless=True)
     assert dev.ok, dev.message

@@ -133,6 +133,16 @@ pub fn resolve_forge_root() -> Result<PathBuf, ForgeBridgeError> {
     if let Some(explicit) = std::env::var_os(FORGE_DIR_ENV) {
         candidates.push(PathBuf::from(explicit));
     }
+    // Prefer the checkout that built a development binary over any stale
+    // user-installed resources. Installed binaries outside a source tree
+    // still fall through to the versioned resource bundle below.
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors().skip(1).take(6) {
+            if ancestor.join("Cargo.toml").is_file() {
+                candidates.push(ancestor.join("forge"));
+            }
+        }
+    }
     if let Some(active) = crate::resources::current_forge_root() {
         candidates.push(active);
     }
@@ -146,11 +156,6 @@ pub fn resolve_forge_root() -> Result<PathBuf, ForgeBridgeError> {
         );
     }
     if let Ok(exe) = std::env::current_exe() {
-        for ancestor in exe.ancestors().skip(1).take(6) {
-            if ancestor.join("Cargo.toml").is_file() {
-                candidates.push(ancestor.join("forge"));
-            }
-        }
         if let Some(prefix) = exe.parent().and_then(|dir| dir.parent()) {
             candidates.push(prefix.join("share/nvim-pilot/forge"));
             candidates.push(

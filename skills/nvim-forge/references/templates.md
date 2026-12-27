@@ -31,7 +31,10 @@ variant (embedded Cockpit)" and the generated `docs/managed-development.md`.
 All templates share `AGENTS.md`/`CLAUDE.md`, `.agents/rules/`, native
 `lux.toml`/`lux.lock`, `tests/minimal_init.lua`, `scripts/test.lua`,
 `scripts/dev.lua`, docs and default MCP configs/project skills (unless
-`--no-mcp`). Features such as `plugin_entry`, `pure_lua`, `tui`, `streaming`,
+`--no-mcp`). Every template also ships `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json` (seven-layer criteria, local stand-ins and
+collected offline cases); `tui` adds `tests/scenarios/panel.md` and `agent`
+adds `tests/scenarios/stream.md` as their normal interactive scenarios. Features such as `plugin_entry`, `pure_lua`, `tui`, `streaming`,
 `jsonrpc`, `oneshot`, `process_cleanup`, `runtime_dependencies`, `consumer_install` and
 `luarocks_publishable` are queryable in JSON.
 

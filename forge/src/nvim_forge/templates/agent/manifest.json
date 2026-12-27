@@ -72,6 +72,11 @@
       "role": "config"
     },
     {
+      "source": "shared/files/vim.yml",
+      "output": "vim.yml",
+      "role": "config"
+    },
+    {
       "source": "shared/files/selene.toml.j2",
       "output": "selene.toml",
       "role": "config"

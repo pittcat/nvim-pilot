@@ -1,0 +1,28 @@
+{
+  "candidate": {
+    "workspace": "/Users/pittcat/Dev/lua/nvim-pilot",
+    "binary": "/Users/pittcat/Dev/lua/nvim-pilot/target/debug/nvim-pilot",
+    "binary_sha256": "b35e8e40e32ac0c6bef54ca57e170c6da752f263eabffc7425490af327104cdc"
+  },
+  "fixture_tree_unchanged": true,
+  "fixture_tree_digest": "f1c6e11b0383b597472b24d80ae463b1e3b76f6b184dc63513624608149d68c0",
+  "summary": {
+    "PASS": 1,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIP": 0
+  },
+  "cases": [
+    {
+      "id": "R15",
+      "status": "PASS",
+      "details": {
+        "first_job": "job-95f4ce0c-1",
+        "new_job": "job-95f4ce0c-2",
+        "observed_pid": 9683,
+        "launches_stopped_at": 1
+      },
+      "elapsed_ms": 830
+    }
+  ]
+}

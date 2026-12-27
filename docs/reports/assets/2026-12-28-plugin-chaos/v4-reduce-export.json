@@ -1,0 +1,96 @@
+{
+  "tools_present": [
+    "debug_sandbox",
+    "debug_reduce_repro"
+  ],
+  "experiment_created": true,
+  "repro_verdict": "fail",
+  "repro_failed_index": 5,
+  "repro_counts": null,
+  "plan_id": "plan-251deaa5-1",
+  "reduce_status": "proven",
+  "reduce_elapsed_budget": {
+    "max_launches": 10,
+    "max_total_ms": 30000,
+    "step_timeout_ms": 5000
+  },
+  "reduce_proven": true,
+  "reduce_result_keys": [
+    "baseline_signature",
+    "baseline_trials",
+    "budget_exhausted",
+    "cache",
+    "cleanup_ok",
+    "control_trials",
+    "deletions",
+    "error",
+    "final_steps",
+    "final_validation",
+    "fixed_steps",
+    "flaky",
+    "minimality",
+    "original_steps",
+    "proven",
+    "removed_ids",
+    "retained_ids",
+    "status",
+    "step_mapping",
+    "unfinished"
+  ],
+  "export_keys": [
+    "assertion_id",
+    "case_id",
+    "conflicts",
+    "extra_tests",
+    "files",
+    "job_id",
+    "patch",
+    "plan_digest",
+    "plan_id",
+    "plugin_module",
+    "preserved",
+    "proven",
+    "record",
+    "status",
+    "test_file",
+    "warnings",
+    "written"
+  ],
+  "export_test_file": "tests/test_tui_reopen.lua",
+  "patch_has_reopen_assertion": true,
+  "export_warnings": [
+    "review the generated patch before running or committing it"
+  ],
+  "export_proven": true,
+  "export_file_paths": [
+    "tests/test_tui_reopen.lua",
+    "tests/minimal_init.lua",
+    "tests/run_regression.lua"
+  ],
+  "export_write_actions": {
+    "tests/test_tui_reopen.lua": "write",
+    "tests/minimal_init.lua": "write",
+    "tests/run_regression.lua": "write"
+  },
+  "offline_defect_exit": 1,
+  "offline_defect_stderr_tail": "",
+  "offline_defect_result": {
+    "reason": "expected_assertion_failed",
+    "cases_executed": 1,
+    "failed_assertions": null,
+    "status": "failed"
+  },
+  "offline_fixed_exit": 0,
+  "offline_fixed_stderr_tail": "",
+  "offline_fixed_result": {
+    "reason": "all_passed",
+    "cases_executed": 1,
+    "failed_assertions": null,
+    "status": "passed"
+  },
+  "cleanup": {
+    "directory_removed": true,
+    "notes": [],
+    "process_reaped": true
+  }
+}

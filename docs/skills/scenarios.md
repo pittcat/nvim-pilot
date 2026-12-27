@@ -517,3 +517,26 @@ The P1 matrix target/success/failure boundaries are in
 `docs/plans/2026-12-18-2323-feat-neovim-live-lua-debugging-plan.md`; evidence
 is recorded in `docs/reports/live-debug-acceptance.md` after the candidate
 checks run.
+
+
+## Plugin chaos testing skill and Forge templates (2026-12-28)
+
+The 2026-12-27 plugin chaos testing plan adds the project-level
+`nvim-chaos-test` skill (twelve bundled skills total; `nvim-forge` remains
+global-only) and seven-layer criteria/regressions for all six Forge templates:
+`basic`, `library`, `cli`, `tui`, `agent`, `rpc`. See
+`docs/reports/2026-12-28-plugin-chaos-testing-verification.md` and
+`docs/reports/assets/2026-12-28-plugin-chaos/` for full evidence.
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Skill catalog, frontmatter, local references and seven-layer matrix | `cargo test --test skills_catalog` (13 passed) | verified: 12 entries, chaos references resolve, localized seven layers and six template IDs present |
+| Skill install/upgrade and shared references outside source tree | `cargo test --test skills_install --test skills_cli` | verified: standalone installs for all project skills, conflict blocking/`--force`, project-path-global-only boundary |
+| Forge adapter and doctor skill routing | `forge/tests/unit/test_adapters.py`, `test_doctor.py`, `test_skill_installer.py` | verified: 11 project skills known, `nvim-chaos-test` described and installed; doctor counts updated |
+| Six-template scenarios, criteria and completeness gate | `forge/tests/unit/test_chaos_completeness.py`, `test_template_catalog.py`, `test_manifest_render.py` | verified: six manifests, 42 cells (37 applicable, 5 `not_applicable` with basis), every applicable case collected; missing evidence/mislabel/new-template faults rejected |
+| Six generated projects native suites + chaos collection | `forge/tests/integration/test_templates_real.py` (+ basic and old-project tests) | verified: basic 14, library 9, cli 21, tui 14, agent 19, rpc 24 mini.test cases passed; pure Lua spec ok; all chaos criteria cases collected and passed |
+| Three-round defect detection/restoration | `docs/reports/assets/2026-12-28-plugin-chaos/defects.json` | verified: V1a reopen count, V1b focus, V2 agent contamination, V3 RPC ID mismatch, V8 basic status copy, V9 library chunk tail, V10 CLI wrong type all failed target assertions in defect round and passed after restore |
+| TUI persistent Grid MCP current-frame/focus evidence | `docs/reports/assets/2026-12-28-plugin-chaos/v1-tui-mcp-frames.json` | verified: persistent 100x30 → resize 90x26 frame shows Count:2, panel inside bounds; close restores source window/cursor; input reaches only source buffer; cleanup confirmed |
+| Agent persistent Grid MCP screen evidence | `docs/reports/assets/2026-12-28-plugin-chaos/v2-agent-mcp-frames.json` | verified: completed response rendered in float frame, q closes UI and cleanup confirmed |
+| Reproduce → reduce → export offline regression (V4) | `docs/reports/assets/2026-12-28-plugin-chaos/v4-reduce-export.json` | verified: failure at step 5 reproduced, reduce `proven`, patch generated, offline runner failed with expected assertion on defect tree (exit 1) and passed on fixed tree (exit 0) without MCP |
+| V5 counterexamples / V6 isolation / V7 compatibility | `v5-reduction.json`, `v6-cancel.json`; Rust `agent_tty_backend`/`sandbox_lifecycle`/`debug_replay`; `test_tui_mcp_debug.py`; old-project test | verified: flaky/budget/unavailable-observation reporting; cancel/cleanup failure/tampered confirmation; working instance sentinel unchanged; old project without scenarios keeps suite and accepts missing chaos assets on init |

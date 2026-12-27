@@ -159,7 +159,7 @@ def test_real_full_test_workflow_failures_and_artifacts(
     integration = run_test(config, suite="integration")
     assert integration.ok, integration.message
     assert integration.data is not None
-    assert integration.data["counts"]["total"] == 3
+    assert integration.data["counts"]["total"] == 6
     assert integration.data["counts"]["failed"] == 0
 
     baseline_path = project / "tests" / "screenshots" / "status_ui.txt"
@@ -175,7 +175,7 @@ def test_real_full_test_workflow_failures_and_artifacts(
     all_result = run_test(config, suite="all")
     assert all_result.ok, all_result.message
     assert all_result.data is not None
-    assert all_result.data["counts"]["total"] == 11
+    assert all_result.data["counts"]["total"] == 14
     assert all_result.data["counts"]["failed"] == 0
     assert list(temp_root.iterdir()) == []
 
