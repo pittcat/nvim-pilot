@@ -1,5 +1,9 @@
 # nvim-forge
 
+Forge is the project generation module of Nvim Pilot. See the
+[module interfaces](../docs/development/integration.md) and
+[joint acceptance](../docs/development/acceptance.md). Run the Python commands below from `forge/`.
+
 Scaffolding and workflow CLI for maintainable Neovim plugins. Python + uv build
 the forge; [Lux](https://lux.lumen-labs.org/) (`lx`) manages Lua dependencies in
 generated plugin projects. `mise` and `nvelope` are explicitly not used.

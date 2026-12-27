@@ -549,6 +549,81 @@ impl CliDev {
 }
 
 #[tokio::test]
+async fn forge_generated_target_matches_clean_neovim_after_managed_edit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let data = root.path().join("data");
+    fs::create_dir(&data)?;
+    let generated = tokio::process::Command::new(env!("CARGO_BIN_EXE_nvim-pilot"))
+        .args([
+            "new",
+            "joint.nvim",
+            "--template",
+            "basic",
+            "--managed",
+            "--no-mcp",
+            "--json",
+        ])
+        .current_dir(root.path())
+        .env("XDG_DATA_HOME", &data)
+        .output()
+        .await?;
+    assert!(generated.status.success(), "{generated:?}");
+    let project = root.path().join("joint.nvim");
+    let mut cli = CliDev::start(&project, root.path(), &data).await?;
+    let ready = cli.read_json().await?;
+    assert_eq!(ready["managed"]["entry"], "joint.managed", "{ready}");
+    let entry = project.join("lua/joint/managed.lua");
+    let source = fs::read_to_string(&entry)?;
+    fs::write(&entry, format!("local broken = (\n{source}"))?;
+    cli.send(json!({
+        "action": "iterate", "target": "joint", "request_id": "broken-edit",
+        "marker": "JointV2", "timeout_ms": 5000
+    }))
+    .await?;
+    let broken = cli.read_json().await?;
+    fs::write(&entry, source.replace("\"joint.nvim\"", "\"JointV2\""))?;
+    cli.send(json!({
+        "action": "iterate", "target": "joint", "request_id": "external-edit",
+        "marker": "JointV2", "timeout_ms": 5000
+    }))
+    .await?;
+    let response = cli.read_json().await?;
+    cli.send(json!({"action": "destroy"})).await?;
+    let destroyed = cli.read_json().await?;
+    cli.close().await?;
+    assert_eq!(destroyed["cleanup"]["process_reaped"], true, "{destroyed}");
+    assert_eq!(
+        destroyed["cleanup"]["directory_removed"], true,
+        "{destroyed}"
+    );
+    assert!(!process_alive(ready["pid"].as_u64().unwrap() as u32));
+    assert_eq!(broken["result"]["verdict"], "failed", "{broken}");
+    assert_eq!(
+        broken["result"]["run"]["status"], "precheck_failed",
+        "{broken}"
+    );
+    let hot = &response["result"];
+    assert_eq!(hot["verdict"], "passed", "{response}");
+    assert_eq!(hot["runs_after"], hot["runs_before"].as_u64().unwrap() + 1);
+    assert_eq!(hot["resource_diff"]["old_generation_active"], false);
+    let snapshot = &hot["probe"]["snapshot"];
+    assert_eq!(snapshot["title"], "JointV2");
+
+    // Load the generated module without Pilot, Cockpit or the user's config.
+    let cold = tokio::process::Command::new("nvim")
+        .args(["--clean", "--headless", "-i", "NONE", "-n", "-c",
+            "lua vim.opt.rtp:prepend(vim.fn.getcwd()); io.write(vim.json.encode(require('joint.managed').setup()))",
+            "-c", "qa!"])
+        .current_dir(&project)
+        .output()
+        .await?;
+    assert!(cold.status.success(), "{cold:?}");
+    assert_eq!(&serde_json::from_slice::<Value>(&cold.stdout)?, snapshot);
+    Ok(())
+}
+
+#[tokio::test]
 async fn cli_and_mcp_managed_iterations_agree_and_clean_only_their_own_sessions()
 -> Result<(), Box<dyn std::error::Error>> {
     let mcp_root = tempfile::tempdir()?;

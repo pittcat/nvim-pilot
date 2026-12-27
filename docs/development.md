@@ -4,6 +4,12 @@ This project is Nvim Pilot (`nvim-pilot`), an independent project originally
 derived from [linw1995/nvim-mcp](https://github.com/linw1995/nvim-mcp). It uses
 Nix flakes for reproducible development environments.
 
+## 按任务查阅
+
+- [跨模块适配](development/integration.md) · [联合使用](development/managed.md) · [联合验收](development/acceptance.md)
+- [Forge](development/forge.md) · [MCP](development/mcp.md) · [Cockpit](development/cockpit.md)
+- [Skill 适配](development/skills.md) · [安装与服务更新](development/install.md)
+
 ## Setup
 
 ```bash
@@ -127,125 +133,35 @@ Use `nix develop .` to enter the development shell (only if `IN_NIX_SHELL` is
 not already set) or set up direnv with `echo 'use flake' > .envrc` for
 automatic environment activation.
 
-## Error Handling
+## Feature scope
 
-- **Layered errors**: `ServerError` (top-level) and `NeovimError` (Neovim-specific)
-- **MCP compliance**: Errors are properly formatted for MCP protocol responses
-- **Comprehensive propagation**: I/O and nvim-rs errors are properly converted
+Nvim Pilot (`nvim-pilot`) is an independent project originally derived from
+`linw1995/nvim-mcp`. The live project identity is `nvim-pilot`; the old name
+appears only in migration notes, historical documents, negative tests, and
+provenance/acknowledgement notices (`NOTICE` and README credits).
 
-## Adding New MCP Tools
+Before designing or implementing a feature, check what `agent-tty` already
+provides. Do not design or implement overlapping capabilities in `nvim-pilot`.
 
-To add a new connection-aware tool to the server:
+## Coding Style & Naming Conventions
 
-1. **Add parameter struct** in `src/server/tools.rs` with `serde::Deserialize` and
-   `schemars::JsonSchema` derives
-   - **For connection-aware tools**: Include `connection_id: String` parameter
-   - **For connection management**: Use existing parameter types or create new ones
+Follow Rust 2024 idioms and keep `cargo fmt`/`rustfmt` output authoritative. The repo enforces `clippy --all-targets --all-features -D warnings`, so treat warnings as failures. Use `snake_case` for functions, modules, and test names; `CamelCase` for types; and keep tool parameter structs descriptive, for example `ReadDocumentRequest`. Lua files are formatted with StyLua using 4-space indentation and a 120-column width.
 
-2. **Add tool method** to `NvimPilotServer` impl in `src/server/tools.rs`
-   - Use the `#[tool(description = "...")]` attribute with `#[instrument(skip(self))]`
-   - Return `Result<CallToolResult, McpError>`
-   - Import `NvimPilotServer` from `super::core`
+## Testing Guidelines
 
-3. **Connection validation**: Use `self.get_connection(&connection_id)?` to validate
-   and retrieve the specific Neovim connection (method available from core)
+Integration coverage lives mainly in `src/server/integration_tests.rs` and `src/neovim/integration_tests.rs`. Prefer focused unit tests beside the code for pure logic, and add integration tests when changing MCP tools, Neovim RPC behavior, or connection management. Name tests after the observed behavior, such as `test_tcp_connection_lifecycle`.
 
-4. **Tool implementation**: Use the retrieved client reference for Neovim operations
+## Release and Migration Constraints
 
-5. **Testing**: Update integration tests in `src/server/integration_tests.rs`
+- `docs/migration.md` defines the manual move from `nvim-mcp`; do not add old
+  command, Lua module, environment variable, socket, service or skill aliases.
+- `docs/release.md` records the licence decision (Apache-2.0, aligned with
+  `Cargo.toml` and `NOTICE`) and the release procedure. Follow its release gates
+  and do not publish without explicit maintainer authorization.
+- MCP tool names, parameters, permissions and resource semantics stay
+  unchanged across the rename.
+- The minimum supported Neovim version is 0.11.3; see `docs/development.md`.
 
-6. **Registration**: The tool is automatically registered by the
-   `#[tool_router]` macro and handled through `HybridToolRouter` ⚠️ **(Experimental)**
+## Commit & Pull Request Guidelines
 
-**Example connection-aware tool pattern:**
-
-```rust
-// In src/server/tools.rs
-
-/// Your parameter struct
-#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
-pub struct YourConnectionRequest {
-    /// Unique identifier for the target Neovim instance
-    pub connection_id: String,
-    // Add other parameters as needed
-}
-
-// In the NvimPilotServer impl block
-#[tool(description = "Your tool description")]
-#[instrument(skip(self))]
-pub async fn your_tool(
-    &self,
-    Parameters(YourConnectionRequest { connection_id, /* other_params */ }): Parameters<YourConnectionRequest>,
-) -> Result<CallToolResult, McpError> {
-    let client = self.get_connection(&connection_id)?;
-    // Use client for Neovim operations...
-    Ok(CallToolResult::success(vec![Content::json(result)?]))
-}
-```
-
-
-## Forge and embedded Cockpit development
-
-Forge lives under `forge/` as an independent uv project (Python 3.12+). Its
-commands are also routed through the Pilot CLI:
-
-```bash
-cd forge
-uv lock --check
-uv run ruff check . && uv run ruff format --check .
-uv run ty check src tests
-uv run pytest
-
-# From the repository root, run the same commands through Pilot:
-cargo run -- templates --json
-cargo run -- new demo.nvim --template basic --no-mcp --dry-run --json
-```
-
-The embedded Cockpit lives at `lua/nvim-pilot/cockpit/` (namespace
-`nvim-pilot.cockpit`). Sync the locked Lua 5.1 dependencies in the repository
-root first (`lx sync --lua-version 5.1`), then run the migrated native suites:
-
-```bash
-nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite unit
-nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite all
-nvim --headless -u tests/cockpit/minimal_init.lua -l tests/cockpit/scripts/test.lua --suite smoke
-```
-
-Runtime resource bundles can be built, installed and inspected offline:
-
-```bash
-nvim-pilot resources pack --from . --output /tmp/nvim-pilot-bundle --json
-nvim-pilot resources install --from /tmp/nvim-pilot-bundle --json
-nvim-pilot resources status --json
-```
-
-
-## Managed plugin development loop
-
-Projects using the `--managed` basic variant generate `nvim-pilot.toml`,
-`lua/<namespace>/managed.lua`, unit tests and `docs/managed-development.md`.
-The shared skill reference `skills/shared/managed-development.md` documents the
-workflow and is installed as `references/managed-development.md` in
-`nvim-plugin-dev`, `nvim-pilot` and `nvim-debug`.
-
-MCP flow (session-owned): `project` plan/apply prepares the project;
-`debug_sandbox` plan/create with `mode: "custom"` and
-`managed: { target, config?, name?, trigger?, modules? }` starts the embedded
-Cockpit runtime (Neovim >= 0.13 and rxlua required); `cockpit` `status`,
-`run`, `events`, `resources` inspect state, and `iterate` submits exactly one
-reload with `request_id`, `marker`, optional `visible_marker`/`base_run_id`
-and a bounded timeout, returning verdict, resource diff and evidence. With an
-authorized `debug_trace_record` active, iterate writes a versioned correlation
-record visible in the offline trace Viewer.
-
-CLI-owned flow: `nvim-pilot dev --managed --project <dir> --source link
---ui-backend persistent` holds its own experiment and accepts newline JSON
-commands (`iterate`, `status`, `run`, `events`, `resources`, `destroy`). EOF or
-`destroy` cleans only the CLI session; default `nvim-pilot dev` without
-`--managed` remains the Forge terminal route.
-
-```bash
-python3 tests/plugin_dev_eval.py --json
-cargo test --test cockpit_iteration -- --test-threads=1
-cargo test --test debug_trace_record -- --test-threads=1
-```
+Recent history favors short, imperative subjects; dependency updates use `Bump <crate> from <old> to <new> (#123)`. Keep commits scoped and descriptive. PRs should explain the user-visible change, mention any affected tools/resources/docs, and note verification commands run. Include screenshots only when changing rendered documentation or UI-facing Neovim behavior.

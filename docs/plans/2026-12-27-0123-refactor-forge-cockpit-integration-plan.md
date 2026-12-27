@@ -9,6 +9,8 @@ execution: code
 
 # Pilot 1 - Forge and Cockpit Integration - Plan
 
+[2026-12-27 联合复核与未验收项](../reports/2026-12-27-pilot-integration.md)
+
 ## Goal Capsule
 
 - **Objective** 开发者从同一版 Pilot 创建插件、运行测试和启用热重载，修改模板或 Lua 时无需重编 Rust。

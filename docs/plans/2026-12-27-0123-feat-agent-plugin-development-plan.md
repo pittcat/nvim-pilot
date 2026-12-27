@@ -9,6 +9,8 @@ execution: code
 
 # Pilot 2 - Agent Plugin Development - Plan
 
+[2026-12-27 联合复核与未验收项](../reports/2026-12-27-pilot-integration.md)
+
 ## Goal Capsule
 
 - **Objective** Agent 修改插件后可以确认本轮代码实际生效、交互状态保持，失败时能定位到对应操作和画面。

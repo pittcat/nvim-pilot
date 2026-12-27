@@ -113,6 +113,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-nix
+      - uses: ./.github/actions/setup-plugin-development
+        if: needs.validate.outputs.dry_run != 'true'
       - name: Validate evidence aggregator and required reports
         run: |
           set -euo pipefail
@@ -136,11 +138,12 @@ jobs:
           [ "$nights" -ge 1 ] || { echo "no successful nightly run for candidate $SHA" >&2; exit 1; }
           nix develop . --command bash -c '
             set -euo pipefail
+            export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+            bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode release --platform linux \
               --candidate-commit "$SHA" --neovim-version "0.13.0" --out-dir release-evidence
             python3 tests/accept_cockpit.py --validate-dir release-evidence --mode release \
               --platform linux --candidate-commit "$SHA" --neovim-version "0.13.0" --json
-            (cd forge && uv run pytest tests/e2e/test_pilot.py -q)
           ' 2>&1 | tee release-evidence.log
       - name: Upload release evidence gate log
         if: always()

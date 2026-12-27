@@ -1,0 +1,20 @@
+name: Prepare plugin development tests
+description: Use the candidate Pilot with pinned Neovim, Lux and uv
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        version: "0.11.7"
+        python-version: "3.12"
+    - shell: bash
+      env:
+        NVIM_VERSION: "0.13.0"
+        WITH_MCP: "false"
+      run: |
+        set -euo pipefail
+        bash forge/.github/scripts/install-tools.sh
+        export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+        nvim --version | grep -F 'NVIM v0.13.0'
+        lx sync --lua-version 5.1
+        git diff --exit-code -- lux.lock

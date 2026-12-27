@@ -4,7 +4,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 -I - "$repo_root" <<'PY'
-import pathlib, re, sys
+import pathlib, re, subprocess, sys
 
 root = pathlib.Path(sys.argv[1])
 wf_dir = root / ".github" / "workflows"
@@ -13,6 +13,34 @@ failures = []
 def check(condition, message):
     if not condition:
         failures.append(message)
+
+# Check the working tree too, so local deletions and new nested files count
+# before staging. Ignore build trees and generated template fragments.
+entries = {"AGENTS.md", "CLAUDE.md"}
+paths = subprocess.check_output(
+    ["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=root
+).decode("utf-8", "surrogateescape").split("\0")
+found = {name for name in paths if pathlib.Path(name).name.lower() in {"agents.md", "claude.md"}
+         and (root / name).is_file()}
+check(found == entries, f"expected only root agent entry files, found {sorted(found)}")
+if entries <= found:
+    agents = (root / "AGENTS.md").read_bytes()
+    check(agents == (root / "CLAUDE.md").read_bytes(), "root agent entry files differ")
+    # Plain links let agents select a topic. An @ import expands it on startup.
+    index = agents.decode("utf-8")
+    topics = re.findall(r"\]\((docs/[\w./-]+\.md)\)", index)
+    required = {"docs/development.md", "docs/agent-tty.md", "docs/migration.md", "docs/release.md"}
+    required.update(f"docs/development/{name}.md" for name in
+                    ("integration", "forge", "mcp", "cockpit", "managed", "acceptance", "skills", "install"))
+    check(required <= set(topics), f"missing agent topics: {sorted(required - set(topics))}")
+    for name in ["AGENTS.md", *topics]:
+        path = root / name
+        if not path.is_file():
+            failures.append(f"missing agent topic: {name}")
+            continue
+        body = path.read_text(encoding="utf-8")
+        check(body.strip(), f"empty agent topic: {name}")
+        check(not re.search(r"(?<!\S)@\S+", body), f"eager agent import in {name}")
 
 def read(name):
     path = wf_dir / name
@@ -198,10 +226,16 @@ check("--workflow nightly.yaml --commit \"$SHA\" --status success" in gate,
       "release evidence-gate must require same-commit successful nightly evidence")
 check("accept_cockpit.py --run --mode release" in gate and "--validate-dir release-evidence" in gate,
       "release evidence-gate must run and validate release-mode CP evidence including CP24")
-check("forge" in gate and "test_pilot.py" in gate,
-      "release evidence-gate must run the five-template installed project tests")
-check("tests/e2e/test_pilot.py" in gate and "pilot-development-benchmark.md" in gate,
-      "release evidence-gate must check U4/U5 evidence")
+joint = (root / "scripts/test-plugin-development.sh").read_text(encoding="utf-8")
+for name, job in [("CI", cockpit_job), ("nightly", nightly_cockpit), ("release", gate)]:
+    setup = job.find("uses: ./.github/actions/setup-plugin-development")
+    run = job.find("bash scripts/test-plugin-development.sh")
+    matrix = job.find("accept_cockpit.py --run")
+    check(0 <= setup < run < matrix, f"{name} must run joint checks before CP acceptance")
+for required in ("tests/e2e/test_pilot.py", "check_junit.py", "tests/cockpit/scripts/test.lua",
+                 "--test cockpit_iteration", "--test forge_mcp", "accept_trace_viewer.py"):
+    check(required in joint, f"missing joint check: {required}")
+check("pilot-development-benchmark.md" in gate, "release must check benchmark evidence")
 for candidate_job in ["release-github", "release-cargo"]:
     check("evidence-gate" in release_jobs.get(candidate_job, ""),
           f"{candidate_job} must depend on evidence-gate")
@@ -259,6 +293,7 @@ check("dry_run" in summary, "release summary must report dry-run mode")
 
 # --- referenced scripts exist ---------------------------------------------
 for rel in [
+    ".github/actions/setup-plugin-development/action.yaml",
     "scripts/check-release.sh",
     "scripts/check-skills-package.sh",
     "tests/release_checks.sh",

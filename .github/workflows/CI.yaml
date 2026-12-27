@@ -271,24 +271,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-nix
-      - name: Install Neovim 0.13.0 for the Cockpit matrix
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/nvim-0.13.0"
-          mkdir -p "$root/bin"
-          curl -fsSL "https://github.com/neovim/neovim-releases/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz" \
-            | tar -xz -C "$root"
-          ln -s "$root/nvim-linux-x86_64/bin/nvim" "$root/bin/nvim"
-          echo "$root/bin" >> "$GITHUB_PATH"
-          "$root/bin/nvim" --version | head -n 1
+      - uses: ./.github/actions/setup-plugin-development
       - name: Run Cockpit CP acceptance matrix (PR mode)
         run: |
           set -euo pipefail
           mkdir -p ci-artifacts/cockpit-evidence
           nix develop . --command bash -c '
             set -euo pipefail
-            cargo build --locked
+            export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+            bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode pr --platform linux \
               --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" \
               --out-dir ci-artifacts/cockpit-evidence

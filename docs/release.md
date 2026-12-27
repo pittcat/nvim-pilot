@@ -265,6 +265,11 @@ released CLI and real media when available.
 
 ## Cockpit 联调证据门槛
 
+PR、Nightly 和正式发布都先运行 `bash scripts/test-plugin-development.sh`。
+该命令用本次构建的 Pilot 验证模板、原生 Lua、受管迭代、CLI/MCP 和离线证据。
+Forge 必测报告为空、有跳过或失败时立即停止。具体操作见[联合验收](development/acceptance.md)。
+接下来的 CP 矩阵另行验证重复性和故障恢复。
+
 发布候选（同一提交）必须同时具备以下证据，缺项、超时、清理未核验或首次失败均不能放行：
 
 - **PR 快速门**：`.github/workflows/CI.yaml` 的 `cockpit-acceptance` 在 Linux +

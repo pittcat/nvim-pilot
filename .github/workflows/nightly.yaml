@@ -63,30 +63,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-nix
-      - name: Install Neovim 0.13.0 for the Cockpit matrix
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            Linux-X64) asset=nvim-linux-x86_64.tar.gz; dir=nvim-linux-x86_64 ;;
-            macOS-ARM64) asset=nvim-macos-arm64.tar.gz; dir=nvim-macos-arm64 ;;
-            macOS-X64) asset=nvim-macos-x86_64.tar.gz; dir=nvim-macos-x86_64 ;;
-            *) echo "unsupported runner: $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
-          esac
-          root="$RUNNER_TEMP/nvim-0.13.0"
-          mkdir -p "$root/bin"
-          curl -fsSL "https://github.com/neovim/neovim-releases/releases/download/v0.13.0/${asset}" \
-            | tar -xz -C "$root"
-          ln -s "$root/$dir/bin/nvim" "$root/bin/nvim"
-          echo "$root/bin" >> "$GITHUB_PATH"
-          "$root/bin/nvim" --version | head -n 1
+      - uses: ./.github/actions/setup-plugin-development
       - name: Run full CP01-CP24 nightly matrix
         run: |
           set -euo pipefail
           mkdir -p "nightly-evidence-${{ matrix.platform }}"
           nix develop . --command bash -c '
             set -euo pipefail
-            cargo build --locked
+            export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+            bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode nightly --platform "${{ matrix.platform }}" \
               --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" \
               --out-dir "nightly-evidence-${{ matrix.platform }}"

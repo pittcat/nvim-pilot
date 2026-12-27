@@ -15,3 +15,18 @@ ralph.yml
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Forge Python environment and build output
+/forge/.venv/
+/forge/**/*.pyo
+/forge/**/*.pyd
+/forge/**/.pytest_cache/
+/forge/**/.ruff_cache/
+/forge/**/.ty_cache/
+/forge/**/.mypy_cache/
+/forge/**/dist/
+/forge/**/build/
+/forge/**/*.egg-info/
+/forge/**/.coverage
+/forge/**/htmlcov/
+/forge/**/.DS_Store

@@ -9,6 +9,8 @@ execution: code
 
 # Pilot 3 - Cockpit Integration and Reliability - Plan
 
+[2026-12-27 联合复核与未验收项](../reports/2026-12-27-pilot-integration.md)
+
 ## Goal Capsule
 
 - **Objective** 维护者能在发布前发现偶发重载错误、状态丢失和资源泄漏，并判断联合开发是否真的节省时间。

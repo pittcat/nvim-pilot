@@ -1,5 +1,9 @@
 # nvim-cockpit
 
+This document describes the standalone project before import. For the
+embedded `nvim-pilot.cockpit` module, use the [Cockpit guide](../development/cockpit.md).
+Paths and commands below refer to the original source layout.
+
 ## Shared sync, test and isolation workflow
 
 This section is generated once from the shared template fragment and applies to
