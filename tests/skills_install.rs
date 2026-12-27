@@ -1011,7 +1011,8 @@ fn reference_paths_in(text: &str) -> Vec<String> {
     // Project paths such as `tests/scenarios/chaos.md` or
     // `.agents/rules/testing.md` live beside the generated project, not in
     // the installed skill directory, so the match must not start after `/`.
-    let pattern = regex::Regex::new(r"(?:^|[^A-Za-z0-9_./-])((?:references/)?[A-Za-z0-9_.-]+\.md)").unwrap();
+    let pattern =
+        regex::Regex::new(r"(?:^|[^A-Za-z0-9_./-])((?:references/)?[A-Za-z0-9_.-]+\.md)").unwrap();
     pattern
         .captures_iter(text)
         .filter_map(|caps| caps.get(1).map(|m| m.as_str().to_string()))

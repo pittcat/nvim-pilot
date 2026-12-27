@@ -2342,6 +2342,7 @@ mod tests {
             "nvim-pilot.toml",
             "references/managed-development.md",
             "docs/managed-development.md",
+            "docs/architecture.md",
             "precheck_failed",
             "recovered_old_revision",
             "restart_required",

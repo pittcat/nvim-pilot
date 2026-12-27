@@ -631,7 +631,6 @@ fn u8_shared_guidance_matches_shipped_contracts() {
     assert!(nf.contains("cleanup_confirmed") && nf.contains("inner_cleanup"));
 }
 
-
 #[test]
 fn chaos_skill_ships_capability_safety_and_regression_references() {
     let dir = source_root().join("nvim-chaos-test");
@@ -661,7 +660,10 @@ fn chaos_skill_ships_capability_safety_and_regression_references() {
         "trust_digest",
         "copy",
     ] {
-        assert!(skill.contains(needle), "nvim-chaos-test SKILL lacks {needle}");
+        assert!(
+            skill.contains(needle),
+            "nvim-chaos-test SKILL lacks {needle}"
+        );
     }
     let seven = fs::read_to_string(dir.join("references/seven-layers.md")).unwrap();
     for template in ["basic", "library", "cli", "tui", "agent", "rpc"] {
@@ -672,7 +674,10 @@ fn chaos_skill_ships_capability_safety_and_regression_references() {
     }
     let templates = fs::read_to_string(dir.join("references/templates.md")).unwrap();
     for template in ["basic", "library", "cli", "tui", "agent", "rpc"] {
-        assert!(templates.contains(template), "templates reference lacks {template}");
+        assert!(
+            templates.contains(template),
+            "templates reference lacks {template}"
+        );
     }
     assert!(templates.contains("tests/scenarios/chaos.md"));
     assert!(templates.contains("tests/scenarios/chaos.json"));
