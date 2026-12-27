@@ -218,10 +218,18 @@ T["resize keeps count visible and panel within screen bounds"] = function()
   child.lua_get(("require(%q).setup({ initial_count = 0 })"):format(namespace))
   local state = child.lua_get(("require(%q).open()"):format(namespace))
   child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 1
+        and buffer_text(state.bufnr):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
   child.type_keys("+")
   expect.equality(
     wait_for(function()
-      return buffer_text(state.bufnr):find("Count: 2", 1, true) ~= nil
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 2
+        and buffer_text(state.bufnr):find("Count: 2", 1, true) ~= nil
         and buffer_text(state.bufnr):find("Parity: even", 1, true) ~= nil
     end),
     true
@@ -394,8 +402,7 @@ T["missing morph dependency reports actionable error without leaks and recovers"
       if not ok_recover then
         return { ok = ok, err = tostring(err), failed = failed, recovered = false, recover_err = tostring(recovered) }
       end
-      local text = table.concat(vim.api.nvim_buf_get_lines(recovered.bufnr, 0, -1, false), "
-")
+      local text = table.concat(vim.api.nvim_buf_get_lines(recovered.bufnr, 0, -1, false), "\n")
       plugin.close()
       return {
         ok = ok,

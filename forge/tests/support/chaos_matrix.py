@@ -68,13 +68,13 @@ def validate_chaos_files(
     if scenario_path not in files:
         problems.append(f"{template_id}: missing {scenario_path}")
     if criteria_path not in files:
-        return problems + [f"{template_id}: missing {criteria_path}"]
+        return [*problems, f"{template_id}: missing {criteria_path}"]
     try:
         data = json.loads(files[criteria_path])
     except json.JSONDecodeError as exc:
-        return problems + [f"{template_id}: invalid chaos.json: {exc}"]
+        return [*problems, f"{template_id}: invalid chaos.json: {exc}"]
     if not isinstance(data, dict):
-        return problems + [f"{template_id}: chaos.json must be an object"]
+        return [*problems, f"{template_id}: chaos.json must be an object"]
     if data.get("schema_version") != "1":
         problems.append(f"{template_id}: unsupported chaos schema_version")
     if data.get("template") != template_id:
@@ -110,7 +110,7 @@ def validate_chaos_files(
 
     layers = data.get("layers")
     if not isinstance(layers, dict):
-        return problems + [f"{template_id}: missing layers object"]
+        return [*problems, f"{template_id}: missing layers object"]
     if set(layers) != set(LAYERS):
         missing = sorted(set(LAYERS) - set(layers))
         extra = sorted(set(layers) - set(LAYERS))

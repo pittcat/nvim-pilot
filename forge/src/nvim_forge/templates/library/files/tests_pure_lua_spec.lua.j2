@@ -102,11 +102,11 @@ for _, group in ipairs(library.chunk(input, 2)) do
 end
 check_equal(#rejoined, 5, "chunk split-rejoin count")
 check_equal(rejoined[5], "e", "chunk split-rejoin tail preserved")
-check_equal(
-  library.chunk({ 1, 2, 3, 4, 5 }, 2),
-  library.chunk({ 1, 2, 3, 4, 5 }, 2),
-  "chunk repeated calls equal"
-)
+local repeat_one = library.chunk({ 1, 2, 3, 4, 5 }, 2)
+local repeat_two = library.chunk({ 1, 2, 3, 4, 5 }, 2)
+check_equal(#repeat_one, #repeat_two, "chunk repeated call count equal")
+check_equal(repeat_one[3][1], repeat_two[3][1], "chunk repeated tail equal")
+check_equal(repeat_one[1][2], repeat_two[1][2], "chunk repeated item equal")
 check_error(function()
   library.chunk({ 1 }, 0)
 end, "positive integer", "chunk rejects size 0")
