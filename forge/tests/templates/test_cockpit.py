@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -239,3 +240,229 @@ def test_init_previews_missing_managed_files_and_never_overwrites_conflicts(tmp_
     assert second.ok, second.message
     assert second.data is not None and second.data["variant"] == "managed"
     assert _snapshot(project) == after
+
+
+def _run_nvim_smoke(
+    project: Path, env: Mapping[str, str], rtp_extra: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    command = [
+        _require("nvim"),
+        "--headless",
+        "-u",
+        str(project / "tests" / "minimal_init.lua"),
+    ]
+    if rtp_extra is not None:
+        command += [
+            "-c",
+            f"lua vim.opt.runtimepath:prepend({str(rtp_extra)!r})",
+        ]
+    command += ["-l", str(project / "tests" / "smoke.lua")]
+    return subprocess.run(
+        command,
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path)
+    parent = tmp_path / "中文 父目录 space"
+    parent.mkdir()
+    capability_rows: list[dict[str, object]] = []
+
+    for template_id in ("library", "tui", "agent", "rpc"):
+        work = parent / template_id
+        work.mkdir()
+        before = _snapshot(work)
+        with pytest.raises(UsageError) as error:
+            run_new(
+                config,
+                name=f"{template_id}-demo.nvim",
+                template=template_id,
+                path=work,
+                no_mcp=True,
+                managed=True,
+            )
+        assert error.value.code == "managed_unsupported"
+        assert _snapshot(work) == before and not list(work.iterdir())
+
+        # Immediately reuse the same parent for a normal non-managed project.
+        name = f"{template_id}-demo.nvim"
+        created = run_new(config, name=name, template=template_id, path=work, no_mcp=True)
+        assert created.ok, created.message
+        project = work / name
+        assert json.loads((project / ".nvim-forge.json").read_text())["template"] == (template_id)
+        if template_id == "tui":
+            morph = work / "morph.nvim-v0.2.4"
+            clone = subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--branch",
+                    "v0.2.4",
+                    "https://github.com/jrop/morph.nvim.git",
+                    str(morph),
+                ],
+                env=config.env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            assert clone.returncode == 0, clone.stderr
+            sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=morph,
+                env=config.env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+            ).stdout.strip()
+            smoke = _run_nvim_smoke(project, config.env, rtp_extra=morph)
+            shutil.rmtree(morph)
+            assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+            assert "smoke: ok" in smoke.stdout + smoke.stderr
+            detail = f"native smoke with morph.nvim v0.2.4@{sha[:12]}"
+        else:
+            smoke = _run_nvim_smoke(project, dict(config.env))
+            assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+            assert "smoke: ok" in smoke.stdout + smoke.stderr
+            detail = "native smoke: ok"
+        if template_id == "library":
+            assert (project / "tests/pure_lua_spec.lua").is_file()
+            pure = subprocess.run(
+                [_require("nvim"), "--headless", "-u", "NONE", "-l", "tests/pure_lua_spec.lua"],
+                cwd=project,
+                env=config.env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert pure.returncode == 0, pure.stderr
+            detail += " + pure_lua_spec"
+        elif template_id == "agent":
+            mock = subprocess.run(
+                [_require("nvim"), "--headless", "-u", "NONE", "-l", "scripts/mock_agent_cli.lua"],
+                cwd=project,
+                env=config.env,
+                input='{"type":"prompt","text":"hi"}\n',
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert mock.returncode == 0, mock.stderr
+            assert '"type":"chunk"' in mock.stdout and '"type":"done"' in mock.stdout
+            detail += " + mock agent stream"
+        elif template_id == "rpc":
+            client_text = (project / "lua" / f"{template_id}_demo" / "client.lua").read_text()
+            assert "cancel" in client_text.lower()
+            detail += " + rpc cancel surface"
+
+        capability_rows.append(
+            {
+                "template": template_id,
+                "managed_accepted": False,
+                "managed_error": error.value.code,
+                "normal_smoke": "passed",
+                "extra": detail,
+            }
+        )
+
+    basic_name = "joint-hyphen.nvim"
+    basic_created = run_new(
+        config, name=basic_name, template="basic", path=parent, no_mcp=True, managed=True
+    )
+    assert basic_created.ok, basic_created.message
+    basic = parent / basic_name
+    names = basic_created.data["names"] if basic_created.data else {}
+    assert names["namespace"] == "joint_hyphen"
+    assert names["rock_package"] == "joint-hyphen"
+    assert names["entry_module"] == "joint_hyphen"
+    assert names["rock_package"] == "joint-hyphen"
+    toml_data = tomllib.loads((basic / "nvim-pilot.toml").read_text(encoding="utf-8"))
+    target_cfg = toml_data["targets"]["joint_hyphen"]
+    assert target_cfg["entry"] == "joint_hyphen.managed"
+    assert target_cfg["modules"] == ["joint_hyphen", "joint_hyphen.managed"]
+    assert (basic / "lua/joint_hyphen/managed.lua").is_file()
+
+    custom_toml = (basic / "nvim-pilot.toml").read_text(encoding="utf-8").replace(
+        'trigger = "agent"', 'trigger = "editor"'
+    ).replace('tests = ["smoke", "all"]', 'tests = ["smoke"]') + "\n# user-owned comment\n"
+    (basic / "nvim-pilot.toml").write_text(custom_toml, encoding="utf-8")
+    before_init = _snapshot(basic)
+    preview = run_init(config, path=basic, no_mcp=True, dry_run=True, managed=True)
+    assert preview.ok and _snapshot(basic) == before_init
+    applied = run_init(config, path=basic, no_mcp=True, managed=True)
+    assert applied.ok
+    assert (basic / "nvim-pilot.toml").read_text(encoding="utf-8") == custom_toml
+    after_first = _snapshot(basic)
+    second = run_init(config, path=basic, no_mcp=True, managed=True)
+    assert second.ok and _snapshot(basic) == after_first
+
+    lua_script = (
+        "package.path = './lua/?.lua;./lua/?/init.lua;' .. package.path\n"
+        "local m = require('joint_hyphen.managed')\n"
+        "local first = m.setup({ selected = 2 })\n"
+        "assert(first.selected == 2 and first.ready == true and first.resources == 3)\n"
+        "assert(table.concat(first.items, ',') == 'One,Two,Three')\n"
+        "local ok = m.teardown()\n"
+        "assert(ok and m.snapshot().resources == 0 and m.snapshot().ready == false)\n"
+        "local after_teardown = m.snapshot()\n"
+        "local again = m.setup({})\n"
+        "io.stdout:write(vim.json.encode({\n"
+        "  first = first, after_teardown = after_teardown, again = again\n"
+        "}))\n"
+        "os.exit(0)\n"
+    )
+    lifecycle = subprocess.run(
+        [
+            _require("nvim"),
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-c",
+            f"lua {lua_script}",
+            "-c",
+            "qa!",
+        ],
+        cwd=basic,
+        env=config.env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert lifecycle.returncode == 0, lifecycle.stderr
+    payload = json.loads(lifecycle.stdout.strip().splitlines()[-1])
+    assert payload["first"]["items"] == ["One", "Two", "Three"]
+    assert payload["first"]["selected"] == 2
+    assert payload["after_teardown"]["ready"] is False
+    assert payload["after_teardown"]["resources"] == 0
+    # Template state semantics: standalone teardown release callbacks clear items
+    # and reset selected to 1; setup() restores selected from opts/previous but
+    # never re-initializes items from a constant or previous_state.items.
+    assert payload["after_teardown"]["items"] == []
+    assert payload["again"]["selected"] == 1
+    assert payload["again"]["items"] == []
+    capability_rows.append(
+        {
+            "template": "basic",
+            "managed_accepted": True,
+            "normal_smoke": "passed",
+            "lifecycle_items_after_reinit": payload["again"]["items"],
+        }
+    )
+    assert len(capability_rows) == 5

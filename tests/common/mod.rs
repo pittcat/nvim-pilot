@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod cockpit;
+pub mod forge_lab;
 pub mod pty;
 pub mod ui_scenarios;
 

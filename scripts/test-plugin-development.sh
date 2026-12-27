@@ -17,6 +17,7 @@ mkdir -p "$CARGO_TARGET_DIR"
 CARGO_TARGET_DIR="$(cd "$CARGO_TARGET_DIR" && pwd)"
 export CARGO_TARGET_DIR
 export NVIM_PILOT_BIN="$CARGO_TARGET_DIR/debug/nvim-pilot"
+export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 export NVIM_PILOT_FORGE_DIR="$PWD/forge"
 cargo build --locked --bin nvim-pilot
 "$NVIM_PILOT_BIN" --version
@@ -24,7 +25,7 @@ cargo build --locked --bin nvim-pilot
   cd forge
   uv lock --check
   uv run --locked pytest -q tests/templates/test_cockpit.py tests/e2e/test_pilot.py \
-    --junitxml="$work/forge.xml"
+    tests/integration/test_scaffold_basic.py --junitxml="$work/forge.xml"
 )
 python3 forge/.github/scripts/check_junit.py "$work/forge.xml"
 for suite in all smoke; do
@@ -32,5 +33,6 @@ for suite in all smoke; do
     -l tests/cockpit/scripts/test.lua --suite "$suite"
 done
 cargo test --locked --test forge_cli --test forge_mcp --test cockpit_iteration \
-  --test sandbox_lifecycle --test debug_trace_record -- --test-threads=1
+  --test sandbox_lifecycle --test resources_cli --test debug_trace_record -- --test-threads=1
+python3 tests/accept_cockpit.py --self-test
 python3 tests/accept_trace_viewer.py --all

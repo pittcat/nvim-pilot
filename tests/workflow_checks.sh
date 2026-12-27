@@ -236,6 +236,9 @@ for required in ("tests/e2e/test_pilot.py", "check_junit.py", "tests/cockpit/scr
                  "--test cockpit_iteration", "--test forge_mcp", "accept_trace_viewer.py"):
     check(required in joint, f"missing joint check: {required}")
 check("pilot-development-benchmark.md" in gate, "release must check benchmark evidence")
+accept_src = (root / "tests/accept_cockpit.py").read_text(encoding="utf-8")
+check("VARIANT_TESTS" in accept_src and "--exact" in accept_src and "external_observation" in accept_src,
+      "accept_cockpit.py must bind exact variant tests and external cleanup observation")
 for candidate_job in ["release-github", "release-cargo"]:
     check("evidence-gate" in release_jobs.get(candidate_job, ""),
           f"{candidate_job} must depend on evidence-gate")

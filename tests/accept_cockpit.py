@@ -9,20 +9,26 @@ Public interface used by CI, nightly and release checks:
   python3 tests/accept_cockpit.py --validate-dir <dir> --mode nightly \
       --platform macos --candidate-commit <sha>
 
-The runner executes real Cargo integration tests (which own isolated MCP
-sessions, private XDG/TMPDIR roots, per-experiment cleanup checks and fixture
-copies). Each sample is one independent process attempt. Report shards are
+The runner executes real Cargo integration tests (one exact test per variant).
+Each sample runs in a private TMPDIR/XDG root; external process and directory
+observations are captured before any runner fallback cleanup. Report shards are
 JSON files with schema `nvim-pilot-cockpit-evidence/v1`.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
+import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,10 +63,53 @@ MATRIX: dict[str, tuple[str, str, list[str]]] = {
     "CP24": ("cockpit_real_plugin", "cp24_", ["picker_real"]),
 }
 
+# Explicit mapping from variant label to the exact Rust test function(s) that
+# must execute. Several legacy variants share one combined Rust test function;
+# each variant still executes in its own cargo process with a fresh execution_id
+# so records can never be reused across variants silently.
+_CP_TEST_NAMES: dict[str, str] = {
+    "CP01": "cp01_external_direct_and_atomic_writes_wait_for_one_explicit_reload",
+    "CP02": "cp02_batch_title_and_ui_submodule_are_loaded_from_one_generation",
+    "CP03": "cp03_editor_watch_debounces_saves_and_coalesces_save_during_reload",
+    "CP04": "cp04_hundred_iterations_keep_counter_selection_and_no_old_generation_resources",
+    "CP05": "cp05_thousand_alternating_reloads_keep_resources_and_count_lightweight",
+    "CP06": "cp06_syntax_error_fails_precheck_keeps_old_generation_and_recovers",
+    "CP07": "cp07_setup_failure_after_partial_resources_recovers_old_revision",
+    "CP08": "cp08_both_setups_fail_or_recovery_health_fails_requires_restart_and_stops_watch",
+    "CP09": "cp09_old_generation_timer_and_schedule_callbacks_are_blocked_after_reload",
+    "CP10": "cp10_rebuilt_float_and_mapping_assert_same_frame_and_focus",
+    "CP11": "cp11_copy_target_ignores_host_edits_and_reads_host_only_after_rebuild",
+    "CP12": "cp12_duplicate_replay_changed_params_and_concurrent_ids_do_not_double_reload",
+    "CP13": "cp13_lost_response_is_resolved_by_querying_and_replaying_same_request_id",
+    "CP14": "cp14_old_frame_text_and_ambiguous_window_locator_cannot_satisfy_input",
+    "CP15": "cp15_expiry_and_interrupted_create_leave_no_residue_or_affect_other_experiments",
+    "CP16": "cp16_missing_capability_and_restricted_groups_refuse_without_fallback",
+    "CP17": "cp17_two_sessions_with_same_target_name_stay_isolated",
+    "CP18": "cp18_hot_reload_and_fresh_instance_agree_after_replaying_actions",
+    "CP19": "cp19_escape_symlink_same_prefix_and_preload_shadow_are_rejected_without_changes",
+    "CP20": "cp20_frozen_blackbox_reports_gap_and_small_ring_eviction_stays_bounded",
+    "CP21": "cp21_vim_loader_switch_preserves_hot_and_recovered_code_revisions",
+    "CP22": "cp22_failing_cleanup_continues_release_keeps_side_resources_and_reports_failure",
+    "CP23": "cp23_revoked_trace_authorization_never_publishes_and_iterate_still_works",
+    "CP24": "cp24_real_picker_render_and_async_change_hot_and_cold_agree",
+}
+
+VARIANT_TESTS: dict[str, dict[str, list[str]]] = {
+    cp: {variant: [_CP_TEST_NAMES[cp]] for variant in variants}
+    for cp, (_, _, variants) in MATRIX.items()
+}
+
 PR_REPEAT_THREE = {
     "CP01", "CP02", "CP03", "CP04", "CP06", "CP07", "CP08", "CP09", "CP10",
     "CP11", "CP12", "CP13", "CP14", "CP16", "CP17", "CP18", "CP23",
 }
+
+CONDITIONAL = 1
+
+_TEST_LINE_RE = re.compile(r"^test ([^\s]+) \.\.\. (ok|FAILED|ignored.*)$", re.M)
+_SUMMARY_RE = re.compile(
+    r"test result:\s*(\w+)\.\s*(\d+)\s+passed;\s*(\d+)\s+failed;\s*(\d+)\s+ignored"
+)
 
 
 def mode_spec(mode: str) -> dict[str, int]:
@@ -81,9 +130,6 @@ def mode_spec(mode: str) -> dict[str, int]:
                 out[cp] = 10
         return out
     raise ValueError(f"unknown mode: {mode}")
-
-
-CONDITIONAL = 1
 
 
 def expected_samples(mode: str, platform: str, scenarios: list[str] | None = None) -> list[dict]:
@@ -110,61 +156,341 @@ def sanitize_fragment(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in value)
 
 
-def run_sample(sample: dict, candidate_commit: str) -> dict:
-    cp = sample["scenario"]
-    target, prefix, _ = MATRIX[cp]
-    started = time.time()
-    command = ["cargo", "test", "--test", target, prefix, "--", "--test-threads=1"]
+def find_first_diff(expected: object, actual: object, path: str = "") -> dict | None:
+    """Exact field comparison (order-sensitive lists, exact strings), first diff only."""
+    label = path or "$"
+    if type(expected) is not type(actual):
+        return {"path": label, "expected": expected, "actual": actual}
+    if isinstance(expected, dict):
+        missing = sorted(set(expected) - set(actual))
+        if missing:
+            return {"path": f"{label}.{missing[0]}" if path else missing[0], "expected": expected[missing[0]], "actual": "<missing>"}
+        extra = sorted(set(actual) - set(expected))
+        if extra:
+            return {"path": f"{label}.{extra[0]}" if path else extra[0], "expected": "<absent>", "actual": actual[extra[0]]}
+        for key in sorted(expected):
+            sub_path = f"{label}.{key}" if path else str(key)
+            diff = find_first_diff(expected[key], actual[key], sub_path)
+            if diff is not None:
+                return diff
+        return None
+    if isinstance(expected, list):
+        if len(expected) != len(actual):
+            return {"path": label, "expected": expected, "actual": actual}
+        for index, (exp_item, act_item) in enumerate(zip(expected, actual)):
+            diff = find_first_diff(exp_item, act_item, f"{label}[{index}]")
+            if diff is not None:
+                return diff
+        return None
+    if expected != actual:
+        return {"path": label, "expected": expected, "actual": actual}
+    return None
+
+
+def expected_tests_for(scenario: str, variant: str) -> list[str]:
+    return VARIANT_TESTS.get(scenario, {}).get(variant, [])
+
+
+def parse_cargo_test_output(output: str) -> dict:
+    test_results: dict[str, str] = {}
+    for name, outcome in _TEST_LINE_RE.findall(output):
+        if outcome == "ok":
+            test_results[name] = "passed"
+        elif outcome == "FAILED":
+            test_results[name] = "failed"
+        else:
+            test_results[name] = "ignored"
+    summaries = _SUMMARY_RE.findall(output)
+    passed = sum(int(s[1]) for s in summaries)
+    failed = sum(int(s[2]) for s in summaries)
+    ignored = sum(int(s[3]) for s in summaries)
+    executed_tests = sorted(
+        name for name, state in test_results.items() if state != "ignored"
+    )
+    return {
+        "executed_tests": executed_tests,
+        "test_results": test_results,
+        "passed_count": passed,
+        "failed_count": failed,
+        "ignored_count": ignored,
+        "has_summary": bool(summaries),
+    }
+
+
+def _extract_neovim_version() -> str | None:
     try:
         proc = subprocess.run(
-            command,
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=600,
-            check=False,
+            ["nvim", "--version"], text=True, capture_output=True, timeout=10, check=False
         )
+    except OSError:
+        return None
+    first = (proc.stdout or "").splitlines()[:1]
+    if not first:
+        return None
+    match = re.search(r"(\d+\.\d+\.\d+)", first[0])
+    return match.group(1) if match else first[0].strip()
+
+
+def _git_head() -> str:
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, capture_output=True, check=False
+    )
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else "unknown"
+
+
+def _ps_lines_referencing(token: str) -> list[dict]:
+    proc = subprocess.run(
+        ["ps", "-axo", "pid=,args="], text=True, capture_output=True, check=False
+    )
+    found: list[dict] = []
+    for line in (proc.stdout or "").splitlines():
+        stripped = line.strip()
+        if not stripped or token not in line:
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        pid = int(parts[0])
+        if pid == os.getpid() or "ps -axo" in parts[1]:
+            continue
+        found.append({"pid": pid, "command": parts[1][:300]})
+    return found
+
+
+def _find_leftover_sandbox_dirs(root: Path) -> list[str]:
+    found: list[str] = []
+    if not root.exists():
+        return found
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir() and not entry.is_symlink():
+                if entry.name.startswith("nvim-pilot-dbg-"):
+                    found.append(str(entry))
+                else:
+                    stack.append(entry)
+    return sorted(found)
+
+
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except (ProcessLookupError, OSError):
+            pass
+
+
+def run_sample(sample: dict, candidate_commit: str, neovim_version: str | None = None) -> dict:
+    cp = sample["scenario"]
+    variant = sample["variant"]
+    target, _, _ = MATRIX[cp]
+    expected_tests = expected_tests_for(cp, variant)
+    started = time.time()
+    authorization_env_verified = True
+    if cp == "CP24":
+        authorization_env_verified = os.environ.get("NVIM_PILOT_CP24_AUTHORIZED") == "1"
+    if not authorization_env_verified:
         duration_ms = int((time.time() - started) * 1000)
-        output = (proc.stdout or "") + (proc.stderr or "")
-        passed = proc.returncode == 0 and "1 passed" in output and "0 failed" in output
-        status = "passed" if passed else "failed"
-        record = {
+        return {
             **sample,
-            "sample_id": sample["sample_id"],
+            "status": "blocked",
+            "business_ok": False,
             "candidate_commit": candidate_commit,
-            "status": status,
-            "exit_code": proc.returncode,
-            "duration_ms": duration_ms,
-            "command": command,
-            "cleanup": {
-                "process_reaped": passed,
-                "directory_removed": passed,
-                "verified": passed,
-            },
-            "first_failure": None if passed else output[-2000:],
-        }
-    except subprocess.TimeoutExpired as exc:
-        duration_ms = int((time.time() - started) * 1000)
-        record = {
-            **sample,
-            "candidate_commit": candidate_commit,
-            "status": "incomplete",
+            "neovim_version": neovim_version,
             "exit_code": None,
+            "timed_out": False,
             "duration_ms": duration_ms,
-            "command": command,
+            "command": [],
+            "executed_tests": [],
+            "expected_tests": expected_tests,
+            "execution_id": f"blocked-{uuid.uuid4().hex}",
+            "cp24_authorization": {"env": "NVIM_PILOT_CP24_AUTHORIZED", "verified": False},
             "cleanup": {
                 "process_reaped": False,
                 "directory_removed": False,
                 "verified": False,
+                "source": "external_observation",
             },
-            "first_failure": f"timeout: {exc}",
+            "first_failure": "CP24 requires NVIM_PILOT_CP24_AUTHORIZED=1 in an authorized fixed environment",
+            "first_diff": None,
         }
-    return record
+
+    # Keep TMPDIR short so inner sockets stay well below the 104-byte sun_path limit.
+    short_base = Path(os.path.realpath("/tmp"))
+    sample_tmp = Path(tempfile.mkdtemp(prefix="cp-", dir=str(short_base)))
+    xdg = Path(tempfile.mkdtemp(prefix="cpxdg-", dir=str(short_base)))
+    env = dict(os.environ)
+    env["TMPDIR"] = str(sample_tmp)
+    env["XDG_DATA_HOME"] = str(xdg)
+
+    command = ["cargo", "test", "--locked", "--test", target]
+    if len(expected_tests) == 1:
+        command.append(expected_tests[0])
+    else:
+        command.append(MATRIX[cp][1])
+    command += ["--", "--test-threads=1"]
+    if len(expected_tests) == 1:
+        command.insert(command.index("--") + 1, "--exact")
+
+    proc: subprocess.Popen[str] | None = None
+    timed_out = False
+    output = ""
+    exit_code: int | None = None
+    cargo_pid: int | None = None
+    try:
+        proc = subprocess.Popen(
+            command,
+            cwd=ROOT,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        cargo_pid = proc.pid
+        try:
+            stdout, stderr = proc.communicate(timeout=600)
+            exit_code = proc.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _terminate_process_group(proc)
+            stdout, stderr = proc.communicate(timeout=15)
+            exit_code = proc.returncode
+        output = (stdout or "") + (stderr or "")
+    except OSError as error:
+        output = str(error)
+        exit_code = -1
+
+    duration_ms = int((time.time() - started) * 1000)
+    parsed = parse_cargo_test_output(output)
+    executed_tests = parsed["executed_tests"]
+
+    # First external observation BEFORE any runner fallback cleanup.
+    leftover_dirs_before = _find_leftover_sandbox_dirs(sample_tmp)
+    remaining_entries_before = (
+        [p.name for p in sample_tmp.iterdir()] if sample_tmp.exists() else []
+    )
+    leftover_procs_before = _ps_lines_referencing(str(sample_tmp))
+    cargo_exited = proc is None or proc.poll() is not None
+
+    directory_removed = len(leftover_dirs_before) == 0 and not remaining_entries_before
+    process_reaped = len(leftover_procs_before) == 0 and cargo_exited and not timed_out
+    verified = directory_removed and process_reaped and not timed_out
+    cleanup = {
+        "process_reaped": process_reaped,
+        "directory_removed": directory_removed,
+        "verified": verified,
+        "source": "external_observation",
+        "timed_out": timed_out,
+        "leftover_sandbox_dirs": leftover_dirs_before,
+        "remaining_entries_before_runner_cleanup": remaining_entries_before,
+        "leftover_processes": leftover_procs_before,
+    }
+
+    # Runner fallback cleanup is recorded separately and never overwrites first observation.
+    fallback_pids: list[int] = []
+    for item in leftover_procs_before:
+        try:
+            os.kill(item["pid"], signal.SIGKILL)
+            fallback_pids.append(item["pid"])
+        except OSError:
+            pass
+    shutil.rmtree(sample_tmp, ignore_errors=True)
+    shutil.rmtree(xdg, ignore_errors=True)
+    runner_fallback = {
+        "used": bool(fallback_pids) or bool(leftover_dirs_before) or bool(remaining_entries_before) or sample_tmp.exists(),
+        "killed_pids": fallback_pids,
+        "dir_exists_after_fallback": sample_tmp.exists(),
+    }
+
+    business_ok = (
+        exit_code == 0
+        and not timed_out
+        and parsed["has_summary"]
+        and parsed["failed_count"] == 0
+        and parsed["passed_count"] >= 1
+        and parsed["ignored_count"] == 0
+        and bool(executed_tests)
+        and sorted(executed_tests) == sorted(expected_tests)
+        and parsed["passed_count"] == len(executed_tests)
+    )
+    if timed_out:
+        status = "incomplete"
+    elif business_ok and cleanup["verified"]:
+        status = "passed"
+    else:
+        status = "failed"
+
+    first_diff = None
+    first_failure = None
+    if not business_ok:
+        lines = [
+            line
+            for line in output.splitlines()
+            if "panicked" in line or "assertion" in line.lower() or "Error:" in line
+        ]
+        first_failure = (lines[0] if lines else output[-1500:]).strip()[:1500]
+        if expected_tests and sorted(executed_tests) != sorted(expected_tests):
+            first_diff = {
+                "path": "executed_tests",
+                "expected": sorted(expected_tests),
+                "actual": executed_tests,
+            }
+    elif not cleanup["verified"]:
+        first_failure = "external cleanup observation failed despite business pass"
+        first_diff = {
+            "path": "cleanup",
+            "expected": "no leftover experiment processes/directories",
+            "actual": {
+                "leftover_dirs": leftover_dirs_before,
+                "remaining_entries": remaining_entries_before,
+                "leftover_processes": leftover_procs_before,
+            },
+        }
+
+    return {
+        **sample,
+        "candidate_commit": candidate_commit,
+        "neovim_version": neovim_version,
+        "status": status,
+        "business_ok": business_ok,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "duration_ms": duration_ms,
+        "command": command,
+        "executed_tests": executed_tests,
+        "expected_tests": expected_tests,
+        "test_results": parsed["test_results"],
+        "passed_count": parsed["passed_count"],
+        "failed_count": parsed["failed_count"],
+        "ignored_count": parsed["ignored_count"],
+        "cargo_pid": cargo_pid,
+        "execution_id": f"exec-{uuid.uuid4().hex}-{cargo_pid}",
+        "cp24_authorization": {
+            "env": "NVIM_PILOT_CP24_AUTHORIZED",
+            "verified": authorization_env_verified,
+        },
+        "cleanup": cleanup,
+        "runner_fallback": runner_fallback,
+        "first_failure": first_failure,
+        "first_diff": first_diff,
+    }
 
 
 def run_mode(args: argparse.Namespace) -> int:
     scenarios = split_scenarios(args.scenarios)
     samples = expected_samples(args.mode, args.platform, scenarios)
+    candidate_commit = args.candidate_commit
+    if candidate_commit in (None, "", "unknown"):
+        candidate_commit = _git_head()
+    neovim_version = args.neovim_version or _extract_neovim_version()
     if args.dry_run:
         print(
             json.dumps(
@@ -172,8 +498,13 @@ def run_mode(args: argparse.Namespace) -> int:
                     "schema_version": EVIDENCE_SCHEMA,
                     "mode": args.mode,
                     "platform": args.platform,
-                    "candidate_commit": args.candidate_commit,
+                    "candidate_commit": candidate_commit,
+                    "neovim_version": neovim_version,
                     "expected_count": len(samples),
+                    "variant_tests": {
+                        item["sample_id"]: expected_tests_for(item["scenario"], item["variant"])
+                        for item in samples
+                    },
                     "samples": samples,
                 },
                 indent=2,
@@ -185,7 +516,7 @@ def run_mode(args: argparse.Namespace) -> int:
     group: dict[str, list[dict]] = {}
     failures = 0
     for sample in samples:
-        record = run_sample(sample, args.candidate_commit)
+        record = run_sample(sample, candidate_commit, neovim_version)
         if record["status"] != "passed":
             failures += 1
         print(
@@ -199,8 +530,8 @@ def run_mode(args: argparse.Namespace) -> int:
             "shard_id": f"{args.platform}-{sanitize_fragment(key)}",
             "mode": args.mode,
             "platform": args.platform,
-            "candidate_commit": args.candidate_commit,
-            "neovim_version": args.neovim_version,
+            "candidate_commit": candidate_commit,
+            "neovim_version": neovim_version,
             "samples": records,
         }
         path = out_dir / f"{sanitize_fragment(shard['shard_id'])}.json"
@@ -235,6 +566,117 @@ def load_report_shards(directory: Path) -> list[dict]:
     return shards
 
 
+def _non_empty_string(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _cleanup_verified(sample: dict) -> bool:
+    cleanup = sample.get("cleanup")
+    if not isinstance(cleanup, dict):
+        return False
+    if cleanup.get("source") != "external_observation":
+        return False
+    return (
+        cleanup.get("process_reaped") is True
+        and cleanup.get("directory_removed") is True
+        and cleanup.get("verified") is True
+    )
+
+
+def _validate_sample_consistency(sample: dict, sample_id: str) -> list[dict]:
+    """Business/evidence consistency checks; returns list of first diffs."""
+    diffs: list[dict] = []
+    status = sample.get("status")
+
+    if sample.get("business_ok") is False and status == "passed":
+        diffs.append({"path": "business_ok", "expected": True, "actual": False})
+
+    if "expected" in sample and "actual" in sample:
+        diff = find_first_diff(sample["expected"], sample["actual"])
+        if diff is not None and status == "passed":
+            diffs.append({"path": f"business.{diff['path']}", "detail": diff})
+
+    batch = sample.get("batch_digest")
+    evidence = sample.get("evidence")
+    if isinstance(evidence, dict) and status == "passed":
+        if batch is not None and evidence.get("batch_digest") != batch:
+            diffs.append(
+                {
+                    "path": "evidence.batch_digest",
+                    "expected": batch,
+                    "actual": evidence.get("batch_digest"),
+                }
+            )
+        run = sample.get("run")
+        if isinstance(run, dict) and evidence.get("run_id") is not None and run.get("run_id") is not None:
+            if evidence.get("run_id") != run.get("run_id"):
+                diffs.append(
+                    {
+                        "path": "evidence.run_id",
+                        "expected": run.get("run_id"),
+                        "actual": evidence.get("run_id"),
+                    }
+                )
+
+    ui = sample.get("ui")
+    if isinstance(ui, dict) and status == "passed":
+        baseline_frame = ui.get("baseline_frame_id")
+        if baseline_frame is not None and ui.get("frame_id") == baseline_frame:
+            diffs.append(
+                {
+                    "path": "ui.frame_id",
+                    "expected": "new frame distinct from baseline",
+                    "actual": baseline_frame,
+                }
+            )
+
+    # Preserve first timeout observation separately from late terminal result.
+    if sample.get("initial_timed_out") is True:
+        first_obs = sample.get("first_observation")
+        first_status = isinstance(first_obs, dict) and first_obs.get("status")
+        if first_status != "timeout":
+            diffs.append(
+                {
+                    "path": "first_observation.status",
+                    "expected": "timeout",
+                    "actual": first_status if first_status is not None else first_obs,
+                }
+            )
+        elif status == "passed" and sample.get("late_completed") is not True:
+            diffs.append(
+                {
+                    "path": "late_completed",
+                    "expected": True,
+                    "actual": sample.get("late_completed"),
+                }
+            )
+
+    # Project provenance: old project cannot masquerade as newly generated one.
+    project = sample.get("project")
+    if isinstance(project, dict):
+        expected_origin = project.get("expected_origin", "generated_in_sample")
+        if project.get("origin") != expected_origin:
+            diffs.append(
+                {
+                    "path": "project.origin",
+                    "expected": expected_origin,
+                    "actual": project.get("origin"),
+                }
+            )
+        if (
+            project.get("preexisting_sha256") is not None
+            and project.get("initial_sha256") == project.get("preexisting_sha256")
+        ):
+            diffs.append(
+                {
+                    "path": "project.initial_sha256",
+                    "expected": "distinct from pre-existing project",
+                    "actual": project.get("initial_sha256"),
+                }
+            )
+    return diffs
+
+
 def validate_reports(
     shards: list[dict],
     *,
@@ -247,37 +689,54 @@ def validate_reports(
     expected = expected_samples(mode, platform, scenarios)
     expected_by_id = {item["sample_id"]: item for item in expected}
     seen: dict[str, dict] = {}
+    seen_execution_ids: dict[str, str] = {}
     duplicates_deduped = 0
     conflicts: list[str] = []
     wrong_context: list[str] = []
+    business_mismatches: list[dict] = []
+    provenance_or_evidence: list[dict] = []
     first_failures: list[dict] = []
     diagnostic_retries: list[dict] = []
     cleanup_failures: list[str] = []
+    unknown_processes: list[str] = []
 
     for shard in shards:
+        source_label = shard.get("_source") or shard.get("shard_id")
+        shard_id = shard.get("shard_id")
         shard_commit = shard.get("candidate_commit")
         shard_platform = shard.get("platform")
+        shard_nv = shard.get("neovim_version")
+        if not _non_empty_string(shard_id):
+            conflicts.append(f"{source_label}: shard_id missing")
+        if not _non_empty_string(shard_nv):
+            wrong_context.append(f"{source_label}: neovim_version missing or empty")
+        if not _non_empty_string(candidate_commit) or candidate_commit == "unknown":
+            wrong_context.append(f"{source_label}: candidate_commit is unknown/empty")
         if shard_commit != candidate_commit:
             wrong_context.append(
-                f"{shard.get('_source', shard.get('shard_id'))}: candidate_commit "
-                f"{shard_commit!r} != {candidate_commit!r}"
+                f"{source_label}: candidate_commit {shard_commit!r} != {candidate_commit!r}"
             )
         if shard_platform != platform:
             wrong_context.append(
-                f"{shard.get('_source', shard.get('shard_id'))}: platform "
-                f"{shard_platform!r} != {platform!r}"
+                f"{source_label}: platform {shard_platform!r} != {platform!r}"
             )
-        if neovim_version and shard.get("neovim_version") not in (None, neovim_version):
+        if neovim_version and shard_nv != neovim_version:
             wrong_context.append(
-                f"{shard.get('_source', shard.get('shard_id'))}: neovim_version "
-                f"{shard.get('neovim_version')!r} != {neovim_version!r}"
+                f"{source_label}: neovim_version {shard_nv!r} != {neovim_version!r}"
             )
+        seen_in_shard: set[str] = set()
         for sample in shard.get("samples", []):
             sample_id = sample.get("sample_id")
-            if not sample_id:
-                conflicts.append(f"{shard.get('_source')}: sample without id")
+            if not _non_empty_string(sample_id):
+                conflicts.append(f"{source_label}: sample without id")
                 continue
+            if sample_id in seen_in_shard:
+                conflicts.append(f"{source_label}: duplicate sample id inside shard: {sample_id}")
+                continue
+            seen_in_shard.add(sample_id)
             if sample.get("retry_of"):
+                if not _non_empty_string(sample.get("retry_of")):
+                    conflicts.append(f"{sample_id}: retry_of must be a non-empty sample id")
                 diagnostic_retries.append(
                     {
                         "sample_id": sample_id,
@@ -289,53 +748,125 @@ def validate_reports(
             if sample_id not in expected_by_id:
                 conflicts.append(f"unexpected or cross-commit sample: {sample_id}")
                 continue
-            if sample.get("candidate_commit") not in (None, candidate_commit):
-                wrong_context.append(f"{sample_id}: cross-commit sample payload")
+            if sample.get("candidate_commit") != candidate_commit:
+                wrong_context.append(f"{sample_id}: cross-commit or missing sample candidate_commit")
                 continue
-            if sample.get("platform") not in (None, platform):
-                wrong_context.append(f"{sample_id}: wrong platform payload")
+            if sample.get("platform") != platform:
+                wrong_context.append(f"{sample_id}: wrong or missing platform payload")
                 continue
+            sample_nv = sample.get("neovim_version")
+            if not _non_empty_string(sample_nv):
+                wrong_context.append(f"{sample_id}: missing sample neovim_version")
+            elif sample_nv != shard_nv:
+                wrong_context.append(f"{sample_id}: sample neovim_version differs from shard")
+
+            expected_scenario = expected_by_id[sample_id]["scenario"]
+            expected_variant = expected_by_id[sample_id]["variant"]
+            if sample.get("scenario") != expected_scenario or sample.get("variant") != expected_variant:
+                conflicts.append(
+                    f"{sample_id}: scenario/variant mismatch ({sample.get('scenario')}/{sample.get('variant')})"
+                )
+                continue
+
+            expected_tests = expected_tests_for(expected_scenario, expected_variant)
+            executed_tests = sample.get("executed_tests")
+            if (
+                not isinstance(executed_tests, list)
+                or not executed_tests
+                or sorted(executed_tests) != sorted(expected_tests)
+            ):
+                conflicts.append(
+                    f"{sample_id}: executed_tests {executed_tests!r} != expected {expected_tests!r}"
+                )
+
+            execution_id = sample.get("execution_id")
+            if not _non_empty_string(execution_id):
+                conflicts.append(f"{sample_id}: missing execution_id")
+            elif execution_id in seen_execution_ids and seen_execution_ids[execution_id] != sample_id:
+                conflicts.append(
+                    f"{sample_id}: execution record {execution_id} reused from {seen_execution_ids[execution_id]}"
+                )
+            else:
+                seen_execution_ids[execution_id] = sample_id
+
+            if expected_scenario == "CP24":
+                auth = sample.get("cp24_authorization")
+                if not (isinstance(auth, dict) and auth.get("verified") is True and sample.get("status") == "passed"):
+                    if sample.get("status") == "passed" or not isinstance(auth, dict):
+                        conflicts.append(f"{sample_id}: CP24 passed without verified authorization")
+
             if sample_id in seen:
                 previous = seen[sample_id]
+                prev_shard = previous.get("_shard_id")
                 comparable_a = {
-                    k: v for k, v in previous.items() if k not in {"duration_ms", "first_failure"}
+                    k: v
+                    for k, v in previous.items()
+                    if k not in {"duration_ms", "first_failure", "_shard_id"}
                 }
                 comparable_b = {
                     k: v for k, v in sample.items() if k not in {"duration_ms", "first_failure"}
                 }
-                if comparable_a == comparable_b:
+                if prev_shard == shard_id and comparable_a == comparable_b:
                     duplicates_deduped += 1
                 else:
                     conflicts.append(f"conflicting duplicate sample id: {sample_id}")
                 continue
-            seen[sample_id] = sample
+            sample_copy = dict(sample)
+            sample_copy["_shard_id"] = shard_id
+            seen[sample_id] = sample_copy
+
+            cleanup = sample.get("cleanup") or {}
+            if not _cleanup_verified(sample):
+                cleanup_failures.append(sample_id)
+                if isinstance(cleanup, dict) and (
+                    cleanup.get("timed_out") is True
+                    or sample.get("timed_out") is True
+                    or cleanup.get("leftover_processes") is None
+                ):
+                    unknown_processes.append(sample_id)
+            status = sample.get("status", "incomplete")
+            if status != "passed":
+                first_failures.append(
+                    {
+                        "sample_id": sample_id,
+                        "scenario": sample.get("scenario"),
+                        "status": status,
+                        "retry_of": sample.get("retry_of"),
+                        "first_failure": sample.get("first_failure"),
+                        "first_diff": sample.get("first_diff"),
+                    }
+                )
+            consistency_diffs = _validate_sample_consistency(sample, sample_id)
+            for item in consistency_diffs:
+                entry = {"sample_id": sample_id, "first_diff": item, "all": consistency_diffs}
+                if "detail" in item:
+                    business_mismatches.append(entry)
+                else:
+                    provenance_or_evidence.append(entry)
 
     missing = sorted(set(expected_by_id) - set(seen))
     status_counts: dict[str, int] = {}
+    business_ok_count = 0
+    normal_success_samples: list[str] = []
     for sample_id, sample in seen.items():
         status = sample.get("status", "incomplete")
         status_counts[status] = status_counts.get(status, 0) + 1
         if status not in VALID_STATUS:
             conflicts.append(f"{sample_id}: invalid status {status!r}")
-        cleanup = sample.get("cleanup") or {}
-        if (
-            cleanup.get("process_reaped") is not True
-            or cleanup.get("directory_removed") is not True
-            or cleanup.get("verified") is not True
-        ):
-            cleanup_failures.append(sample_id)
-        if status != "passed":
-            first_failures.append(
-                {
-                    "sample_id": sample_id,
-                    "scenario": sample.get("scenario"),
-                    "status": status,
-                    "retry_of": sample.get("retry_of"),
-                    "first_failure": sample.get("first_failure"),
-                }
-            )
+        if sample.get("business_ok") is True or (sample.get("business_ok") is None and status == "passed"):
+            business_ok_count += 1
+        if status == "passed" and _cleanup_verified(sample):
+            normal_success_samples.append(sample_id)
 
-    ok = not (missing or conflicts or wrong_context or cleanup_failures or first_failures)
+    ok = not (
+        missing
+        or conflicts
+        or wrong_context
+        or cleanup_failures
+        or first_failures
+        or business_mismatches
+        or provenance_or_evidence
+    )
     return {
         "schema_version": EVIDENCE_SCHEMA,
         "ok": ok,
@@ -345,44 +876,57 @@ def validate_reports(
         "expected_samples": len(expected_by_id),
         "observed_samples": len(seen),
         "status_counts": status_counts,
+        "business_ok_count": business_ok_count,
+        "normal_success_samples": sorted(normal_success_samples),
         "duplicates_deduped": duplicates_deduped,
         "missing": missing,
         "conflicts": conflicts,
         "wrong_context": wrong_context,
         "cleanup_failures": cleanup_failures,
+        "unknown_process_samples": sorted(set(unknown_processes)),
+        "business_mismatches": business_mismatches,
+        "evidence_or_provenance_mismatches": provenance_or_evidence,
         "first_failures": first_failures,
         "diagnostic_retries": diagnostic_retries,
     }
 
 
-def _self_test_shard(samples: list[dict], *, commit: str = "candidate-sha", platform: str = "linux") -> dict:
+def _self_test_shard(samples: list[dict], *, commit: str = "candidate-sha", platform: str = "linux", nv: str | None = "0.13.0") -> dict:
     return {
         "schema_version": EVIDENCE_SCHEMA,
         "shard_id": "test-shard",
         "platform": platform,
         "candidate_commit": commit,
-        "neovim_version": "0.13.0",
+        "neovim_version": nv,
         "samples": samples,
     }
 
 
-def _sample(sample_id: str, scenario: str, variant: str, *, status: str = "passed", commit: str = "candidate-sha", platform: str = "linux") -> dict:
+def _sample(sample_id: str, scenario: str, variant: str, *, status: str = "passed", commit: str = "candidate-sha", platform: str = "linux", execution_id: str | None = None) -> dict:
     cleanup = {
         "process_reaped": status == "passed",
         "directory_removed": status == "passed",
         "verified": status == "passed",
+        "source": "external_observation",
     }
-    sample = {
+    return {
         "sample_id": sample_id,
         "scenario": scenario,
         "variant": variant,
         "candidate_commit": commit,
         "platform": platform,
+        "neovim_version": "0.13.0",
         "status": status,
+        "business_ok": status == "passed",
+        "exit_code": 0 if status == "passed" else 1,
+        "timed_out": False,
+        "executed_tests": expected_tests_for(scenario, variant),
+        "execution_id": execution_id or f"exec-{sample_id}",
+        "cp24_authorization": {"env": "NVIM_PILOT_CP24_AUTHORIZED", "verified": True},
         "cleanup": cleanup,
         "first_failure": None if status == "passed" else "first assertion diff",
+        "first_diff": None if status == "passed" else {"path": "probe.snapshot.title", "expected": "A", "actual": "B"},
     }
-    return sample
 
 
 def self_test() -> int:
@@ -394,7 +938,7 @@ def self_test() -> int:
 
     def run(samples: list[dict] | list[list[dict]], **kwargs: object) -> dict:
         shards = [
-            _self_test_shard(group)
+            _self_test_shard(group, nv=kwargs.get("shard_nv", "0.13.0"))  # type: ignore[arg-type]
             for group in (samples if samples and isinstance(samples[0], list) else [samples])
         ]
         return validate_reports(
@@ -402,27 +946,26 @@ def self_test() -> int:
             mode=mode,
             platform=platform,
             candidate_commit=str(kwargs.get("commit", commit)),
+            neovim_version=kwargs.get("nv", None),  # type: ignore[arg-type]
             scenarios=["CP01"],
         )
 
-    cases: list[tuple[str, bool, callable]] = []
+    cases: list[tuple[str, bool, object]] = []
 
     result = run(passed)
-    cases.append(("complete expected samples pass", result["ok"], result))
+    cases.append(("complete expected samples pass (normal control)", result["ok"], result))
 
     duplicated = run([passed, passed])
     cases.append(
-        ("duplicate identical shard samples are deduplicated", duplicated["ok"] and duplicated["duplicates_deduped"] >= 3, duplicated)
+        ("duplicate identical shard replay is deduplicated", duplicated["ok"] and duplicated["duplicates_deduped"] >= 3, duplicated)
     )
 
     missing = run(passed[:-1])
     cases.append(("missing independent repeat fails", not missing["ok"] and len(missing["missing"]) == 1, missing))
 
     shard_a = _self_test_shard(passed[:2])
-    shard_b = _self_test_shard(passed[2:])
-    split = validate_reports([shard_a], mode=mode, platform=platform, candidate_commit=commit, scenarios=["CP01"])
     deleted_shard = validate_reports([shard_a], mode=mode, platform=platform, candidate_commit=commit, scenarios=["CP01"])
-    cases.append(("deleted report shard fails aggregation", not deleted_shard["ok"] and len(deleted_shard["missing"]) == 1, {"split_count": len(split["missing"]) + len(deleted_shard["missing"]), "deleted": deleted_shard}))
+    cases.append(("deleted report shard fails aggregation", not deleted_shard["ok"] and len(deleted_shard["missing"]) == 1, deleted_shard))
 
     conflict_samples = [dict(passed[0]), dict(passed[0], status="failed")]
     conflicting = run(conflict_samples)
@@ -446,9 +989,140 @@ def self_test() -> int:
     stale = run(old_commit)
     cases.append(("old commit green report cannot pass new candidate", not stale["ok"] and bool(stale["wrong_context"]), stale))
 
-    dirty = [dict(passed[0], cleanup={"process_reaped": False, "directory_removed": False, "verified": False}), passed[1], passed[2]]
+    dirty = [dict(passed[0], cleanup={"process_reaped": False, "directory_removed": False, "verified": False, "source": "external_observation"}), passed[1], passed[2]]
     cleanup_fail = run(dirty)
     cases.append(("unverified cleanup fails", not cleanup_fail["ok"] and bool(cleanup_fail["cleanup_failures"]), cleanup_fail))
+
+    # AE4 and U5 adversarial additions (each is also a KTD5 error control).
+    zero_match = run([dict(passed[0], executed_tests=[]), passed[1], passed[2]])
+    cases.append(("zero matched tests despite exit 0 rejected", not zero_match["ok"] and bool(zero_match["conflicts"]), zero_match))
+
+    wrong_tests = run([dict(passed[0], executed_tests=["cp06_wrong_test"]), passed[1], passed[2]])
+    cases.append(("variant/test mismatch rejected", not wrong_tests["ok"] and bool(wrong_tests["conflicts"]), wrong_tests))
+
+    reused_exec = run([passed[0], dict(passed[1], execution_id=passed[0]["execution_id"]), passed[2]])
+    cases.append(("two variants reusing one execution record rejected", not reused_exec["ok"] and any("reused" in c for c in reused_exec["conflicts"]), reused_exec))
+
+    dup_inside_shard = run([passed[0], passed[0], passed[1], passed[2]])
+    cases.append(("duplicate sample id inside one shard rejected", not dup_inside_shard["ok"] and any("duplicate sample id inside shard" in c for c in dup_inside_shard["conflicts"]), dup_inside_shard))
+
+    no_version_shard = validate_reports([_self_test_shard(passed, nv=None)], mode=mode, platform=platform, candidate_commit=commit, scenarios=["CP01"])
+    cases.append(("missing neovim version on shard rejected", not no_version_shard["ok"] and bool(no_version_shard["wrong_context"]), no_version_shard))
+
+    no_sample_version = run([dict(passed[0], neovim_version=""), passed[1], passed[2]])
+    cases.append(("missing neovim version on sample rejected", not no_sample_version["ok"] and bool(no_sample_version["wrong_context"]), no_sample_version))
+
+    skipped_case = run([dict(passed[0], status="skipped"), passed[1], passed[2]])
+    cases.append(("skipped required sample rejected", not skipped_case["ok"] and skipped_case["status_counts"].get("skipped") == 1, skipped_case))
+
+    self_report_cleanup = run([dict(passed[0], cleanup={"process_reaped": True, "directory_removed": True, "verified": True, "source": "self_report"}), passed[1], passed[2]])
+    cases.append(("self-reported-only cleanup proof rejected", not self_report_cleanup["ok"] and bool(self_report_cleanup["cleanup_failures"]), self_report_cleanup))
+
+    # Business vs cleanup matrix: only business ok + cleanup ok is normal success.
+    m1 = _sample("linux:CP01:direct_atomic:r1", "CP01", "direct_atomic")
+    m2 = _sample("linux:CP01:direct_atomic:r2", "CP01", "direct_atomic")
+    m3 = _sample("linux:CP01:direct_atomic:r3", "CP01", "direct_atomic")
+    matrix_ok = run([m1, m2, m3])
+    cases.append(("business ok + cleanup ok is the only normal success", matrix_ok["ok"] and len(matrix_ok["normal_success_samples"]) == 3, matrix_ok))
+
+    m_dirty_dir = copy.deepcopy(m1)
+    m_dirty_dir["cleanup"]["directory_removed"] = False
+    m_dirty_dir["cleanup"]["verified"] = False
+    matrix_dirty = run([m_dirty_dir, m2, m3])
+    cases.append(
+        (
+            "business ok + directory still present rejected with business/cleanup separated",
+            not matrix_dirty["ok"]
+            and matrix_dirty["cleanup_failures"] == [m1["sample_id"]]
+            and not matrix_dirty["first_failures"]
+            and matrix_dirty["business_ok_count"] == 3,
+            matrix_dirty,
+        )
+    )
+
+    m_biz_fail = copy.deepcopy(m1)
+    m_biz_fail["status"] = "failed"
+    m_biz_fail["business_ok"] = False
+    m_biz_fail["first_failure"] = "business probe mismatch"
+    matrix_biz_fail = run([m_biz_fail, m2, m3])
+    cases.append(
+        (
+            "business failed + cleanup ok separated in reports",
+            not matrix_biz_fail["ok"]
+            and not matrix_biz_fail["cleanup_failures"]
+            and len(matrix_biz_fail["first_failures"]) == 1
+            and len(matrix_biz_fail["normal_success_samples"]) == 2,
+            matrix_biz_fail,
+        )
+    )
+
+    m_timeout = copy.deepcopy(m1)
+    m_timeout.update({"status": "incomplete", "business_ok": False, "timed_out": True, "exit_code": None})
+    m_timeout["cleanup"] = {"process_reaped": False, "directory_removed": True, "verified": False, "source": "external_observation", "timed_out": True}
+    matrix_timeout = run([m_timeout, m2, m3])
+    cases.append(
+        (
+            "exit timeout with unknown process state rejected and not counted normal",
+            not matrix_timeout["ok"] and m1["sample_id"] not in matrix_timeout["normal_success_samples"] and m1["sample_id"] in matrix_timeout["unknown_process_samples"],
+            matrix_timeout,
+        )
+    )
+
+    # First diff localization: correct title + empty items, stale frame, wrong install source.
+    expected_biz = {"title": "JointV2", "selected": 2, "items": ["One", "Two", "Three"]}
+    diff_items = find_first_diff(expected_biz, {"title": "JointV2", "selected": 2, "items": []})
+    cases.append(("correct title with empty items finds items first diff", diff_items is not None and diff_items["path"] == "items", diff_items))
+    diff_list = find_first_diff(expected_biz, {"title": "JointV2", "selected": 2, "items": ["One", "Three", "Two"]})
+    cases.append(("reordered items caught by exact ordered comparison", diff_list is not None and str(diff_list["path"]).startswith("items["), diff_list))
+
+    items_sample = copy.deepcopy(m1)
+    items_sample["expected"] = expected_biz
+    items_sample["actual"] = {"title": "JointV2", "selected": 2, "items": []}
+    items_agg = run([items_sample, m2, m3])
+    cases.append(("aggregator rejects passing sample with business first diff", not items_agg["ok"] and bool(items_agg["business_mismatches"]), items_agg))
+
+    stale_frame = copy.deepcopy(m1)
+    stale_frame["ui"] = {"frame_id": "frame-1", "baseline_frame_id": "frame-1", "matched": True}
+    stale_agg = run([stale_frame, m2, m3])
+    cases.append(("stale frame matching text cannot satisfy passing sample", not stale_agg["ok"] and bool(stale_agg["evidence_or_provenance_mismatches"]), stale_agg))
+
+    wrong_src = find_first_diff({"path": "/tree/lib/lua/joint/init.lua", "sha256": "b-sha"}, {"path": "/old/lib/lua/joint/init.lua", "sha256": "a-sha"})
+    cases.append(("wrong install module source found as first diff", wrong_src is not None and wrong_src["path"] == "path", wrong_src))
+
+    # A digest paired with B run record / evidence mismatch.
+    a_digest_b_run = copy.deepcopy(m1)
+    a_digest_b_run.update({"batch_digest": "digest-A", "evidence": {"batch_digest": "digest-B", "run_id": 7}, "run": {"run_id": 7}})
+    a_b_agg = run([a_digest_b_run, m2, m3])
+    cases.append(("A summary digest with B run evidence rejected", not a_b_agg["ok"] and bool(a_b_agg["evidence_or_provenance_mismatches"]), a_b_agg))
+
+    # Timeout then late success overwriting first timeout.
+    overwritten_timeout = copy.deepcopy(m1)
+    overwritten_timeout.update({"initial_timed_out": True, "first_observation": {"status": "ok"}, "late_completed": True})
+    overwrite_agg = run([overwritten_timeout, m2, m3])
+    cases.append(("late success overwriting first timeout rejected", not overwrite_agg["ok"] and bool(overwrite_agg["evidence_or_provenance_mismatches"]), overwrite_agg))
+
+    preserved_timeout = copy.deepcopy(m1)
+    preserved_timeout.update({"initial_timed_out": True, "first_observation": {"status": "timeout", "reason": "deadline"}, "late_completed": True})
+    preserved_agg = run([preserved_timeout, m2, m3])
+    cases.append(("preserved first timeout plus explicit late record accepted by evidence check", preserved_agg["ok"], preserved_agg))
+
+    # Old project masquerading as newly generated project.
+    old_proj = copy.deepcopy(m1)
+    old_proj["project"] = {"origin": "preexisting", "expected_origin": "generated_in_sample", "initial_sha256": "same", "preexisting_sha256": "same"}
+    old_proj_agg = run([old_proj, m2, m3])
+    cases.append(("pre-existing old project masquerading as new rejected", not old_proj_agg["ok"] and any(item["first_diff"]["path"] == "project.origin" for item in old_proj_agg["evidence_or_provenance_mismatches"]), old_proj_agg))
+
+    # Cargo output parser KTD5 control: real ok line vs zero-match/ignored/failure lines.
+    sample_out = parse_cargo_test_output("test cp01_a ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n")
+    empty_out = parse_cargo_test_output("running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored\n")
+    eleven_out = parse_cargo_test_output("test result: ok. 11 passed; 0 failed; 0 ignored\n")
+    cases.append(
+        (
+            "cargo output parser distinguishes zero and 11 from 1 and records test names",
+            sample_out["executed_tests"] == ["cp01_a"] and sample_out["passed_count"] == 1 and empty_out["passed_count"] == 0 and eleven_out["passed_count"] == 11,
+            {"one": sample_out, "zero": empty_out, "eleven": eleven_out},
+        )
+    )
 
     failed = 0
     for name, ok, detail in cases:

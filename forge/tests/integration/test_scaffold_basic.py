@@ -31,7 +31,11 @@ from nvim_forge.errors import (
 from nvim_forge.scaffolding.manifest import load_template
 from nvim_forge.scaffolding.mcp import expected_skill_hashes
 from nvim_forge.scaffolding.naming import normalize_names
-from nvim_forge.workflows.scaffold import run_init, run_new
+from nvim_forge.workflows.scaffold import (
+    PROJECT_METADATA,
+    run_init,
+    run_new,
+)
 
 pytestmark = pytest.mark.real_tools
 
@@ -690,3 +694,243 @@ def test_new_permission_denied_parent_reports_clean_error(
         assert list(parent.iterdir()) == []
     finally:
         parent.chmod(0o700)
+
+
+def _inode(path: Path) -> int:
+    return path.lstat().st_ino
+
+
+def _replace_via_new_inode(path: Path, content: bytes) -> None:
+    temp = path.parent / f".user-replace-{path.name}.tmp"
+    temp.write_bytes(content)
+    os.replace(temp, path)
+
+
+def test_new_staging_rename_failure_cleans_staging_and_sigkill_residue_is_observed(
+    tmp_path: Path, tool_paths: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nvim_forge.workflows import scaffold as scaffold_module
+
+    parent = tmp_path / "父 目录 staging"
+    parent.mkdir()
+    config = _config(tmp_path, tool_paths, with_mcp=False)
+    target = parent / "stage-check.nvim"
+
+    def fail_rename(_src: str | os.PathLike[str], _dst: str | os.PathLike[str]) -> None:
+        staged_files = list(Path(_src).rglob("*.lua"))
+        assert staged_files, "rename failed before staging was populated"
+        raise OSError("injected rename failure before publish")
+
+    monkeypatch.setattr(scaffold_module.os, "rename", fail_rename)
+    with pytest.raises(OSError, match="injected rename failure"):
+        run_new(config, name=target.name, template="basic", path=parent, no_mcp=True, managed=True)
+    monkeypatch.undo()
+    assert not target.exists()
+    assert list(parent.iterdir()) == [], "staging directory must be cleaned after caught error"
+
+    retry = run_new(
+        config, name=target.name, template="basic", path=parent, no_mcp=True, managed=True
+    )
+    assert retry.ok, retry.message
+    shutil.rmtree(target)
+
+    # Deterministic kill point: inside os.rename after staging is complete.
+    # SIGKILL bypasses Python finally blocks; observe without assuming rollback.
+    child_code = f"""
+import os, signal, sys
+sys.path.insert(0, {str(Path(scaffold_module.__file__).resolve().parents[3])!r})
+from pathlib import Path
+from nvim_forge.config import AppConfig, ToolPaths
+from nvim_forge.workflows import scaffold
+
+def killed_rename(src, dst):
+    assert list(Path(src).rglob("*.lua"))
+    Path({str(parent / "kill-ready")!r}).write_text("ready", encoding="utf-8")
+    os.kill(os.getpid(), signal.SIGKILL)
+
+scaffold.os.rename = killed_rename
+config = AppConfig(cwd=Path({str(tmp_path)!r}), tools=ToolPaths(nvim={tool_paths["nvim"]!r}))
+scaffold.run_new(
+    config, name={target.name!r}, template="basic",
+    path=Path({str(parent)!r}), no_mcp=True, managed=True,
+)
+"""
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-c", child_code],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == -9, f"expected SIGKILL, got {proc.returncode}: {proc.stderr}"
+    assert (parent / "kill-ready").is_file()
+    assert not target.exists(), "SIGKILL before rename must not publish target"
+    leftovers = [p for p in parent.iterdir() if p.name.startswith(".nvim-forge-")]
+    assert len(leftovers) == 1, f"expected one staged residue after SIGKILL: {leftovers}"
+    assert (leftovers[0] / "lua").is_dir()
+    shutil.rmtree(leftovers[0])
+    (parent / "kill-ready").unlink()
+    assert list(parent.iterdir()) == []
+
+    after_cleanup = run_new(
+        config, name=target.name, template="basic", path=parent, no_mcp=True, managed=True
+    )
+    assert after_cleanup.ok, after_cleanup.message
+    assert (target / "nvim-pilot.toml").is_file()
+
+
+@pytest.mark.parametrize("position", ["after_creates", "after_metadata_replace"])
+@pytest.mark.parametrize("mutation", ["untouched", "in_place_edit", "file_replace"])
+def test_run_init_rollback_preserves_user_changes_with_remaining_diff_before_retry(
+    tmp_path: Path,
+    tool_paths: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    position: str,
+    mutation: str,
+) -> None:
+    from nvim_forge.workflows import scaffold as scaffold_module
+    from nvim_forge.workflows.scaffold import _Transaction
+
+    parent = tmp_path / f"{position}-{mutation}"
+    parent.mkdir()
+    config = _config(tmp_path, tool_paths, with_mcp=False)
+    created = run_new(
+        config, name="rollback-basic.nvim", template="basic", path=parent, no_mcp=True
+    )
+    assert created.ok, created.message
+    project = parent / "rollback-basic.nvim"
+    metadata_path = project / PROJECT_METADATA
+    original_meta = metadata_path.read_bytes()
+    original_meta_ino = _inode(metadata_path)
+    meta_rel = PROJECT_METADATA
+    created_rel = "lua/rollback_basic/managed.lua"
+    created_path = project / created_rel
+    before = _snapshot(project)
+
+    user_created_bytes = b"-- user adopted managed.lua after forge write\n"
+    user_meta_bytes = b'{"schema_version":"1","user_edited":true}\n'
+    forge_inodes: dict[str, int] = {}
+
+    orig_write_new = scaffold_module._Transaction.write_new
+    orig_write_replace = scaffold_module._Transaction.write_replace
+    orig_rollback = scaffold_module._Transaction.rollback
+
+    def recording_write_new(self: _Transaction, path: Path, content: str) -> None:
+        orig_write_new(self, path, content)
+        if path == created_path:
+            forge_inodes["created"] = _inode(path)
+
+    def failing_write_replace(self: _Transaction, path: Path, content: str) -> None:
+        if position == "after_creates":
+            raise RuntimeError(f"injected failure {position}")
+        orig_write_replace(self, path, content)
+        if path == metadata_path:
+            forge_inodes["metadata"] = _inode(path)
+            raise RuntimeError(f"injected failure {position}")
+
+    def hooked_rollback(self: _Transaction) -> None:
+        if mutation != "untouched":
+            assert created_path.exists(), "created file must exist before rollback"
+            if mutation == "in_place_edit":
+                with created_path.open("r+b") as handle:
+                    handle.truncate(0)
+                    handle.write(user_created_bytes)
+                    handle.flush()
+                with metadata_path.open("r+b") as handle:
+                    handle.truncate(0)
+                    handle.write(user_meta_bytes)
+                    handle.flush()
+            else:
+                _replace_via_new_inode(created_path, user_created_bytes)
+                _replace_via_new_inode(metadata_path, user_meta_bytes)
+        orig_rollback(self)
+
+    monkeypatch.setattr(scaffold_module._Transaction, "write_new", recording_write_new)
+    monkeypatch.setattr(scaffold_module._Transaction, "write_replace", failing_write_replace)
+    monkeypatch.setattr(scaffold_module._Transaction, "rollback", hooked_rollback)
+
+    with pytest.raises(RuntimeError, match="injected failure"):
+        run_init(config, path=project, no_mcp=True, managed=True)
+
+    after = _snapshot(project)
+    remaining_diff = sorted(
+        key for key in set(before) | set(after) if before.get(key) != after.get(key)
+    )
+
+    if mutation == "untouched":
+        assert remaining_diff == []
+        assert not created_path.exists()
+        assert metadata_path.read_bytes() == original_meta
+        # atomic_write_bytes restores bytes by replacing directory entry (new inode).
+        if position == "after_metadata_replace":
+            assert _inode(metadata_path) != original_meta_ino
+    else:
+        assert remaining_diff == sorted([created_rel, meta_rel])
+        assert created_path.read_bytes() == user_created_bytes
+        assert metadata_path.read_bytes() == user_meta_bytes
+        if mutation == "in_place_edit":
+            assert forge_inodes.get("created") == created_path.lstat().st_ino
+        elif "created" in forge_inodes:
+            assert forge_inodes["created"] != created_path.lstat().st_ino
+        if position == "after_metadata_replace":
+            if mutation == "in_place_edit":
+                # Rollback skipped the user-modified file: Forge's inode is untouched.
+                assert forge_inodes["metadata"] == metadata_path.lstat().st_ino
+            else:
+                assert forge_inodes["metadata"] != metadata_path.lstat().st_ino
+
+    # Retry behavior before resolving residual differences is explicit and zero-write.
+    monkeypatch.undo()
+    retry_input = _snapshot(project)
+    if mutation == "untouched":
+        retried = run_init(config, path=project, no_mcp=True, managed=True)
+        assert retried.ok, retried.message
+        assert (project / created_rel).is_file()
+    else:
+        with pytest.raises(ScaffoldConflictError) as conflict:
+            run_init(config, path=project, no_mcp=True, managed=True)
+        assert conflict.value.details.get("conflicts"), conflict.value.details
+        assert _snapshot(project) == retry_input
+        # User resolves metadata conflict while keeping adopted file -> retry succeeds.
+        metadata_path.write_bytes(original_meta)
+        retried = run_init(config, path=project, no_mcp=True, managed=True)
+        assert retried.ok, retried.message
+        assert created_path.read_bytes() == user_created_bytes
+
+
+def test_init_internal_symlink_module_classification_and_target_bytes(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    config = _config(tmp_path, tool_paths, with_mcp=False)
+    created = run_new(
+        config,
+        name="link-basic.nvim",
+        template="basic",
+        path=tmp_path,
+        no_mcp=True,
+        managed=True,
+    )
+    assert created.ok, created.message
+    project = tmp_path / "link-basic.nvim"
+    managed_rel = "lua/link_basic/managed.lua"
+    managed_path = project / managed_rel
+    original = managed_path.read_bytes()
+
+    # Point a symlink inside the project at a sibling file with identical bytes.
+    sibling = project / "lua" / "link_basic" / "identical_copy.lua"
+    sibling.write_bytes(original)
+    managed_path.unlink()
+    managed_path.symlink_to("identical_copy.lua")
+    result = run_init(config, path=project, no_mcp=True, managed=True)
+    assert result.ok, result.message
+    assert result.data is not None
+    statuses = {e["path"]: e["status"] for e in result.data["files"]}
+    # ensure_within_root resolves before is_symlink check: identical target is
+    # reported unchanged and the symlink entry is left in place.
+    assert statuses[managed_rel] == "unchanged"
+    assert managed_path.is_symlink()
+    assert sibling.read_bytes() == original
