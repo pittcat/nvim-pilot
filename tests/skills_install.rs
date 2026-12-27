@@ -854,6 +854,7 @@ fn each_single_skill_install_is_self_contained_outside_the_source_tree() {
             "nvim-plugin-dev",
             "nvim-theme-dev",
             "nvim-config-fix",
+            "nvim-chaos-test",
         ]
         .contains(&skill)
         {
@@ -1004,10 +1005,14 @@ fn legacy_nvim_mcp_install_reports_conflicts_and_is_not_auto_removed() {
 }
 
 fn reference_paths_in(text: &str) -> Vec<String> {
-    let pattern = regex::Regex::new(r"(?:references/)?[A-Za-z0-9_.-]+\.md").unwrap();
+    // Skill-local references are bare names or `references/<name>.md`.
+    // Project paths such as `tests/scenarios/chaos.md` or
+    // `.agents/rules/testing.md` live beside the generated project, not in
+    // the installed skill directory, so the match must not start after `/`.
+    let pattern = regex::Regex::new(r"(?:^|[^A-Za-z0-9_./-])((?:references/)?[A-Za-z0-9_.-]+\.md)").unwrap();
     pattern
-        .find_iter(text)
-        .map(|found| found.as_str().to_string())
+        .captures_iter(text)
+        .filter_map(|caps| caps.get(1).map(|m| m.as_str().to_string()))
         .filter(|token| token != "SKILL.md")
         .collect()
 }

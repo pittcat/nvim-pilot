@@ -347,7 +347,7 @@ def test_nvim_pilot_adapter_commands_and_compat() -> None:
     adapter = NvimPilotAdapter("/bin/nvim-pilot", runner=runner)
     assert adapter.version() == "nvim-pilot 0.8.0 (sha:abc)"
     ok, entries, err = adapter.skills_list()
-    assert ok and len(entries) == 10 and err == ""
+    assert ok and len(entries) == len(EXPECTED_SKILLS) and err == ""
     result = adapter.install_skills("/tmp/dir with space", dry_run=True)
     assert result.ok
     argv = runner.calls[2][0]

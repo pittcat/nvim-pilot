@@ -630,3 +630,50 @@ fn u8_shared_guidance_matches_shipped_contracts() {
     let nf = fs::read_to_string(source_root().join("nvim-forge/SKILL.md")).unwrap();
     assert!(nf.contains("cleanup_confirmed") && nf.contains("inner_cleanup"));
 }
+
+
+#[test]
+fn chaos_skill_ships_capability_safety_and_regression_references() {
+    let dir = source_root().join("nvim-chaos-test");
+    for rel in [
+        "SKILL.md",
+        "references/capabilities.md",
+        "references/seven-layers.md",
+        "references/templates.md",
+        "references/evidence.md",
+        "references/regression.md",
+    ] {
+        assert!(dir.join(rel).is_file(), "missing nvim-chaos-test {rel}");
+    }
+    let skill = fs::read_to_string(dir.join("SKILL.md")).unwrap();
+    for needle in [
+        "references/connection-safety.md",
+        "references/connection-operations.md",
+        "references/ui-automation.md",
+        "references/capabilities.md",
+        "references/seven-layers.md",
+        "references/templates.md",
+        "references/evidence.md",
+        "references/regression.md",
+        "not_applicable",
+        "unverified",
+        "debug_reduce_repro",
+        "trust_digest",
+        "copy",
+    ] {
+        assert!(skill.contains(needle), "nvim-chaos-test SKILL lacks {needle}");
+    }
+    let seven = fs::read_to_string(dir.join("references/seven-layers.md")).unwrap();
+    for template in ["basic", "library", "cli", "tui", "agent", "rpc"] {
+        assert!(seven.contains(template), "seven-layers lacks {template}");
+    }
+    for layer in ["UI", "交互", "状态", "协议", "生命周期", "资源", "环境"] {
+        assert!(seven.contains(layer), "seven-layers lacks layer {layer}");
+    }
+    let templates = fs::read_to_string(dir.join("references/templates.md")).unwrap();
+    for template in ["basic", "library", "cli", "tui", "agent", "rpc"] {
+        assert!(templates.contains(template), "templates reference lacks {template}");
+    }
+    assert!(templates.contains("tests/scenarios/chaos.md"));
+    assert!(templates.contains("tests/scenarios/chaos.json"));
+}
