@@ -53,7 +53,7 @@ LIBRARY_STAGES = (
     "post_uninstall",
     "cleanup",
 )
-VALID_TEMPLATES = {"basic", "library", "tui", "agent", "rpc"}
+VALID_TEMPLATES = {"basic", "library", "tui", "agent", "rpc", "cli"}
 VALID_STATUS = {"passed", "failed", "blocked", "skipped"}
 VALID_CLEANUP_STATUS = {"passed", "failed", "skipped"}
 VALID_LEVELS = {"info", "warning", "error"}

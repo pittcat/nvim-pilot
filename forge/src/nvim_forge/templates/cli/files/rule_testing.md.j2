@@ -1,0 +1,46 @@
+# Testing rules — {{ project_name }}
+
+{% include "shared/files/rule_testing_common.md.j2" %}
+
+## Test stack
+
+- `mini.test` from `mini.nvim` v0.18.0 (pinned Lux Git test dependency).
+- `tests/unit/test_runner.lua`: injected fake `vim.system` with real timers —
+  direct argv passing, busy rejection, exit 124 vs plugin timeout, invalid
+  output variants, signal exit, cancel deduplication, stale/late callback after
+  teardown and restart, simulated kill failure (`cleanup_status` never
+  `"cleaned"`), spawn throw and sensitive-marker non-leak checks.
+- `tests/integration/test_cli.lua`: real child processes (`vim.v.progpath` and
+  `scripts/mock_cli.lua`) — AE1 roundtrip with spaces/quotes/shell metacharacters
+  and Chinese, AE2 health and spawn failure without demo fallback, error
+  classifications, real timeout/cancel and SIGTERM-ignore SIGKILL escalation
+  with OS-level pid exit checks (`vim.uv.kill(pid, 0) == nil`), AE3 unload/reload
+  and reconfigure cleanup, sensitive-marker non-leak checks.
+- `tests/smoke.lua`: loads module without spawning, then runs one real demo
+  query roundtrip and tears down without requiring `mini.test`.
+
+## Native commands (project root)
+
+```bash
+lx sync --lua-version 5.1
+nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
+  --report /tmp/{{ namespace }}-report.json
+```
+
+Exit codes: `0` pass, `1` failure/empty cases, `2` bad args, `3` missing
+mini.test.
+
+## Rules
+
+- Always call `plugin.teardown()` or `runner:teardown()` in test cleanup so no
+  child process or timer survives a test case.
+- Use bounded `vim.wait` waits; never sleep indefinitely.
+- Prove process exit with OS-level checks (`vim.uv.kill(pid, 0) == nil` or an
+  exit/pid record from an independent observer), not only Lua status fields.
+- Keep mock CLI modes deterministic and local; never send network traffic.
+- For user-visible commands, notifications or status text, reproduce in a
+  fresh isolated development instance with real input and re-observe the result;
+  lifecycle/protocol logic stays in native unit/integration tests and reports.

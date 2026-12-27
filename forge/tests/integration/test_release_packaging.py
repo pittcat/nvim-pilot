@@ -21,7 +21,7 @@ from nvim_forge.skill_bundle import REQUIRED_REFERENCES, skill_source_root
 pytestmark = [pytest.mark.real_tools, pytest.mark.network]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TEMPLATES = ("basic", "library", "tui", "agent", "rpc")
+TEMPLATES = ("basic", "library", "tui", "agent", "rpc", "cli")
 
 
 def _require(name: str) -> str:
@@ -94,6 +94,14 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
                 f"nvim_forge/templates/{template}/files/scripts_verify_feature.lua.j2"
                 in wheel_names
             )
+        for cli_rel in (
+            "scripts_mock_cli.lua.j2",
+            "lua_runner.lua.j2",
+            "tests_unit_runner.lua.j2",
+            "tests_integration_cli.lua.j2",
+            "doc.txt.j2",
+        ):
+            assert f"nvim_forge/templates/cli/files/{cli_rel}" in wheel_names
         assert not any(name.startswith("tests/") for name in wheel_names)
         assert not any(
             name.endswith((".env", ".key", ".pem")) or "credential" in name.lower()
@@ -172,7 +180,7 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
     help_result = run_cli("--help", cwd=tmp_path)
     assert help_result.ok and "Usage" in help_result.stdout
 
-    # --- Generate all five templates from the installed wheel outside the repo. ---
+    # --- Generate all six templates from the installed wheel outside the repo. ---
     projects_root = tmp_path / "generated"
     projects_root.mkdir()
     projects: dict[str, Path] = {}
@@ -252,6 +260,36 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
         assert ".gitignore" in tracked_files
         assert ".agents/rules/architecture.md" in tracked_files
         assert not any(item.startswith((".lux/", "dist/")) for item in tracked_files)
+
+    # Wheel-generated cli project works from outside the source tree without lx sync.
+    cli_project = projects["cli"]
+    assert (cli_project / "scripts" / "mock_cli.lua").is_file()
+    assert (cli_project / "lua" / "cli_demo" / "runner.lua").is_file()
+    assert (cli_project / "tests" / "unit" / "test_runner.lua").is_file()
+    assert (cli_project / "tests" / "integration" / "test_cli.lua").is_file()
+    assert (cli_project / "doc" / "cli_demo.txt").is_file()
+    assert (cli_project / "scripts" / "verify" / "feature.lua").is_file()
+    nvim_bin = _require("nvim")
+    cli_smoke = CommandRunner().run(
+        [
+            nvim_bin,
+            "--headless",
+            "--clean",
+            "-u",
+            "tests/minimal_init.lua",
+            "-l",
+            "tests/smoke.lua",
+        ],
+        cwd=cli_project,
+        env=cli_env,
+        timeout=60,
+    )
+    assert cli_smoke.ok, cli_smoke.stdout + cli_smoke.stderr
+    assert "smoke: ok" in cli_smoke.stdout + cli_smoke.stderr
+    cli_docs = run_cli("docs", cwd=cli_project)
+    assert cli_docs.ok, cli_docs.stdout + cli_docs.stderr
+    cli_docs_check = run_cli("docs", "--check", cwd=cli_project)
+    assert cli_docs_check.ok, cli_docs_check.stdout + cli_docs_check.stderr
 
     # --- dev / test / build from the installed wheel-generated basic project. ---
     basic = projects["basic"]

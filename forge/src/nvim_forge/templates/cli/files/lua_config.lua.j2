@@ -1,0 +1,124 @@
+local M = {}
+
+local function module_root()
+  local source = debug.getinfo(1, "S").source
+  if source:sub(1, 1) == "@" then
+    source = source:sub(2)
+  end
+  return vim.fn.fnamemodify(source, ":p:h:h:h")
+end
+
+M.plugin_root = module_root
+M.demo_script_path = function()
+  return module_root() .. "/scripts/mock_cli.lua"
+end
+
+local function default_parse(stdout, _stderr)
+  if type(stdout) ~= "string" or stdout:match("^%s*$") ~= nil then
+    return nil, "stdout is empty"
+  end
+  local ok, decoded = pcall(vim.json.decode, stdout)
+  if not ok or type(decoded) ~= "table" then
+    return nil, "stdout is not a single JSON object"
+  end
+  if type(decoded.text) ~= "string" then
+    return nil, "JSON object must contain a string field named 'text'"
+  end
+  return decoded
+end
+
+M.default_parse = default_parse
+
+M.defaults = {
+  executable = vim.v.progpath,
+  args = {
+    "--headless",
+    "-u",
+    "NONE",
+    "-i",
+    "NONE",
+    "-l",
+    M.demo_script_path(),
+  },
+  timeout_ms = 5000,
+  kill_grace_ms = 1000,
+  parse = default_parse,
+  present = nil,
+}
+
+local ALLOWED_KEYS = {
+  executable = true,
+  args = true,
+  timeout_ms = true,
+  kill_grace_ms = true,
+  parse = true,
+  present = true,
+}
+
+local function is_string_list(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  local count = 0
+  for k, v in pairs(value) do
+    if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then
+      return false
+    end
+    if type(v) ~= "string" or v:find("\0", 1, true) ~= nil then
+      return false
+    end
+    count = count + 1
+  end
+  return count == #value
+end
+
+function M.validate(opts)
+  if opts == nil then
+    return {}
+  end
+  if type(opts) ~= "table" then
+    error(("{{ namespace }}.setup: expected a table, got %s"):format(type(opts)), 3)
+  end
+  for key, value in pairs(opts) do
+    if not ALLOWED_KEYS[key] then
+      error(("{{ namespace }}.setup: unknown option %q"):format(tostring(key)), 3)
+    end
+    if key == "executable" then
+      if type(value) ~= "string" or value == "" or value:find("\0", 1, true) ~= nil then
+        error("{{ namespace }}.setup: option 'executable' must be a non-empty string without NUL", 3)
+      end
+    elseif key == "args" then
+      if not is_string_list(value) then
+        error("{{ namespace }}.setup: option 'args' must be a list of strings without NUL", 3)
+      end
+    elseif key == "timeout_ms" or key == "kill_grace_ms" then
+      if type(value) ~= "number" or value <= 0 or value ~= math.floor(value) then
+        error(("{{ namespace }}.setup: option '%s' must be a positive integer"):format(key), 3)
+      end
+    elseif key == "parse" then
+      if type(value) ~= "function" then
+        error("{{ namespace }}.setup: option 'parse' must be a function", 3)
+      end
+    elseif key == "present" then
+      if value ~= false and type(value) ~= "function" then
+        error("{{ namespace }}.setup: option 'present' must be a function or false", 3)
+      end
+    end
+  end
+  return opts
+end
+
+function M.resolve(opts)
+  local validated = M.validate(opts)
+  local resolved = vim.deepcopy(M.defaults)
+  for key, value in pairs(validated) do
+    if key == "args" then
+      resolved.args = vim.deepcopy(value)
+    else
+      resolved[key] = value
+    end
+  end
+  return resolved
+end
+
+return M

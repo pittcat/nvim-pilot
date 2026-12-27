@@ -1,0 +1,20 @@
+# Neovim API rules — {{ project_name }}
+
+- Use `vim.api.*` for commands/autocmds and `vim.uv` for timers/signals. Do not
+  use `vim.loop` (deprecated) or external shell pipelines.
+- Spawn subprocesses with `vim.system(argv, { text = true }, on_exit)` passing an
+  explicit argv array, never `shell = true` and never a command string. Do not
+  pass `vim.system`'s `timeout` option (it returns code 124); the plugin's own
+  `uv.new_timer` records timeout intent so tool-returned 124 stays `exit_error`.
+- `vim.system` throws synchronously when spawn fails — wrap it in `pcall` and
+  map to `spawn_error` (stage `start`). Process exit arrives asynchronously in
+  `on_exit` (uv check context, possibly fast-event): close timers there, then use
+  `vim.schedule` before touching UI, `vim.notify` or user callbacks.
+- `uv.new_timer()` handles must be stopped and closed on every exit, timeout,
+  cancel and error path. Close process handles via `vim.system` exit handling;
+  only send signals through the original `task.proc` object.
+- `health.lua` only resolves the executable path (`exepath`, `executable`) and
+  never runs the target program or spawns processes.
+- Plugin entry `plugin/{{ namespace }}.lua` registers `:{{ command_name }}` and
+  a `VimLeavePre` cleanup autocmd with lazy `require`; no process creation at
+  plugin load time.

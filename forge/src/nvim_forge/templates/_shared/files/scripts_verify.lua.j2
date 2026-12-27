@@ -61,7 +61,7 @@ local verify_options = {% if template_id == "basic" %}{ enabled = true, prefix =
   default_prompt = "verify prompt",
   ui_width = 60,
   ui_height = 10,
-}{% elif template_id == "rpc" %}{ timeout_ms = 700, max_frame_bytes = 65536 }{% else %}{}{% endif %}
+}{% elif template_id == "rpc" %}{ timeout_ms = 700, max_frame_bytes = 65536 }{% elif template_id == "cli" %}{ timeout_ms = 1500, kill_grace_ms = 150 }{% else %}{}{% endif %}
 
 local function usage_error(message, code)
   local payload = {

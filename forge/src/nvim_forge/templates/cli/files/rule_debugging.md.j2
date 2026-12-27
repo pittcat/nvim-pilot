@@ -1,0 +1,35 @@
+# Debugging and regression rules — {{ project_name }}
+
+1. Reproduce without user config:
+   ```bash
+   lx sync --lua-version 5.1
+   nvim --headless -u tests/minimal_init.lua \
+     -c "lua io.stdout:write(vim.inspect(require('{{ namespace }}').status()))" -c "qa!"
+   ```
+2. Classify the failing stage from `status()`: `stage == "start"` (`spawn_error`
+   — executable missing, not executable or spawn error), `stage == "execute"`
+   (`exit_error`, `timeout`, `cancelled` — inspect `exit_code`, `signal`,
+   `cleanup_status`, `has_stderr`), or `stage == "parse"` (`invalid_output` —
+   stdout was not accepted by `parse`). Run `:checkhealth {{ namespace }}` to
+   check executable resolution (health never runs the target program).
+3. Test the demo script directly from the project root to see raw output that
+   `status()` intentionally withholds:
+   ```bash
+   nvim --headless -u NONE -i NONE -l scripts/mock_cli.lua "your query"
+   ```
+4. Add a failing unit or integration assertion first, fix the smallest cause,
+   then run:
+   ```bash
+   nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+   ```
+5. Verify cleanup after every test: confirm `status().cleanup_status` is honest,
+   check `vim.uv.kill(pid, 0) == nil` for recorded child pids, and ensure no
+   uv timer, child Neovim process or temp dir is left behind. Never kill
+   processes you cannot identify as belonging to this run.
+
+For user-visible commands, notifications or status-text defects, reproduce in
+a fresh isolated development instance with real keys and re-observe the result;
+process lifecycle defects stay in native tests and captured status/callback
+records (see `.agents/rules/testing.md`).
+
+{% include "shared/files/rule_debugging_common.md.j2" %}

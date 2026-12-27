@@ -1,6 +1,6 @@
 ---
 name: nvim-forge
-description: Use the nvim-forge CLI to choose a Neovim plugin template, create a new plugin project, initialize an existing plugin safely (including non-interactive plan-driven setup of a development plan into an existing repo), diagnose the local toolchain, run the generated project's native tests/workflows, and prepare local release artifacts. Use when the user asks to scaffold a Neovim plugin (basic, library, tui, agent or rpc), initialize a plugin from a development plan, add missing engineering files/MCP config to an existing plugin, diagnose nvim/lx/nvim-pilot/tooling, or use the nvim-forge command. Do not use it to debug a live plugin in a working Neovim instance; inside a generated plugin project, read that project's AGENTS.md/CLAUDE.md and .agents/rules/ first and delegate plugin reproduction/debugging to the project-installed upstream nvim-plugin-dev skill.
+description: Use the nvim-forge CLI to choose a Neovim plugin template, create a new plugin project, initialize an existing plugin safely (including non-interactive plan-driven setup of a development plan into an existing repo), diagnose the local toolchain, run the generated project's native tests/workflows, and prepare local release artifacts. Use when the user asks to scaffold a Neovim plugin (basic, library, tui, agent, rpc or cli), initialize a plugin from a development plan, add missing engineering files/MCP config to an existing plugin, diagnose nvim/lx/nvim-pilot/tooling, or use the nvim-forge command. Do not use it to debug a live plugin in a working Neovim instance; inside a generated plugin project, read that project's AGENTS.md/CLAUDE.md and .agents/rules/ first and delegate plugin reproduction/debugging to the project-installed upstream nvim-plugin-dev skill.
 ---
 
 # nvim-forge
@@ -18,7 +18,8 @@ included in generated projects, and `nvim-forge new` / `init` never install it.
 | Situation | Read |
 |---|---|
 | Exact CLI commands, flags, exit codes, JSON envelope | `references/cli.md` |
-| Choosing `basic` / `library` / `tui` / `agent` / `rpc` | `references/templates.md` |
+| Choosing `basic` / `library` / `tui` / `agent` / `rpc` / `cli` | `references/templates.md` |
+| One-shot external CLI tool: wiring, `parse` adapter, cancel/timeout and fault diagnosis | `references/cli.md` (`One-shot CLI template`) |
 | What a generated project contains and how to work in it | `references/project-layout.md` |
 | Lux, test dependencies, morph.nvim Git-only limits | `references/dependencies.md` |
 | `dev`, `test`, `check`, `fmt`, `docs`, `build`; mini.test; screenshots | `references/development.md` |
@@ -154,6 +155,13 @@ Pick:
   fixture/mock CLI (no Agent account/API key).
 - `rpc` for local JSON-RPC 2.0 over stdio with strict Content-Length framing
   (not an MCP implementation, no network ports).
+- `cli` for one-shot external commands that run, print small stdout and exit
+  (async vim.system argv, JSON result adapter, timeout/cancel, child-process
+  cleanup and checkhealth). Do not pass `--managed` for `cli`. For template
+  selection, Lua wiring to your own executable, `parse` result adaptation and
+  stage-by-stage fault diagnosis (spawn_error / exit_error / invalid_output /
+  timeout / cancelled) without installing any language toolchain, read
+  `references/cli.md` (`One-shot CLI template`) and `references/templates.md`.
 
 ### Managed development variant
 

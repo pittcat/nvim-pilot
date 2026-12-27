@@ -385,6 +385,7 @@ def test_missing_nvim_pilot_precheck_blocks_default_new(
         ("tui", "tests/scenarios/panel.md"),
         ("agent", "tests/scenarios/stream.md"),
         ("rpc", None),
+        ("cli", None),
     ],
 )
 def test_generated_guidance_needs_no_optional_tools(

@@ -10,7 +10,7 @@ Local verification date: 2026-12-17.
 
 ## Neovim version policy
 
-- `basic`, `library`, `agent`, `rpc` declare minimum Neovim `0.10.0`; `tui`
+- `basic`, `library`, `agent`, `rpc`, `cli` declare minimum Neovim `0.10.0`; `tui`
   declares `0.12.0`.
 - Local verification used `0.13.0-dev-ac8459a` (the current development build
   on the verification machine). CI is configured with pinned releases:

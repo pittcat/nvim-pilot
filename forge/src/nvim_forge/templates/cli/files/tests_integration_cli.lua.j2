@@ -1,0 +1,376 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+
+local function fresh_plugin(opts)
+  local plugin = require(namespace)
+  plugin.setup(opts)
+  return plugin
+end
+
+local function run_sync(plugin, query, timeout_ms)
+  local done, got_result, got_err = false, nil, nil
+  local id, start_err = plugin.run(query, {
+    notify = false,
+    on_done = function(result, err)
+      done = true
+      got_result = result
+      got_err = err
+    end,
+  })
+  if start_err ~= nil then
+    return nil, start_err, plugin.status()
+  end
+  local ok = vim.wait(timeout_ms or 5000, function()
+    return done
+  end, 10)
+  return got_result, got_err, plugin.status(), ok, id
+end
+
+local function pid_dead(pid)
+  if not pid then
+    return false
+  end
+  return vim.uv.kill(pid, 0) == nil
+end
+
+local T = MiniTest.new_set()
+
+T["AE1: spaces, quotes, shell metacharacters and Chinese roundtrip without shell execution"] = function()
+  local tmpdir = vim.fn.tempname()
+  vim.fn.mkdir(tmpdir, "p")
+  local canary = tmpdir .. "/canary_should_not_exist"
+  local query = "  中文 query  \"double\" 'single' $(touch "
+    .. canary
+    .. ") ; echo bad | grep x & *  "
+  local plugin = fresh_plugin({ timeout_ms = 4000, present = false })
+
+  local responsive_tick = false
+  vim.defer_fn(function()
+    responsive_tick = true
+  end, 10)
+  local slow_result, slow_err = run_sync(plugin, "mock:sleep:120:async-ok", 3000)
+  expect.equality(slow_err, nil)
+  expect.equality(slow_result.text, "async-ok")
+  expect.equality(responsive_tick, true, "main loop timer did not fire while child was running")
+
+  local result, err, st = run_sync(plugin, query, 4000)
+  expect.equality(err, nil)
+  expect.equality(type(result), "table")
+  expect.equality(result.text, query)
+  expect.equality(vim.fn.filereadable(canary), 0)
+  expect.equality(st.state, "success")
+  expect.equality(st.exit_code, 0)
+  expect.equality(st.stage, "done")
+  expect.equality(pid_dead(st.pid), true, "completed child pid still alive at OS level")
+  plugin.teardown({ wait_ms = 1000 })
+  vim.fn.delete(tmpdir, "rf")
+end
+
+T["AE2: missing executable fails health check and start without demo fallback"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 2000, present = false })
+  local st_before = plugin.status()
+  expect.equality(st_before.state, "idle")
+
+  -- Health passes for real default executable, then fails after deleting a temp executable.
+  local tmpdir = vim.fn.tempname()
+  vim.fn.mkdir(tmpdir, "p")
+  local fake_bin = tmpdir .. "/custom_cli_bin"
+  local f = assert(io.open(fake_bin, "w"))
+  f:write('#!/bin/sh\nprintf \'{"text":"custom-bin-ok"}\'\n')
+  f:close()
+  vim.uv.fs_chmod(fake_bin, 493) -- 0755
+  plugin.setup({
+    executable = fake_bin,
+    args = {},
+    timeout_ms = 2000,
+    present = false,
+  })
+  local custom_res, custom_err = run_sync(plugin, nil, 3000)
+  expect.equality(custom_err, nil)
+  expect.equality(custom_res.text, "custom-bin-ok")
+
+  local health_lines = {}
+  local orig_start = vim.health.start
+  local orig_ok = vim.health.ok
+  local orig_err = vim.health.error
+  local orig_info = vim.health.info
+  local errors = {}
+  vim.health.start = function() end
+  vim.health.ok = function(msg)
+    health_lines[#health_lines + 1] = "OK: " .. tostring(msg)
+  end
+  vim.health.error = function(msg)
+    health_lines[#health_lines + 1] = "ERROR: " .. tostring(msg)
+    errors[#errors + 1] = tostring(msg)
+  end
+  vim.health.info = function(msg)
+    health_lines[#health_lines + 1] = "INFO: " .. tostring(msg)
+  end
+  local ok_health = pcall(function()
+    require(namespace .. ".health").check()
+  end)
+  vim.health.start = orig_start
+  vim.health.ok = orig_ok
+  vim.health.error = orig_err
+  vim.health.info = orig_info
+  assert(ok_health, "health check errored")
+  expect.equality(#errors, 0)
+
+  vim.uv.fs_unlink(fake_bin)
+  health_lines = {}
+  errors = {}
+  vim.health.start = function() end
+  vim.health.ok = function() end
+  vim.health.error = function(msg)
+    errors[#errors + 1] = tostring(msg)
+  end
+  vim.health.info = function() end
+  pcall(function()
+    require(namespace .. ".health").check()
+  end)
+  vim.health.start = orig_start
+  vim.health.ok = orig_ok
+  vim.health.error = orig_err
+  vim.health.info = orig_info
+  expect.equality(#errors >= 1, true)
+
+  local result, err, st = run_sync(plugin, "no-demo-fallback", 3000)
+  expect.equality(result, nil)
+  expect.equality(err ~= nil, true)
+  expect.equality(err.state, "spawn_error")
+  expect.equality(st.state, "spawn_error")
+  expect.equality(st.stage, "start")
+  expect.equality(plugin.result(), nil)
+
+  plugin.setup({
+    executable = "/nonexistent/path/to/cli-binary-xyz",
+    args = { "a" },
+    present = false,
+  })
+  local _, missing_err, missing_st = run_sync(plugin, "SECRET-ARG", 3000)
+  expect.equality(missing_err.state, "spawn_error")
+  expect.equality(missing_st.state, "spawn_error")
+  plugin.teardown({ wait_ms = 100 })
+  vim.fn.delete(tmpdir, "rf")
+end
+
+T["exit code, signal, empty, bad JSON and wrong field classify distinctly"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 3000, present = false })
+
+  local _, err_code, st_code = run_sync(plugin, "mock:exit:7")
+  expect.equality(err_code.state, "exit_error")
+  expect.equality(st_code.exit_code, 7)
+  expect.equality(st_code.stage, "execute")
+
+  local _, err_124, st_124 = run_sync(plugin, "mock:exit:124")
+  expect.equality(err_124.state, "exit_error")
+  expect.equality(st_124.exit_code, 124)
+  expect.equality(st_124.state, "exit_error")
+
+  local _, err_sig, st_sig = run_sync(plugin, "mock:signal")
+  expect.equality(err_sig.state, "exit_error")
+  expect.equality(st_sig.signal, 9)
+  expect.equality(err_sig.signal, 9)
+
+  local _, err_empty, st_empty = run_sync(plugin, "mock:empty")
+  expect.equality(err_empty.state, "invalid_output")
+  expect.equality(st_empty.stage, "parse")
+
+  local _, err_json = run_sync(plugin, "mock:badjson")
+  expect.equality(err_json.state, "invalid_output")
+
+  local _, err_type = run_sync(plugin, "mock:wrongtype")
+  expect.equality(err_type.state, "invalid_output")
+
+  local ok_stderr, err_stderr, st_stderr = run_sync(plugin, "mock:stderr-ok")
+  expect.equality(err_stderr, nil)
+  expect.equality(ok_stderr.text, "stderr-ok")
+  expect.equality(st_stderr.has_stderr, true)
+  expect.equality(st_stderr.state, "success")
+
+  plugin.teardown({ wait_ms = 1000 })
+end
+
+T["real timeout, manual cancel and busy behavior clean up direct child processes"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 120, kill_grace_ms = 80, present = false })
+
+  local _, timeout_err, timeout_st = run_sync(plugin, "mock:sleep:4000", 4000)
+  expect.equality(timeout_err.state, "timeout")
+  expect.equality(timeout_st.state, "timeout")
+  expect.equality(timeout_st.cleanup_status, "cleaned")
+  expect.equality(pid_dead(timeout_st.pid), true, "timed-out child process still alive at OS level")
+
+  plugin.setup({ timeout_ms = 5000, kill_grace_ms = 80, present = false })
+  local cancel_calls = {}
+  local busy_result, busy_err
+  local id = plugin.run("mock:sleep:5000", {
+    notify = false,
+    on_done = function(res, err)
+      cancel_calls[#cancel_calls + 1] = { res = res, err = err }
+    end,
+  })
+  expect.equality(type(id), "number")
+  busy_result, busy_err = plugin.run("overlap", { notify = false })
+  expect.equality(busy_result, nil)
+  expect.equality(busy_err.kind, "busy")
+  vim.wait(50, function()
+    return false
+  end, 5)
+  expect.equality(plugin.cancel(), true)
+  expect.equality(plugin.cancel(), true)
+  vim.wait(3000, function()
+    return #cancel_calls == 1
+  end, 10)
+  vim.wait(50, function()
+    return false
+  end, 10)
+  expect.equality(#cancel_calls, 1)
+  expect.equality(cancel_calls[1].err.state, "cancelled")
+  local cancel_st = plugin.status()
+  expect.equality(cancel_st.state, "cancelled")
+  expect.equality(cancel_st.cleanup_status, "cleaned")
+  expect.equality(pid_dead(cancel_st.pid), true, "cancelled child process still alive at OS level")
+
+  -- SIGTERM-ignoring child is force-killed on the original handle after kill_grace_ms.
+  plugin.setup({ timeout_ms = 5000, kill_grace_ms = 80, present = false })
+  local kill_done, kill_err = false, nil
+  plugin.run("mock:ignore-term:5000", {
+    notify = false,
+    on_done = function(_, err)
+      kill_done = true
+      kill_err = err
+    end,
+  })
+  vim.wait(120, function()
+    return false
+  end, 10)
+  expect.equality(plugin.cancel(), true)
+  expect.equality(
+    vim.wait(3000, function()
+      return kill_done
+    end, 10),
+    true
+  )
+  local kill_st = plugin.status()
+  expect.equality(kill_err.state, "cancelled")
+  expect.equality(kill_st.signal, 9)
+  expect.equality(kill_st.cleanup_status, "cleaned")
+  expect.equality(pid_dead(kill_st.pid), true, "force-killed child process still alive")
+
+  plugin.teardown({ wait_ms = 1000 })
+end
+
+T["AE3: teardown and module reload leave new command results unchanged"] = function()
+  local old_module_name = namespace
+  local old_plugin = require(old_module_name)
+  old_plugin.setup({ timeout_ms = 5000, kill_grace_ms = 80, present = false })
+  local old_cb_calls = 0
+  old_plugin.run("mock:sleep:4000:OLD_RESULT", {
+    notify = false,
+    on_done = function()
+      old_cb_calls = old_cb_calls + 1
+    end,
+  })
+  local old_pid = old_plugin.status().pid
+  expect.equality(type(old_pid), "number")
+
+  local teardown_ok = old_plugin.teardown({ wait_ms = 2000 })
+  expect.equality(teardown_ok, true)
+  expect.equality(pid_dead(old_pid), true, "old child process survived teardown")
+
+  package.loaded[old_module_name] = nil
+  local new_plugin = require(old_module_name)
+  new_plugin.setup({ timeout_ms = 4000, present = false })
+  local new_res, new_err = run_sync(new_plugin, "NEW_RESULT_QUERY", 4000)
+  expect.equality(new_err, nil)
+  expect.equality(new_res.text, "NEW_RESULT_QUERY")
+  vim.wait(100, function()
+    return false
+  end, 10)
+  expect.equality(old_cb_calls, 0)
+  expect.equality(new_plugin.status().state, "success")
+  expect.equality(new_plugin.result().text, "NEW_RESULT_QUERY")
+
+  -- Idempotent repeated teardown.
+  expect.equality(new_plugin.teardown({ wait_ms = 100 }), true)
+  expect.equality(new_plugin.teardown({ wait_ms = 100 }), true)
+
+  -- Reconfigure during active run also kills previous child.
+  new_plugin.setup({ timeout_ms = 5000, kill_grace_ms = 80, present = false })
+  new_plugin.run("mock:sleep:4000", { notify = false })
+  local reconfig_pid = new_plugin.status().pid
+  new_plugin.setup({ timeout_ms = 2000, present = false })
+  expect.equality(pid_dead(reconfig_pid), true, "reconfigure left previous child running")
+  new_plugin.teardown({ wait_ms = 500 })
+end
+
+T["status and health reports never leak query or raw output markers"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 3000, present = false })
+  local q = "SECRET_QUERY_LEAK_CHECK_987"
+  local res, err = run_sync(plugin, q, 3000)
+  expect.equality(err, nil)
+  expect.equality(res.text, q)
+  local rendered = vim.inspect(plugin.status())
+  expect.equality(rendered:find(q, 1, true), nil)
+
+  local _, fail_err, fail_st = run_sync(plugin, "mock:exit:9", 3000)
+  expect.equality(fail_err.state, "exit_error")
+  expect.equality(tostring(fail_st.error):find("mock stderr", 1, true), nil)
+  plugin.teardown({ wait_ms = 500 })
+end
+
+T["VimLeavePre on editor exit kills direct child process"] = function()
+  local root = vim.fn.getcwd()
+  local tmpdir = vim.fn.tempname()
+  vim.fn.mkdir(tmpdir, "p")
+  local record_path = tmpdir .. "/record.json"
+  local child_script = tmpdir .. "/child.lua"
+  local lines = {
+    "local root = " .. string.format("%q", root),
+    "vim.opt.runtimepath:prepend(root)",
+    'package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path',
+    'dofile(root .. "/plugin/' .. namespace .. '.lua")',
+    'local p = require("' .. namespace .. '")',
+    "p.setup({ timeout_ms = 30000, kill_grace_ms = 100, present = false })",
+    'p.run("mock:sleep:8000", { notify = false })',
+    "vim.wait(80, function() return false end, 10)",
+    "local st = p.status()",
+    "local f = assert(io.open(" .. string.format("%q", record_path) .. ', "w"))',
+    "f:write(vim.json.encode({ child_pid = st.pid, state = st.state }))",
+    "f:close()",
+  }
+  local sf = assert(io.open(child_script, "w"))
+  sf:write(table.concat(lines, "\n"))
+  sf:close()
+
+  local run = vim
+    .system({
+      vim.v.progpath,
+      "--headless",
+      "--clean",
+      "-u",
+      "NONE",
+      "-i",
+      "NONE",
+      "-c",
+      "lua dofile(" .. string.format("%q", child_script) .. ")",
+      "-c",
+      "qa!",
+    }, { text = true })
+    :wait(10000)
+  expect.equality(run.code, 0, "wrapper nvim exited non-zero: " .. tostring(run.stderr))
+  local fh = assert(io.open(record_path, "r"))
+  local payload = vim.json.decode(fh:read("*a"))
+  fh:close()
+  expect.equality(payload.state, "running")
+  expect.equality(type(payload.child_pid), "number")
+  expect.equality(
+    pid_dead(payload.child_pid),
+    true,
+    "VimLeavePre teardown did not kill plugin direct child process"
+  )
+  vim.fn.delete(tmpdir, "rf")
+end
+
+return T

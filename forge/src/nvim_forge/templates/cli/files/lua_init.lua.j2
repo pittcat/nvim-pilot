@@ -1,0 +1,118 @@
+local config = require("{{ namespace }}.config")
+local runner_mod = require("{{ namespace }}.runner")
+
+local M = {}
+
+M._initialized = false
+M._torn_down = false
+M.config = vim.deepcopy(config.defaults)
+M._runner = nil
+
+local function default_present(result, err_info)
+  if result ~= nil then
+    local text = type(result) == "table" and result.text or nil
+    if type(text) ~= "string" then
+      text = type(result) == "string" and result or vim.inspect(result)
+    end
+    vim.notify(text, vim.log.levels.INFO)
+  else
+    local message = (err_info and err_info.message) or "command did not succeed"
+    vim.notify("{{ project_name }}: " .. tostring(message), vim.log.levels.WARN)
+  end
+end
+
+function M.setup(opts)
+  local resolved = config.resolve(opts)
+  if M._runner then
+    M._runner:teardown()
+  end
+  M.config = resolved
+  M._runner = runner_mod.new(resolved)
+  M._initialized = true
+  M._torn_down = false
+  return M.config
+end
+
+local function ensure_runner()
+  if not M._runner or M._torn_down then
+    M.setup(M.config)
+  end
+  return M._runner
+end
+
+function M.run(query, opts)
+  opts = opts or {}
+  local r = ensure_runner()
+  local user_cb = opts.on_done or opts.callback
+  local do_notify = opts.notify ~= false
+  local present = M.config.present
+
+  local function wrapped(result, err_info)
+    if present ~= false and do_notify then
+      if type(present) == "function" then
+        present(result, err_info)
+      else
+        default_present(result, err_info)
+      end
+    end
+    if type(user_cb) == "function" then
+      user_cb(result, err_info)
+    end
+  end
+
+  return r:start(query, { on_done = wrapped })
+end
+
+function M.cancel()
+  if not M._runner or M._torn_down then
+    return false
+  end
+  return M._runner:cancel()
+end
+
+function M.teardown(opts)
+  M._torn_down = true
+  if not M._runner then
+    return true, { cleanup_status = "not_needed", exited = true }
+  end
+  return M._runner:teardown(opts)
+end
+
+function M.result()
+  if not M._runner then
+    return nil
+  end
+  return M._runner:result()
+end
+
+function M.status()
+  local st = M._runner and M._runner:status()
+    or {
+      state = "idle",
+      stage = "idle",
+      phase = "idle",
+      tool = M.config.executable:match("([^/\\]+)$") or M.config.executable,
+      has_stderr = false,
+      cleanup_status = "none",
+    }
+  st.name = "{{ project_name }}"
+  st.version = "{{ version }}"
+  st.initialized = M._initialized and not M._torn_down
+  st.executable = M.config.executable
+  st.timeout_ms = M.config.timeout_ms
+  st.lua = (rawget(_G, "jit") and rawget(_G, "jit").version) or _VERSION
+  return st
+end
+
+function M.show()
+  local info = M.status()
+  local lines = {
+    ("{{ project_name }} v%s (one-shot CLI plugin)"):format(info.version),
+    ("state: %s | stage: %s | phase: %s"):format(info.state, info.stage, info.phase),
+    ("tool: %s | cleanup: %s"):format(info.tool, info.cleanup_status),
+  }
+  vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  return info
+end
+
+return M

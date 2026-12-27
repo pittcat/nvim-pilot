@@ -67,6 +67,7 @@ Available templates (`--template <id>`):
 | `tui` | Interactive floating TUI panel on `morph.nvim` (pinned Git dependency) with keys, cleanup and screen tests |
 | `agent` | Replaceable-transport streaming session state machine, local fixture/mock CLI, streaming UI |
 | `rpc` | Local JSON-RPC 2.0 over stdio with strict Content-Length framing, timeout/cancel/shutdown |
+| `cli` | One-shot external CLI runs via async `vim.system` argv, JSON result adapter, timeout/cancel and child cleanup |
 
 See [docs/templates.md](docs/templates.md) for the capability matrix, dependency
 matrix and template-specific distribution limits (for example `tui` is Git-only

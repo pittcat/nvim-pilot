@@ -1,0 +1,73 @@
+-- Deterministic one-shot CLI example for {{ project_name }}.
+-- Run by default via: nvim --headless -u NONE -i NONE -l scripts/mock_cli.lua [query]
+-- Plain queries print one JSON object with string field `text` on stdout.
+-- Reserved control queries support deterministic failure/lifecycle tests:
+--   mock:sleep:<ms>             sleep <ms> ms, then print {"text":"slept <ms>"}
+--   mock:sleep:<ms>:<text>      sleep <ms> ms, then print {"text":"<text>"}
+--   mock:ignore-term:<ms>       ignore SIGTERM, sleep <ms> ms, then print JSON
+--   mock:exit:<code>            write to stderr and exit with <code> (including 124)
+--   mock:signal                 terminate self with SIGKILL (signal exit, no code)
+--   mock:empty                  exit 0 with empty stdout
+--   mock:badjson                exit 0 with non-JSON stdout
+--   mock:wrongtype              exit 0 with {"text":123} (non-string text field)
+--   mock:stderr-ok              write to stderr, print valid JSON text and exit 0
+local query = arg and arg[1] or nil
+
+local function emit_text(text)
+  local body = vim.json.encode({ text = text })
+  io.stdout:write(body, "\n")
+  io.stdout:flush()
+end
+
+local function write_stderr(message)
+  io.stderr:write(message .. "\n")
+  io.stderr:flush()
+end
+
+if type(query) == "string" and query:sub(1, 5) == "mock:" then
+  local sleep_ms, sleep_text = query:match("^mock:sleep:(%d+):?(.*)$")
+  if sleep_ms then
+    vim.uv.sleep(tonumber(sleep_ms))
+    emit_text(sleep_text ~= "" and sleep_text or ("slept " .. sleep_ms))
+    os.exit(0)
+  end
+  local ignore_ms = query:match("^mock:ignore%-term:(%d+)$")
+  if ignore_ms then
+    local sig = vim.uv.new_signal()
+    sig:start("sigterm", function() end)
+    vim.uv.sleep(tonumber(ignore_ms))
+    emit_text("ignored-term " .. ignore_ms)
+    os.exit(0)
+  end
+  local exit_code = query:match("^mock:exit:(%d+)$")
+  if exit_code then
+    write_stderr("mock stderr: simulated failure")
+    os.exit(tonumber(exit_code))
+  end
+  if query == "mock:signal" then
+    vim.uv.kill(vim.uv.os_getpid(), 9)
+    vim.uv.sleep(2000)
+    os.exit(99)
+  end
+  if query == "mock:empty" then
+    os.exit(0)
+  end
+  if query == "mock:badjson" then
+    io.stdout:write("this is not json\n")
+    io.stdout:flush()
+    os.exit(0)
+  end
+  if query == "mock:wrongtype" then
+    io.stdout:write('{"text":123}\n')
+    io.stdout:flush()
+    os.exit(0)
+  end
+  if query == "mock:stderr-ok" then
+    write_stderr("mock stderr: benign diagnostic line")
+    emit_text("stderr-ok")
+    os.exit(0)
+  end
+end
+
+emit_text(query or "hello from mock cli")
+os.exit(0)

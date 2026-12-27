@@ -558,7 +558,7 @@ def test_consecutive_verification_runs_are_independent(
         assert list(stage_map(first_managers[name])) == list(stage_map(second_managers[name]))
 
 
-@pytest.mark.parametrize("template", ["basic", "tui", "agent", "rpc", "library"])
+@pytest.mark.parametrize("template", ["basic", "tui", "agent", "rpc", "library", "cli"])
 def test_verify_matrix_local_and_git_both_managers(
     tmp_path: Path, verify_assets: dict[str, Path], template: str
 ) -> None:
@@ -620,6 +620,11 @@ def test_verify_matrix_local_and_git_both_managers(
                 assert feature_details["response"] == "Verify stream"
             elif template == "rpc":
                 assert feature_details["response"] == {"value": 42, "text": "verify"}
+                assert feature_details["subprocess_exited"] is True
+            elif template == "cli":
+                assert feature_details["response"] == {"text": feature_details["echoed"]}
+                assert "verify" in feature_details["echoed"]
+                assert "中文" in feature_details["echoed"]
                 assert feature_details["subprocess_exited"] is True
             elif template == "library":
                 assert feature_details["clamp"] == {"upper": 5, "lower": 0, "inside": 2}
@@ -855,6 +860,23 @@ local _, shutdown_err = client:shutdown()
 assert(shutdown_err == nil, vim.inspect(shutdown_err))
 assert(vim.wait(2000, function() return client:is_exited() end, 10))
 """
+    elif template == "cli":
+        body = f"""
+local plugin = require({json.dumps(namespace)})
+local done, got, run_err = false, nil, nil
+plugin.run("replay 中文 query", {{
+  on_done = function(result, err)
+    done = true
+    got = result
+    run_err = err
+  end,
+}})
+local finished = vim.wait(5000, function() return done end, 10)
+assert(finished and run_err == nil, tostring(run_err and run_err.message))
+assert(got and got.text == "replay 中文 query", vim.inspect(got))
+assert(plugin.status().state == "success", plugin.status().state)
+assert(plugin.teardown({{ wait_ms = 1000 }}) == true)
+"""
     else:
         body = f"""
 local lib = require({json.dumps(namespace)})
@@ -876,7 +898,7 @@ assert(lib.chunk({{ 1, 2, 3 }}, 2)[2][1] == 3)
     )
 
 
-@pytest.mark.parametrize("template", ["basic", "tui", "agent", "rpc", "library"])
+@pytest.mark.parametrize("template", ["basic", "tui", "agent", "rpc", "library", "cli"])
 @pytest.mark.parametrize("manager", ["lazy", "vim-plug"])
 @pytest.mark.parametrize("source", ["local", "remote"])
 def test_readme_install_snippets_replay_in_isolated_neovim(
@@ -1121,3 +1143,234 @@ def test_release_gate_requires_both_managers_on_candidate_commit(
     assert broken_gate.returncode == 1, broken_gate.stdout + broken_gate.stderr
     missing_file_gate = _run_gate(project, ctx, [tmp_path / "absent.json"], sha)
     assert missing_file_gate.returncode == 1
+
+
+def test_cli_verify_from_unrelated_cwd_and_run_verify_workflow(
+    tmp_path: Path, verify_assets: dict[str, Path]
+) -> None:
+    from nvim_forge.adapters import minimal_env
+    from nvim_forge.config import AppConfig, ToolPaths
+    from nvim_forge.workflows.verify import run_verify
+    from tests.support.verify_helpers import native_env
+
+    ctx = _context(tmp_path)
+    project = generate_project(
+        tmp_path / "projects",
+        "cli",
+        "cli-cwd.nvim",
+        nvim=str(ctx["nvim"]),
+        git=str(ctx["git"]),
+        commit=True,
+    )
+    unrelated = tmp_path / "unrelated-cwd"
+    unrelated.mkdir()
+    script = str(project / "scripts" / "verify.lua")
+    env = native_env(
+        bin_dir=ctx["bin_dir"],
+        home=ctx["home"],
+        tmpdir=ctx["tmpdir"],
+    )
+    for source in ("local", "git"):
+        proc = subprocess.run(
+            [
+                str(ctx["nvim"]),
+                "-l",
+                script,
+                *manager_args(verify_assets, manager="all"),
+                "--source",
+                source,
+                "--json",
+            ],
+            cwd=unrelated,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert proc.returncode == 0, (source, proc.stdout + proc.stderr)
+        report = parse_single_json(proc.stdout)
+        assert report["status"] == "passed"
+        assert report["template"] == "cli"
+
+    verify_cfg = AppConfig(
+        cwd=project,
+        env=minimal_env(dict(os.environ)),
+        tools=ToolPaths(
+            nvim=str(ctx["nvim"]),
+            git=str(ctx["git"]),
+            nvim_pilot=None,
+        ),
+    )
+    wf = run_verify(
+        verify_cfg,
+        manager="all",
+        source="local",
+        lazy_path=str(verify_assets["lazy_path"]),
+        plug_path=str(verify_assets["plug_path"]),
+    )
+    assert wf.ok, wf.message
+    assert wf.data is not None
+    assert wf.data["template"] == "cli"
+    assert wf.data["report_valid"] is True
+    assert wf.data["status"] == "passed"
+
+
+def test_cli_tampered_mock_script_fails_verify(
+    tmp_path: Path, verify_assets: dict[str, Path]
+) -> None:
+    ctx = _context(tmp_path)
+    project = generate_project(
+        tmp_path / "projects",
+        "cli",
+        "cli-tampered.nvim",
+        nvim=str(ctx["nvim"]),
+        git=str(ctx["git"]),
+    )
+    mock_path = project / "scripts" / "mock_cli.lua"
+    text = mock_path.read_text(encoding="utf-8")
+    marker = 'emit_text(query or "hello from mock cli")'
+    assert marker in text
+    mock_path.write_text(text.replace(marker, "os.exit(9)", 1), encoding="utf-8")
+
+    proc = _run(project, ctx, verify_assets, source="local")
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    report = parse_single_json(proc.stdout)
+    assert report["status"] == "failed"
+    for name, manager in manager_map(report).items():
+        stages = stage_map(manager)
+        assert manager["status"] == "failed", name
+        assert stages["first_use"]["status"] == "failed", name
+        assert stages["feature"]["status"] == "skipped", name
+        assert manager["cleanup"]["status"] == "passed", name
+    assert report["cleanup"]["status"] == "passed"
+    assert verify_temp_roots(ctx["tmpdir"]) == []
+
+
+@pytest.mark.parametrize("manager", ["lazy", "vim-plug"])
+def test_cli_missing_installed_mock_script_fails_without_source_readback(
+    tmp_path: Path, verify_assets: dict[str, Path], manager: str
+) -> None:
+    from tests.support.verify_helpers import native_env
+
+    ctx = _context(tmp_path)
+    project = generate_project(
+        tmp_path / "projects",
+        "cli",
+        "cli-installed-missing.nvim",
+        nvim=str(ctx["nvim"]),
+        git=str(ctx["git"]),
+    )
+    names = normalize_names("cli-installed-missing.nvim")
+    source_script = project / "scripts" / "mock_cli.lua"
+    assert source_script.is_file()
+
+    replay_root = tmp_path / "replay"
+    installed_copy = replay_root / "managed" / project.name
+    installed_copy.parent.mkdir(parents=True)
+    shutil.copytree(project, installed_copy, ignore=shutil.ignore_patterns(".git", ".lux"))
+    (installed_copy / "scripts" / "mock_cli.lua").unlink()
+    assert not (installed_copy / "scripts" / "mock_cli.lua").exists()
+    assert source_script.is_file()
+
+    home = make_user_home(replay_root, "home")
+    tmpdir = replay_root / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    plug_autoload = home / ".local" / "share" / "nvim" / "site" / "autoload"
+    plug_autoload.mkdir(parents=True, exist_ok=True)
+    if manager == "vim-plug":
+        shutil.copy2(verify_assets["plug_path"], plug_autoload / "plug.vim")
+
+    if manager == "lazy":
+        init_body = (
+            f"vim.opt.rtp:prepend({json.dumps(str(verify_assets['lazy_path']))})\n"
+            "require('lazy').setup({ { "
+            f"dir = {json.dumps(str(installed_copy))}, "
+            f"name = {json.dumps(names.namespace)}, main = {json.dumps(names.namespace)}, "
+            "lazy = false } })\n"
+        )
+    else:
+        plug_dir = home / "plugs"
+        init_body = (
+            f"vim.fn['plug#begin']({json.dumps(str(plug_dir))})\n"
+            f"vim.fn['plug#']({json.dumps(str(installed_copy))})\n"
+            "vim.fn['plug#end']()\n"
+        )
+    init_path = home / ".config" / "nvim" / "init.lua"
+    init_path.parent.mkdir(parents=True, exist_ok=True)
+    init_path.write_text(init_body, encoding="utf-8")
+
+    op_script = replay_root / "check_missing.lua"
+    op_script.write_text(
+        f"""
+local function main()
+  local plugin = require({json.dumps(names.namespace)})
+  local src = debug.getinfo(plugin.setup, 'S').source or ''
+  if src:sub(1, 1) == '@' then src = src:sub(2) end
+  local real = vim.uv.fs_realpath(src) or vim.fs.normalize(src)
+  local copy_real = vim.uv.fs_realpath({json.dumps(str(installed_copy))})
+  assert(real:sub(1, #copy_real) == copy_real, 'module not loaded from installed copy: ' .. real)
+  assert(plugin.status().state == 'idle', 'loading plugin started a process')
+
+  local done, got, run_err = false, nil, nil
+  local id = plugin.run('query-not-in-source', {{
+    notify = false,
+    on_done = function(res, err)
+      done = true
+      got = res
+      run_err = err
+    end,
+  }})
+  assert(type(id) == 'number')
+  assert(vim.wait(5000, function() return done end, 10), 'run did not finish')
+  assert(got == nil, 'missing demo script unexpectedly produced a result')
+  assert(run_err ~= nil and run_err.state == 'exit_error',
+    'expected exit_error, got ' .. vim.inspect(run_err))
+  assert(plugin.status().state == 'exit_error', 'status did not record exit_error')
+  assert(plugin.result() == nil, 'last result should be nil after failed run')
+  assert(plugin.teardown({{ wait_ms = 1000 }}) == true)
+  io.stdout:write('MISSING_SCRIPT_OK\\n')
+  io.stdout:flush()
+end
+local ok, err = xpcall(main, debug.traceback)
+if ok then
+  vim.cmd('cquit 0')
+else
+  io.stderr:write(tostring(err) .. '\\n')
+  vim.cmd('cquit 1')
+end
+""",
+        encoding="utf-8",
+    )
+    unrelated_cwd = tmp_path / "unrelated-run-cwd"
+    unrelated_cwd.mkdir()
+    run_env = native_env(
+        bin_dir=ctx["bin_dir"],
+        home=home,
+        tmpdir=tmpdir,
+        extra={"GIT_TERMINAL_PROMPT": "0"},
+    )
+    proc = subprocess.run(
+        [
+            str(ctx["nvim"]),
+            "--headless",
+            "-u",
+            str(init_path),
+            "-i",
+            "NONE",
+            "--cmd",
+            "set noswapfile",
+            "-l",
+            str(op_script),
+        ],
+        cwd=unrelated_cwd,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "MISSING_SCRIPT_OK" in proc.stdout
+    assert not (installed_copy / "scripts" / "mock_cli.lua").exists()
+    assert source_script.is_file()

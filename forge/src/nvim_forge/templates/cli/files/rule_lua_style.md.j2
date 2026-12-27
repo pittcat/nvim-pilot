@@ -1,0 +1,17 @@
+# Lua style and compatibility — {{ project_name }}
+
+- Target LuaJIT 2.1 / Lua 5.1 syntax: no `//`, bitwise operators,
+  `table.unpack`, `goto`-dependent flow or Lua 5.2+ stdlib assumptions.
+- Use `vim.uv` (not `vim.loop`), `vim.system`, `vim.json`, `vim.schedule` as
+  appropriate; target Neovim >= {{ min_nvim }}.
+- 2-space indentation, double quotes, max width 100 (`stylua.toml`). Optional
+  `stylua --check .` / `selene .`.
+- Declare locals with `local`; return module tables. Use `snake_case` for
+  functions and fields; constants in `UPPER_SNAKE`.
+- Validate options/messages early and raise with clear `{{ namespace }}: ...`
+  messages using `error(message, 2/3)`.
+- Never let callbacks throw across uv timer callbacks: keep uv callbacks to pure
+  state/table mutations, handle and timer operations, and schedule main-loop
+  work with `vim.schedule`.
+- Build argv with explicit index loops (`argv[#argv + 1] = value`) rather than
+  `table.unpack` or shell quoting helpers.

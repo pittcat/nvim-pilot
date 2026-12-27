@@ -1,0 +1,61 @@
+local namespace = "{{ namespace }}"
+local loaded, plugin = pcall(require, namespace)
+if not loaded then
+  io.stderr:write("smoke failure: cannot require " .. namespace .. ": " .. tostring(plugin) .. "\n")
+  os.exit(1)
+end
+
+local failures = {}
+local function check(condition, message)
+  if not condition then
+    failures[#failures + 1] = message
+  end
+end
+
+local initial = plugin.status()
+check(
+  initial.state == "idle",
+  "module load must not run any command (state=" .. tostring(initial.state) .. ")"
+)
+check(initial.phase == "idle", "module load phase must be idle")
+
+plugin.setup({ timeout_ms = 4000, kill_grace_ms = 200, present = false })
+local done, got_result, got_err = false, nil, nil
+local id, start_err = plugin.run("smoke 中文 space", {
+  on_done = function(result, err)
+    done = true
+    got_result = result
+    got_err = err
+  end,
+})
+check(type(id) == "number" and start_err == nil, "demo run did not start: " .. tostring(start_err))
+check(
+  vim.wait(5000, function()
+    return done
+  end, 10),
+  "demo run timed out in smoke"
+)
+check(got_err == nil, "demo run failed: " .. vim.inspect(got_err))
+check(
+  type(got_result) == "table" and got_result.text == "smoke 中文 space",
+  "demo result did not roundtrip query: " .. vim.inspect(got_result)
+)
+local st = plugin.status()
+check(
+  st.state == "success" and st.stage == "done",
+  "unexpected post-smoke status: " .. vim.inspect(st)
+)
+
+local teardown_ok = plugin.teardown({ wait_ms = 1000 })
+check(teardown_ok == true, "teardown did not clean up cleanly")
+
+if #failures > 0 then
+  for _, message in ipairs(failures) do
+    io.stderr:write("smoke failure: " .. message .. "\n")
+  end
+  io.stderr:flush()
+  os.exit(1)
+end
+io.stdout:write("smoke: ok\n")
+io.stdout:flush()
+os.exit(0)

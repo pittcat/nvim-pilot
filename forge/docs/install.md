@@ -1,7 +1,7 @@
 # Install, upgrade and uninstall
 
 `nvim-forge` is a Python 3.12+ CLI distributed as a wheel and an sdist. The
-package bundles all five plugin templates and the optional global
+package bundles all six plugin templates and the optional global
 `nvim-forge` skill tree; installing it never modifies a generated plugin or
 your global agent configuration.
 
@@ -70,7 +70,7 @@ the environment override first, then `PATH`:
 
 | Variable | Purpose |
 |---|---|
-| `NVIM_FORGE_NVIM` | Neovim executable (`>= 0.10.0` basic/library/agent/rpc; `>= 0.12.0` tui) |
+| `NVIM_FORGE_NVIM` | Neovim executable (`>= 0.10.0` basic/library/agent/rpc/cli; `>= 0.12.0` tui) |
 | `NVIM_FORGE_LX` | Lux (`lx`) executable (`>= 0.55.10`) |
 | `NVIM_FORGE_GIT` | Git executable (tags/rockspec generation, local Git ops) |
 | `NVIM_FORGE_NVIM_PILOT` | Optional `nvim-pilot` executable (`>= 0.8.0`); project skills/config installation |
@@ -99,6 +99,7 @@ The Forge CLI does not read, print or store API tokens.
 | `tui` | 0.12.0 | `morph-nvim` `v0.2.4` (Git-only) | Git/pack with pinned `morph.nvim`; lazy.nvim/vim-plug guides; **not LuaRocks publishable** |
 | `agent` | 0.10.0 | none | Git/pack, LuaRocks rockspec |
 | `rpc` | 0.10.0 | none | Git/pack, LuaRocks rockspec |
+| `cli` | 0.10.0 | none | Git/pack, LuaRocks rockspec |
 
 Every template README documents lazy.nvim and vim-plug local/remote
 installation, first use, diagnosis, safe uninstall and a no-Forge release

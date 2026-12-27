@@ -164,7 +164,7 @@ fn routed_templates_matches_direct_forge_single_json_document() {
         .iter()
         .map(|item| item["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, vec!["agent", "basic", "library", "rpc", "tui"]);
+    assert_eq!(ids, vec!["agent", "basic", "cli", "library", "rpc", "tui"]);
 }
 
 fn tree_snapshot(root: &Path) -> BTreeMap<String, String> {
@@ -556,4 +556,90 @@ fn reentrant_engineering_route_is_refused_for_forge_callbacks() {
     assert!(stderr.contains("reentrant_route"), "{stderr}");
     assert!(!sink.join("count").exists(), "reentrant route spawned uv");
     assert!(!tmp.path().join("blocked.nvim").exists());
+}
+
+#[test]
+fn new_cli_template_matches_direct_forge_and_rejects_managed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().join("cli space 中文");
+    let direct_parent = parent.join("direct");
+    let routed_parent = parent.join("routed");
+    fs::create_dir_all(&direct_parent).unwrap();
+    fs::create_dir_all(&routed_parent).unwrap();
+
+    let direct = Command::new("uv")
+        .args([
+            "run",
+            "--frozen",
+            "--project",
+            forge_dir().to_str().unwrap(),
+            "nvim-forge",
+            "new",
+            "finder.nvim",
+            "--template",
+            "cli",
+            "--no-mcp",
+        ])
+        .arg("--path")
+        .arg(&direct_parent)
+        .output()
+        .expect("run direct forge new cli");
+    assert!(
+        direct.status.success(),
+        "direct new cli failed: {}",
+        String::from_utf8_lossy(&direct.stderr)
+    );
+
+    let routed = Command::new(pilot_bin())
+        .arg("new")
+        .arg("finder.nvim")
+        .args(["--template", "cli", "--no-mcp"])
+        .arg("--path")
+        .arg(&routed_parent)
+        .output()
+        .expect("run routed new cli");
+    assert!(
+        routed.status.success(),
+        "routed new cli failed: {}",
+        String::from_utf8_lossy(&routed.stderr)
+    );
+
+    assert_eq!(
+        tree_snapshot(&direct_parent.join("finder.nvim")),
+        tree_snapshot(&routed_parent.join("finder.nvim")),
+        "cli generated trees differ between direct forge and routed nvim-pilot"
+    );
+    let routed_project = routed_parent.join("finder.nvim");
+    assert!(routed_project.join("scripts/mock_cli.lua").is_file());
+    assert!(routed_project.join(".nvim-forge.json").is_file());
+
+    let managed_direct = Command::new("uv")
+        .args([
+            "run",
+            "--frozen",
+            "--project",
+            forge_dir().to_str().unwrap(),
+            "nvim-forge",
+            "new",
+            "managed-cli.nvim",
+            "--template",
+            "cli",
+            "--managed",
+            "--no-mcp",
+        ])
+        .arg("--path")
+        .arg(tmp.path())
+        .output()
+        .expect("direct managed cli");
+    let managed_routed = Command::new(pilot_bin())
+        .arg("new")
+        .arg("managed-cli.nvim")
+        .args(["--template", "cli", "--managed", "--no-mcp"])
+        .arg("--path")
+        .arg(tmp.path())
+        .output()
+        .expect("routed managed cli");
+    assert_eq!(managed_direct.status.code(), Some(2));
+    assert_eq!(managed_routed.status.code(), managed_direct.status.code());
+    assert!(!tmp.path().join("managed-cli.nvim").exists());
 }

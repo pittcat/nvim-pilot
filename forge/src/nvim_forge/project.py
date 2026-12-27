@@ -36,6 +36,7 @@ TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
     ("tui", "lua/{namespace}/panel.lua"),
     ("agent", "lua/{namespace}/session.lua"),
     ("rpc", "lua/{namespace}/framing.lua"),
+    ("cli", "scripts/mock_cli.lua"),
 )
 
 
@@ -199,7 +200,7 @@ def detect_template_id(root: Path, names: ProjectNames) -> str:
             + ", ".join(sorted(matches))
             + ")",
             code="template_ambiguous",
-            hint="Re-run with an explicit --template basic|library|tui|agent|rpc.",
+            hint="Re-run with an explicit --template basic|library|tui|agent|rpc|cli.",
         )
     if len(matches) == 1:
         return matches[0]

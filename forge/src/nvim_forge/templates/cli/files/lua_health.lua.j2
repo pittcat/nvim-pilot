@@ -1,0 +1,39 @@
+local M = {}
+
+function M.check()
+  vim.health.start("{{ project_name }} ({{ namespace }})")
+  local ok, plugin = pcall(require, "{{ namespace }}")
+  if ok and type(plugin) == "table" then
+    vim.health.ok("module '{{ namespace }}' loads")
+    local resolved = vim.fn.exepath(plugin.config.executable)
+    if resolved ~= "" and vim.fn.executable(resolved) == 1 then
+      vim.health.ok("executable available: " .. resolved)
+    else
+      vim.health.error(
+        "configured executable is not available: " .. tostring(plugin.config.executable),
+        {
+          "Set setup({ executable = ... }) to an installed executable path or a command on PATH",
+        }
+      )
+    end
+    local st = plugin.status()
+    vim.health.info(
+      ("last status: state=%s stage=%s cleanup=%s"):format(
+        tostring(st.state),
+        tostring(st.stage),
+        tostring(st.cleanup_status)
+      )
+    )
+  else
+    vim.health.error("module '{{ namespace }}' failed to load: " .. tostring(plugin))
+  end
+  if type(vim.system) == "function" and vim.uv ~= nil then
+    vim.health.ok("vim.system and vim.uv are available (Neovim >= {{ min_nvim }})")
+  else
+    vim.health.error("vim.system or vim.uv is unavailable (requires Neovim >= {{ min_nvim }})")
+  end
+  local jit = rawget(_G, "jit")
+  vim.health.info("Lua runtime: " .. (jit and jit.version or _VERSION))
+end
+
+return M
