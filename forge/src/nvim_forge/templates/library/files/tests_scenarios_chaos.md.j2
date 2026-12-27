@@ -1,0 +1,42 @@
+# Scenario: Pure Lua library chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json` and
+`.agents/rules/testing.md` to explore boundaries, immutability, reload,
+retention and pure-Lua compatibility for module `{{ namespace }}`. Native
+mini.test assertions and `tests/pure_lua_spec.lua` remain mandatory; the
+upstream `nvim-plugin-dev` skill owns authorized automation when used.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; no plugin entry or user
+  command by design. Use `nvim -l scripts/dev.lua` for an isolated headless
+  instance; never touch the user's real editor files.
+- Run normal baseline `LIB-BASE-1`: unit suite and `tests/pure_lua_spec.lua`
+  pass with real exit codes and stable outputs for `normalize_text`, `clamp`
+  and `chunk`.
+- Test data: `tests/unit/test_library.lua`, `tests/pure_lua_spec.lua`,
+  `tests/smoke.lua`; pure Lua 5.1/LuaJIT runs without `vim`. For real terminal
+  or interactive plugin checks handle any shown hit-enter prompt; they are not
+  required for this library template.
+
+## Expected results
+
+| Variant | Normal result | Failure evidence | Insufficient evidence |
+|---|---|---|---|
+| `LIB-BASE-1` deterministic API | Same input produces same result; spec exits 0 | Different result, load error or nonzero exit | Interpreter missing → `blocked`/`unverified` |
+| `LIB-STATE-1` boundaries/immutability | Empty input, non-finite rejection, 5-item split/rejoin keeps tail and input unchanged | Tail dropped, input mutated or non-finite accepted | Cannot observe table contents → `unverified` |
+| `LIB-LIFE-1` reload module | Reloaded module returns identical outputs | Output changes after reload | Module reload unsupported in environment → `blocked` |
+| `LIB-RES-1` chunk retention | Weak refs clear released inputs after multiple chunk rounds | Released input table still strongly retained | GC cannot be observed → `unverified` |
+| `LIB-ENV-1` without `vim` | Standalone Lua/LuaJIT process runs clamp/normalize_text/chunk | Error mentions `vim` or fails without it | No standalone interpreter → `blocked` |
+
+`UI`, `交互` and `协议` are `not_applicable` because the template has no UI,
+editor entry/command or transport; see `tests/scenarios/chaos.json` for the
+recorded basis.
+
+## Failure criteria and cleanup
+
+Any wrong value, dropped chunk tail, mutated input, retained released table,
+reload drift or dependency on a global `vim` is a failure. Missing interpreter
+or unobservable garbage collection is `blocked`/`unverified`, not a pass.
+Clean up temporary scripts/files you create and report native, pure-Lua and
+cleanup results separately.

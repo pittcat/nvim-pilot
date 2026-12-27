@@ -25,8 +25,11 @@ It is not an MCP implementation and must not open network ports.
 | `lua/{{ namespace }}/health.lua` | `:checkhealth {{ namespace }}` |
 | `plugin/{{ namespace }}.lua` | Lightweight `:{{ command_name }}` registration |
 | `scripts/mock_rpc_server.lua` | Deterministic local stdio server |
+| `scripts/mock_rpc_server.lua` | Deterministic local stdio server with predefined test modes |
 | `tests/unit/test_framing.lua`, `tests/unit/test_client.lua` | Unit tests |
 | `tests/integration/test_stdio_server.lua` | Real stdio subprocess tests |
+| `tests/scenarios/chaos.md` | Seven-layer chaos criteria, expected results and observation rules |
+| `tests/scenarios/chaos.json` | Machine-readable seven-layer matrix linking scenario IDs, assertions and native cases |
 | `scripts/test.lua` | mini.test runner with JSON report |
 | `doc/{{ namespace }}.txt` | Neovim help |
 | `lux.toml`, `lux.lock` | Lux manifest/lockfile |

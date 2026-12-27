@@ -33,6 +33,19 @@ nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
 Exit codes: `0` pass, `1` failure/empty cases, `2` bad args, `3` missing
 mini.test.
 
+## Chaos criteria and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer links scenario ID, assertions,
+  collected cases and evidence).
+- Local stand-in: `scripts/mock_cli.lua` predefined modes (`mock:badjson`,
+  `mock:wrongtype`, `mock:sleep:1000`, `mock:ignore-term:1000`, `mock:exit:7`,
+  `mock:signal`, `mock:empty`, `mock:stderr-ok`, normal). Only these local
+  deterministic modes are allowed; fault switches exist only in this test
+  asset. Offline data and cases live in `tests/unit/test_runner.lua` and
+  `tests/integration/test_cli.lua`; real notifications/cancel prompts work
+  without optional tools.
+
 ## Rules
 
 - Always call `plugin.teardown()` or `runner:teardown()` in test cleanup so no

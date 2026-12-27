@@ -1,0 +1,164 @@
+{
+  "schema_version": "1",
+  "template": "rpc",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "RPC-BASE-1",
+    "description": "Framing roundtrip, stdio echo/add and shutdown complete",
+    "cases": [
+      {
+        "file": "tests/unit/test_framing.lua",
+        "name": "encode/decode roundtrip uses Content-Length byte framing"
+      },
+      {
+        "file": "tests/integration/test_stdio_server.lua",
+        "name": "stdio roundtrip, errors and shutdown"
+      }
+    ],
+    "evidence": "tests/integration/test_stdio_server.lua + tests/smoke.lua + scripts/mock_rpc_server.lua"
+  },
+  "layers": {
+    "UI": {
+      "status": "applicable",
+      "scenario_id": "RPC-UI-1",
+      "criteria": "状态提示与公开状态一致",
+      "assertions": [
+        "show notification reports same timeout/max_frame/initialized values as public status()"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_client.lua",
+          "name": "status prompt matches public status and sends no extra requests"
+        }
+      ],
+      "evidence": "tests/unit/test_client.lua + tests/smoke.lua"
+    },
+    "交互": {
+      "status": "applicable",
+      "scenario_id": "RPC-INT-1",
+      "criteria": "连续查看状态不发出额外请求",
+      "assertions": [
+        "repeated status() calls keep transport sent frames at zero"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_client.lua",
+          "name": "status prompt matches public status and sends no extra requests"
+        }
+      ],
+      "evidence": "tests/unit/test_client.lua"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "RPC-STATE-1",
+      "criteria": "完结请求退出挂起集合",
+      "assertions": [
+        "timeout/cancel/error/close outcomes leave pending set empty"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_client.lua",
+          "name": "terminal request outcomes leave the pending set empty"
+        }
+      ],
+      "evidence": "tests/unit/test_client.lua"
+    },
+    "协议": {
+      "status": "applicable",
+      "scenario_id": "RPC-PROTO-1",
+      "criteria": "分片、逆序、重复及超时响应按 ID 处理",
+      "assertions": [
+        "out-of-order defer/flush responses map by id in arrival order",
+        "duplicate response invokes callback once and is tracked late",
+        "split frames decode correctly and timeout-late responses do not rewrite terminal state"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_client.lua",
+          "name": "split chunks match response ids and duplicate responses notify once"
+        },
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "out of order, duplicate and split responses match request ids"
+        },
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "timeout and cancellation with slow server method"
+        },
+        {
+          "file": "tests/unit/test_framing.lua",
+          "name": "feed buffers partial frames and handles multiple frames per chunk"
+        },
+        {
+          "file": "tests/unit/test_framing.lua",
+          "name": "framing rejects malformed headers and oversize frames strictly"
+        }
+      ],
+      "evidence": "tests/unit/test_client.lua + tests/integration/test_stdio_server.lua + tests/unit/test_framing.lua"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "RPC-LIFE-1",
+      "criteria": "shutdown 后新客户端可请求",
+      "assertions": [
+        "shutdown closes first client and exits server; a fresh client serves requests",
+        "closed client rejects new requests"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "shutdown releases resources and a new client serves requests"
+        },
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "stdio roundtrip, errors and shutdown"
+        }
+      ],
+      "evidence": "tests/integration/test_stdio_server.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "RPC-RES-1",
+      "criteria": "子进程、管道和请求计时器释放",
+      "assertions": [
+        "shutdown/exit reaches OS-level pid exit and closes transport pipes",
+        "pending map empty after close; early exit clears pending requests"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "shutdown releases resources and a new client serves requests"
+        },
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "early server exit resolves pending requests and a new client recovers"
+        },
+        {
+          "file": "tests/unit/test_client.lua",
+          "name": "terminal request outcomes leave the pending set empty"
+        }
+      ],
+      "evidence": "tests/unit/test_client.lua + tests/integration/test_stdio_server.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "RPC-ENV-1",
+      "criteria": "本地服务提前退出后请求有明确终态",
+      "assertions": [
+        "crash method exits server; pending callback gets TRANSPORT terminal error and new client recovers",
+        "malformed server frame reports protocol error and still resolves request"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "early server exit resolves pending requests and a new client recovers"
+        },
+        {
+          "file": "tests/integration/test_stdio_server.lua",
+          "name": "malformed server frame is reported and request still resolves"
+        }
+      ],
+      "evidence": "tests/integration/test_stdio_server.lua"
+    }
+  }
+}

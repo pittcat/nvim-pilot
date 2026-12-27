@@ -1,0 +1,46 @@
+# Scenario: RPC stdio client chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json` and
+`.agents/rules/testing.md` to explore request-ID ownership, split/out-of-order
+and duplicate responses, timeout-late responses, server early exit and
+resource release for module `{{ namespace }}`. Native mini.test assertions
+remain mandatory; `nvim-plugin-dev` owns authorized automation when used.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; isolated dev instance with
+  `nvim -l scripts/dev.lua`; synthetic data only, never user editor or network
+  services.
+- Run normal baseline `RPC-BASE-1`: framing roundtrip, stdio `echo`/`add` and
+  `shutdown` succeed and server process exits. The public status command
+  `:{{ command_name }}` reports the module configuration.
+- Local stand-in: `scripts/mock_rpc_server.lua` normal methods plus predefined
+  deterministic `defer`/`flush`, `duplicate`, `split` and `crash` test modes;
+  normal mode remains the control and no network port is used. Test data:
+  `tests/unit/test_framing.lua`, `tests/unit/test_client.lua`,
+  `tests/integration/test_stdio_server.lua`, `tests/smoke.lua`. Real terminal
+  checks in an authorized session handle only a visibly shown hit-enter prompt.
+
+Use a real terminal only when an interactive prompt check is required.
+
+## Expected results
+
+| Variant | Normal result | Failure evidence | Insufficient evidence |
+|---|---|---|---|
+| `RPC-BASE-1` framing/stdio | Complete frame decodes, echo/add correct, shutdown exits | Wrong payload, framing error or hanging server | Stand-in unavailable → `blocked` |
+| `RPC-UI-1` status prompt | `show()` matches public `status()` values | Prompt differs from status | Notification unavailable → `unverified` |
+| `RPC-INT-1` status requests | Repeated status calls send zero frames | Extra request emitted | Transport frames cannot count → `unverified` |
+| `RPC-STATE-1` pending cleanup | Terminal outcome leaves pending map empty | Pending id remains | Pending state unobservable → `unverified` |
+| `RPC-PROTO-1` ID ownership | Out-of-order, split, duplicate and timeout-late responses match ID; callback at most once | Result attached to wrong id, duplicate callback or late rewrite | Server mode failed to send event → `unverified` |
+| `RPC-LIFE-1` shutdown/new client | Shutdown exits server; new client serves requests | Old client accepts or new client cannot request | Shutdown not observed → `unverified` |
+| `RPC-RES-1` processes/pipes/stats | OS pid dead, pipes closed, pending/timers empty | Live pid, open pipe or pending id | OS-level check unavailable → `unverified` |
+| `RPC-ENV-1` early server exit | Pending request gets TRANSPORT error; new client recovers | Pending hangs or wrong terminal error | Crash mode not delivered → `blocked` |
+
+## Failure criteria and cleanup
+
+Wrong ID attribution, duplicate callback, response after timeout mutating
+terminal state, lingering pending id/pid/pipe, or unrecovered early exit is a
+failure. Missing stand-in event, unverified exit or unavailable observation is
+`unverified`/`blocked`, never a pass. Clean up only owned experiments and
+confirm no residual process/directory; report native, real-terminal/MCP and
+cleanup results separately.

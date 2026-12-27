@@ -1,0 +1,44 @@
+# Scenario: One-shot CLI plugin chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json` and
+`.agents/rules/testing.md` to explore bad output, timeout/cancel races, stale
+callbacks, cleanup and recovery for command `:{{ command_name }}` in module
+`{{ namespace }}`. Native mini.test assertions remain mandatory; the upstream
+`nvim-plugin-dev` skill owns authorized automation and cleanup details.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; use isolated
+  `nvim -l scripts/dev.lua` and synthetic data only. Never operate the user's
+  working Neovim instance or real external services.
+- Run normal baseline `CLI-BASE-1`: `:{{ command_name }}` with a query containing
+  spaces/Chinese returns the same text at INFO level and no child remains.
+- Local stand-in modes in `scripts/mock_cli.lua`: normal, `mock:badjson`,
+  `mock:wrongtype`, `mock:sleep:1000`, `mock:ignore-term:1000`, `mock:exit:7`,
+  `mock:signal`, `mock:empty`, `mock:stderr-ok`. Only these predefined local
+  modes are allowed. Test data: `tests/unit/test_runner.lua`,
+  `tests/integration/test_cli.lua`, `tests/smoke.lua`. Real terminal prompt
+  checks in an authorized session handle only a visibly shown hit-enter prompt.
+
+Use a real terminal only when an interactive prompt check is required.
+
+## Expected results
+
+| Variant | Normal result | Failure evidence | Insufficient evidence |
+|---|---|---|---|
+| `CLI-BASE-1` roundtrip | Result equals query; success notification at INFO; child pid dead | Wrong text, shell execution or live pid | Cannot observe child → `unverified` |
+| `CLI-UI-1` success/error prompts | Success text matches result; error WARN contains project prefix without raw leak | Wrong level/text or stale output | Notification capture unavailable → `unverified` |
+| `CLI-INT-1` bang cancel/rerun | `:{{ command_name }}!` cancels and next command succeeds | Child survives cancel or next run fails | Missed cancel window → fresh attempt, `unverified` |
+| `CLI-STATE-1` stale callback | Old task cannot overwrite new result/status | Old result appears after new command | Ordering unobservable → `unverified` |
+| `CLI-PROTO-1` argv / bad output | Each arg is one item; bad JSON and wrong type rejected; next request works | Shell splitting, error accepted as success or duplicate callback | Stand-in mode missing → `blocked` |
+| `CLI-LIFE-1` teardown/reload | Teardown while running reaps child; next run succeeds | Teardown leaves child or breaks new run | Cleanup unconfirmed → `blocked` |
+| `CLI-RES-1` child/timers | Cancel/exit release direct child, timers and active slot | Live pid, active slot or timer remains | OS pid check unavailable → `unverified` |
+| `CLI-ENV-1` missing executable | `spawn_error` without fallback; restoring config retries successfully | Demo fallback or no recovery | Cannot restore config → `blocked` |
+
+## Failure criteria and cleanup
+
+Bad output accepted as success, shell interpretation, stale result overwrite,
+surviving child process/timer, duplicate callback or no recovery is a failure.
+Missed cancellation window, missing stand-in or unverified child exit is
+`unverified`/`blocked`, never a pass. Clean up only owned experiments and temp
+files, confirm no residual child, and report results and cleanup separately.

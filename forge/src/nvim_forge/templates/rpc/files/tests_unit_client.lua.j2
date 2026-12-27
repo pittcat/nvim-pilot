@@ -333,7 +333,7 @@ T["split chunks match response ids and duplicate responses notify once"] = funct
     end
   end
   expect.equality(saw_id1_late, true)
-end)
+end
 
 T["terminal request outcomes leave the pending set empty"] = function()
   local fake = new_fake()
@@ -398,7 +398,7 @@ T["terminal request outcomes leave the pending set empty"] = function()
     true
   )
   expect.equality(pending_empty(), true)
-end)
+end
 
 T["status prompt matches public status and sends no extra requests"] = function()
   rpc.setup({ timeout_ms = 1234, max_frame_bytes = 2048 })
@@ -439,6 +439,6 @@ T["status prompt matches public status and sends no extra requests"] = function(
   if not ok then
     error(test_err, 0)
   end
-end)
+end
 
 return T

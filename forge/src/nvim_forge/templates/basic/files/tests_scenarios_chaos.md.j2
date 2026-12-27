@@ -1,0 +1,45 @@
+# Scenario: Basic plugin chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json` and the project's
+`.agents/rules/testing.md` to explore configuration, notification, reload and
+state-copy interference in `{{ project_name }}`. Native mini.test assertions
+remain mandatory; the upstream `nvim-plugin-dev` skill owns authorized
+automation, observation and cleanup details when available.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; module `{{ namespace }}`,
+  command `:{{ command_name }}`.
+- Fresh isolated instance via `nvim -l scripts/dev.lua`; synthetic data only.
+  Never operate the user's working Neovim instance or user config.
+- Run the normal baseline `BASIC-BASE-1`: execute `:{{ command_name }}` once and
+  confirm one notification with project name and `prefix: {{ namespace }}`.
+- Test data and criteria: `tests/scenarios/chaos.json`,
+  `tests/integration/test_plugin.lua`, `tests/unit/test_config.lua`,
+  `tests/smoke.lua` and notification capture. Real terminal checks use a fresh
+  instance and handle only a visibly shown hit-enter prompt; automation via
+  the authorized `nvim-plugin-dev` skill is optional.
+
+Use a real terminal only when an interactive prompt check is required.
+
+## Expected results
+
+| Variant | Normal result | Failure evidence | Insufficient evidence |
+|---|---|---|---|
+| `BASIC-BASE-1` baseline command | One notification shows project name and current prefix | No notification or wrong prefix | Cannot observe messages → `unverified` |
+| `BASIC-UI-1` valid prefix then bad type | Previous valid prefix remains in config and notification | Config changed, notification wrong or duplicated | Message capture unavailable → `unverified` |
+| `BASIC-INT-1` consecutive commands | Every command notifies exactly once | Duplicate or missing notification | Hit-enter hides message → record and retry fresh |
+| `BASIC-STATE-1` status copy mutation | Actual config unchanged after mutating returned copy | Shared reference lets mutation change actual config | Copy not obtainable → `blocked` |
+| `BASIC-LIFE-1` implicit init/reload | First use initializes; repeated setup and reload keep command working | Command lost/duplicated or setup breaks after reload | Reload guard unknown → record gap, `unverified` |
+| `BASIC-RES-1` reload resources | One command registration and unchanged autocmd count | Extra commands or autocmds accumulate | Counts unavailable → `unverified` |
+| `BASIC-ENV-1` unknown field/wrong type | Old config preserved and command shows old prefix | Invalid value mutates old config or breaks command | Validation cannot run → `blocked` |
+
+## Failure criteria and cleanup
+
+Missing expected text, wrong prefix, duplicated notification, mutated actual
+config, accumulated commands/autocmds, or a command that stops working after a
+rejected config or reload is a failure. Missing tooling, stale observation,
+missed prompt or unavailable evidence is `unverified`, never a pass and never
+`not_applicable`. Clean up only experiments you created, confirm process and
+private directory removal, and report native tests, interactive checks and
+cleanup separately.

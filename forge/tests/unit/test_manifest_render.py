@@ -309,7 +309,7 @@ SCENARIO_PATHS = {
     "tui": "tests/scenarios/panel.md",
     "agent": "tests/scenarios/stream.md",
 }
-CHAOS_TEMPLATES = {"tui"}
+CHAOS_TEMPLATES = set(TEMPLATE_IDS)
 
 
 @pytest.mark.parametrize("template_id", TEMPLATE_IDS)
@@ -363,12 +363,7 @@ def test_template_rules_and_scenarios_have_no_dangling_references(template_id: s
         scenario_paths = {path for path in files if path.startswith("tests/scenarios/")}
         expected_scenario = SCENARIO_PATHS.get(template_id)
         chaos_template = template_id in CHAOS_TEMPLATES
-        if expected_scenario is None and not chaos_template:
-            assert not scenario_paths
-            for text in (agents, testing, debugging):
-                assert "tests/scenarios/" not in text
-            continue
-
+        assert chaos_template
         expected_paths = set()
         if expected_scenario is not None:
             expected_paths.add(expected_scenario)
@@ -439,9 +434,7 @@ def test_template_rules_and_scenarios_have_no_dangling_references(template_id: s
             assert names.namespace in chaos
             if manifest.features.get("plugin_entry", True):
                 assert names.command_name in chaos
-            assert set(re.findall(r":[A-Z][A-Za-z0-9_]*", chaos)) <= {
-                ":" + names.command_name
-            }
+            assert set(re.findall(r":[A-Z][A-Za-z0-9_]*", chaos)) <= {":" + names.command_name}
             chaos_compact = " ".join(chaos.split())
             for needle in (
                 "Preconditions",

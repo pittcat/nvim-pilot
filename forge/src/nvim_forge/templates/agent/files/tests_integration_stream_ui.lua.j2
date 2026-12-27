@@ -434,19 +434,23 @@ T["cancel key freezes old UI and a new session shows no old text"] = function()
   child.lua(([[require(%q).close()]]):format(namespace))
   expect.equality(child.lua_get("#vim.api.nvim_get_keymap('n')"), global_keymaps_before)
   expect.equality(child.lua_get("#vim.api.nvim_list_bufs()"), buffers_before)
-end)
+end
 
 T["mock CLI fault modes and unknown mode recovery keep normal control"] = function()
   local mock = vim.fn.getcwd() .. "/scripts/mock_agent_cli.lua"
   local progpath = child.lua_get("vim.v.progpath")
-  local function run_mock(args)
+  local function run_mock(fault)
+    local extra = ""
+    if fault then
+      extra = string.format(', "--fault", %q', fault)
+    end
     return child.lua_get(([[
       (function()
         local plugin = require(%q)
         local session = plugin.new_session({
           transport = "cli",
           transport_opts = {
-            argv = { %q, "--headless", "-u", "NONE", "-l", %q, --delay-ms 1 %s },
+            argv = { %q, "--headless", "-u", "NONE", "-l", %q, "--delay-ms", "1"%s },
           },
           timeout_ms = 3000,
         })
@@ -454,7 +458,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
         _G.__fault_session = session
         return true
       end)()
-    ]]):format(namespace, progpath, mock, args))
+    ]]):format(namespace, progpath, mock, extra))
   end
   local function settled_state()
     return child.lua_get("_G.__fault_session:state()")
@@ -466,7 +470,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
     end, 3000)
   end
 
-  expect.equality(run_mock('--fault duplicate-done'), true)
+  expect.equality(run_mock("duplicate-done"), true)
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
@@ -484,7 +488,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(duplicate_events.done, 1)
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
 
-  expect.equality(run_mock('--fault late-chunk'), true)
+  expect.equality(run_mock("late-chunk"), true)
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
@@ -502,7 +506,7 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(late_text, false)
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
 
-  expect.equality(run_mock('--fault unknown-mode'), true)
+  expect.equality(run_mock("unknown-mode"), true)
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "failed")
   local unknown_error = child.lua_get("_G.__fault_session:last_error()")
@@ -511,11 +515,11 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
 
   -- Default normal control still completes after the fault trials.
-  expect.equality(run_mock(""), true)
+  expect.equality(run_mock(nil), true)
   expect.equality(wait_settled(), true)
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
-end)
+end
 
 return T

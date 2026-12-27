@@ -32,6 +32,20 @@ nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
 Exit codes: `0` pass, `1` failure/empty cases, `2` bad args, `3` missing
 mini.test.
 
+## Chaos criteria, fixtures and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer links scenario ID, assertions,
+  collected cases and evidence).
+- Local deterministic stdio fixture: `scripts/mock_rpc_server.lua` keeps
+  normal methods and adds predefined `defer`/`flush`,
+  `duplicate`, `split` and `crash` test modes; no network port is used and
+  unknown modes are rejected. Fault switches exist only in this test asset.
+- Offline cases live in `tests/unit/test_framing.lua`,
+  `tests/unit/test_client.lua`, `tests/integration/test_stdio_server.lua` and
+  `tests/smoke.lua`. Record request IDs, event arrival order and OS-level
+  process/pipe cleanup; no optional tool is required.
+
 ## Rules
 
 - Always close clients/transports in tests (`pcall(client.close)` in cleanup).

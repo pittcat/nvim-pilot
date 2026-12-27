@@ -53,6 +53,62 @@ TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 # their original byte hashes; only listed files may drift and new chaos assets
 # are listed explicitly so unplanned template drift still fails this test.
 CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
+    "agent": {
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "scripts/mock_agent_cli.lua",
+            "tests/integration/test_stream_ui.lua",
+            "tests/scenarios/stream.md",
+            "tests/unit/test_session.lua",
+        },
+        "added": {
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+            "tests/support/barrier_transport.lua",
+        },
+    },
+    "basic": {
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "tests/integration/test_plugin.lua",
+        },
+        "added": {
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+    },
+    "library": {
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "tests/pure_lua_spec.lua",
+            "tests/unit/test_library.lua",
+        },
+        "added": {
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+    },
+    "rpc": {
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "lua/{{ namespace }}/client.lua",
+            "scripts/mock_rpc_server.lua",
+            "tests/integration/test_stdio_server.lua",
+            "tests/unit/test_client.lua",
+        },
+        "added": {
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+    },
     "tui": {
         "changed": {
             ".agents/rules/testing.md",
@@ -188,8 +244,7 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         }
         drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
         expected_files = {
-            _canonical_rel(rel, names.namespace): value
-            for rel, value in expected["files"].items()
+            _canonical_rel(rel, names.namespace): value for rel, value in expected["files"].items()
         }
         actual_files = {
             _canonical_rel(rel, names.namespace): value for rel, value in actual.items()

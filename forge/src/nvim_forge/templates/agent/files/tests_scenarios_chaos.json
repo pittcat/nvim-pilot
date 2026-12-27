@@ -1,0 +1,163 @@
+{
+  "schema_version": "1",
+  "template": "agent",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "AGENT-BASE-1",
+    "description": "Fixture and mock CLI normal streaming completes and UI renders",
+    "cases": [
+      {
+        "file": "tests/unit/test_session.lua",
+        "name": "fixture stream transitions and completes with state events"
+      },
+      {
+        "file": "tests/integration/test_stream_ui.lua",
+        "name": "streaming UI renders chunks, completion and closes cleanly"
+      }
+    ],
+    "evidence": "tests/scenarios/stream.md + tests/support/barrier_transport.lua + scripts/mock_agent_cli.lua"
+  },
+  "layers": {
+    "UI": {
+      "status": "applicable",
+      "scenario_id": "AGENT-UI-1",
+      "criteria": "停止后文本冻结，新会话无旧文本",
+      "assertions": [
+        "cancel freezes current UI text",
+        "new session UI has no marker or prompt from old session"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "cancel key freezes old UI and a new session shows no old text"
+        }
+      ],
+      "evidence": "tests/integration/test_stream_ui.lua",
+      "interactive_evidence": "tests/scenarios/stream.md with authorized MCP current screen"
+    },
+    "交互": {
+      "status": "applicable",
+      "scenario_id": "AGENT-INT-1",
+      "criteria": "输出中按取消键，再关闭重开可用",
+      "assertions": [
+        "real key c cancels streaming UI and real key q closes; reopening UI stays usable",
+        "failure/cancellation states show in streaming UI"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "failure and cancellation states are shown in the streaming UI"
+        },
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "cancel key freezes old UI and a new session shows no old text"
+        }
+      ],
+      "evidence": "tests/integration/test_stream_ui.lua",
+      "interactive_evidence": "tests/scenarios/stream.md real keys in isolated terminal"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "AGENT-STATE-1",
+      "criteria": "取消后旧事件无法改变新会话",
+      "assertions": [
+        "after A cancel, A late tail/done cannot change new session B response/state"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "cancelled session late events cannot change the next session"
+        }
+      ],
+      "evidence": "tests/unit/test_session.lua"
+    },
+    "协议": {
+      "status": "applicable",
+      "scenario_id": "AGENT-PROTO-1",
+      "criteria": "迟到分块、重复结束事件不产生二次写入",
+      "assertions": [
+        "late chunk and duplicate done after completion are ignored",
+        "mock CLI duplicate-done/late-chunk modes keep one completion and normal control"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "late chunk and duplicate done after completion are ignored"
+        },
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "mock CLI fault modes and unknown mode recovery keep normal control"
+        }
+      ],
+      "evidence": "tests/unit/test_session.lua + tests/integration/test_stream_ui.lua"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "AGENT-LIFE-1",
+      "criteria": "取消、销毁、重建后旧订阅失效",
+      "assertions": [
+        "close/rebuild clears subscriptions and stale deliveries do not invoke old callback",
+        "UI close/reopen and external close clean resources"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "close and rebuild invalidate old subscriptions and release timers"
+        },
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "q key and external window close clean up UI resources"
+        }
+      ],
+      "evidence": "tests/unit/test_session.lua + tests/integration/test_stream_ui.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "AGENT-RES-1",
+      "criteria": "会话结束后订阅和计时器释放",
+      "assertions": [
+        "timer is cleared on cancel/completion and subscriber list cleared on close",
+        "repeated sessions close transports and UI cycles restore keymaps/buffers"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "close and rebuild invalidate old subscriptions and release timers"
+        },
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "repeated sessions close transports and clear subscribers"
+        },
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "q key and external window close clean up UI resources"
+        }
+      ],
+      "evidence": "tests/unit/test_session.lua + tests/integration/test_stream_ui.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "AGENT-ENV-1",
+      "criteria": "替身传输失败后新会话可用",
+      "assertions": [
+        "transport error marks session failed then a new session completes",
+        "unknown mock CLI fault mode fails clearly and default normal control succeeds"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "transport failure then a new session completes normally"
+        },
+        {
+          "file": "tests/integration/test_stream_ui.lua",
+          "name": "mock CLI fault modes and unknown mode recovery keep normal control"
+        },
+        {
+          "file": "tests/unit/test_session.lua",
+          "name": "provider failure transitions to failed with error event"
+        }
+      ],
+      "evidence": "tests/unit/test_session.lua + tests/integration/test_stream_ui.lua"
+    }
+  }
+}

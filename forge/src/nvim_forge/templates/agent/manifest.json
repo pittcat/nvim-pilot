@@ -227,6 +227,16 @@
       "role": "engineering"
     },
     {
+      "source": "files/tests_scenarios_chaos.md.j2",
+      "output": "tests/scenarios/chaos.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_scenarios_chaos.json",
+      "output": "tests/scenarios/chaos.json",
+      "role": "engineering"
+    },
+    {
       "source": "files/scripts_verify_feature.lua.j2",
       "output": "scripts/verify/feature.lua",
       "role": "engineering"

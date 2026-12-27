@@ -1,0 +1,44 @@
+# Scenario: Agent streaming UI chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json`,
+`tests/scenarios/stream.md` and `.agents/rules/testing.md` to explore cross-session contamination, late
+chunks/duplicate completion, cancellation, subscriptions and stand-in failure
+for module `{{ namespace }}` and command `:{{ command_name }}`. Native
+mini.test assertions remain mandatory; real key and screen checks use an
+isolated instance and authorized `nvim-plugin-dev` automation when available.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; fresh isolated instance via
+  `nvim -l scripts/dev.lua`, synthetic data only. Never operate the user's
+  working Neovim instance.
+- Run normal baseline `AGENT-BASE-1` from `tests/scenarios/stream.md`: fixture
+  and mock CLI complete normally and UI renders response/state.
+- Event barriers and test data: `tests/support/barrier_transport.lua` controls
+  first chunk, cancel, next session and old-data delivery deterministically;
+  it accepts only predefined local fault modes (`none`, `late_after_cancel`,
+  `duplicate_done`). `scripts/mock_agent_cli.lua` supports normal control and
+  predefined `duplicate-done`/`late-chunk` modes (unknown modes rejected).
+  Use real terminal keys and handle only a shown hit-enter prompt.
+
+## Expected results
+
+| Variant | Normal result | Failure evidence | Insufficient evidence |
+|---|---|---|---|
+| `AGENT-BASE-1` normal stream | Completion shows expected response and terminal state | Missing text or wrong state | Stale screen/window → `unverified` |
+| `AGENT-UI-1` cancel/new session | Cancelled UI text freezes; session B UI contains no A marker | A tail appears in B or text grows after stop | A late event never delivered → `unverified` |
+| `AGENT-INT-1` cancel/close/reopen | Real `c` cancels, `q` closes and reopening works | Key misses, UI stuck or reopen broken | Missed cancellation window → `unverified` |
+| `AGENT-STATE-1` state ownership | Old A events cannot change session B | B response/state contains A data | Barrier did not deliver event → `unverified` |
+| `AGENT-PROTO-1` late/duplicate events | Late chunk and duplicate done cause no second write; callback once | Response grows or done emitted twice | Event ordering unknown → `unverified` |
+| `AGENT-LIFE-1` rebuild subscriptions | Close/rebuild clears subscribers; old callback inactive | Old callback fires after close | Subscription state unobservable → `unverified` |
+| `AGENT-RES-1` timers/resources | Timer nil after terminal state; keymaps/buffers baseline | Timer/subscriber/window/buffer remains | Resource counts unavailable → `blocked` |
+| `AGENT-ENV-1` stand-in failure | Failed transport then new session works; normal control survives | Failure poisons next session or unknown mode crashes | Stand-in unavailable → `blocked` |
+
+## Failure criteria and cleanup
+
+Any old-session marker in a new session, text growth after cancel, duplicate
+done write, inactive callback firing, residual timer/subscriber/window/buffer
+or unrecovered stand-in failure is a failure. A missed window, undelivered
+old event or stale observation is `unverified`, not a pass. Clean up only
+owned experiments, confirm process/directory removal, and report native tests,
+real terminal/MCP checks and cleanup separately.
