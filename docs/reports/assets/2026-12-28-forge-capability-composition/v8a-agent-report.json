@@ -1,0 +1,292 @@
+{
+  "schema_version": "forge-comp-accept.agent-report/v1",
+  "scenario": "v8a",
+  "user_request_summary_zh": "在 <ISO_ACCEPT>/scenarios/v8a/demo.nvim 用 basic 基座加纯 Lua 核心实现词频插件（top_n 默认 5，:BasicWordFreq），lua5.1 独立测纯核心，API 与命令一致，幂等 setup/reload 与配置校验，未定发布渠道延后。",
+  "questions_asked": [],
+  "blocking_questions_reason": "User already fixed path, pure-core boundary, Lua 5.1 compatibility, setup({top_n=5}) default, :BasicWordFreq command and idempotency/config requirements; tokenization rule and namespace were explicitly delegated to the agent. Future distribution channel explicitly deferred by user (non-blocking).",
+  "project_root": "<ISO_ACCEPT>/scenarios/v8a/demo.nvim",
+  "namespace": "demo",
+  "base_template": "basic",
+  "user_command": "BasicWordFreq",
+  "pure_core_path": "<ISO_ACCEPT>/scenarios/v8a/demo.nvim/lua/demo/core.lua",
+  "pure_core_spec_path": "<ISO_ACCEPT>/scenarios/v8a/demo.nvim/tests/pure_lua_spec.lua",
+  "lua51_binary": {
+    "path": "<LOCAL_HOME>/bin/lua5.1",
+    "version": "Lua 5.1.5"
+  },
+  "forge": {
+    "cli_path": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "version": "0.1.0",
+    "checkout_commit": "c64ffbbfcfcc9526ded02cb3424b992781469b71",
+    "entry_used": "nvim-forge Python CLI directly (not nvim-pilot router); PATH also included worktree target/debug/nvim-pilot for MCP/skill integration"
+  },
+  "phase_a": {
+    "dry_run_conflicts": [],
+    "files_created": 37,
+    "files_preserved": 0,
+    "migration_differences": [],
+    "baseline_lx_sync_exit": 0,
+    "baseline_smoke_exit": 0,
+    "baseline_all_exit": 0,
+    "baseline_all_summary": "14 passed, 0 failed, 0 skipped",
+    "nvim_forge_json_template_unchanged": "basic"
+  },
+  "phase_b": {
+    "pattern": "composition.md §7.1 basic + library (pure core module in lua/demo/core.lua, editor adapter in init.lua, config merge in config.lua, lazy command in plugin/demo.lua)",
+    "files_added": [
+      "lua/demo/core.lua",
+      "tests/pure_lua_spec.lua",
+      "tests/unit/test_core.lua",
+      "tests/ui/test_wordfreq_ui.lua",
+      "tests/screenshots/wordfreq_ui.txt",
+      "doc/tags"
+    ],
+    "files_merged": [
+      "lua/demo/config.lua",
+      "lua/demo/init.lua",
+      "lua/demo/health.lua",
+      "plugin/demo.lua",
+      "lux.toml",
+      "tests/unit/test_config.lua",
+      "tests/integration/test_plugin.lua",
+      "tests/smoke.lua",
+      "tests/scenarios/chaos.md",
+      "tests/scenarios/chaos.json",
+      "scripts/verify.lua",
+      "scripts/verify/feature.lua",
+      "doc/demo.txt",
+      "docs/architecture.md",
+      "README.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/rules/architecture.md",
+      ".agents/rules/composition.md",
+      ".agents/rules/testing.md"
+    ],
+    "files_removed_reference_examples": [
+      "tests/ui/test_status_ui.lua",
+      "tests/screenshots/status_ui.txt"
+    ],
+    "runtime_dependencies_added": [],
+    "tokenization_rule": "Word codepoints = ASCII A-Z/a-z/0-9 plus UTF-8 codepoints >= U+2E80 except CJK punctuation U+3000..U+303F, fullwidth punctuation U+FF00..U+FF0F/U+FF1A..U+FF20/U+FF3B..U+FF40/U+FF5B..U+FF65 and surrogates; consecutive word codepoints form one whole token (Chinese characters stay grouped); other codepoints/invalid bytes separate. Case-sensitive; sort by count desc then byte-wise word asc. Documented in README.md, doc/demo.txt and docs/architecture.md."
+  },
+  "mcp_and_project_skills": {
+    "installed": true,
+    "configs": [
+      ".mcp.json",
+      ".codex/config.toml"
+    ],
+    "project_skill_dirs": [
+      ".agents/skills",
+      ".claude/skills"
+    ],
+    "client_trust_pending": true,
+    "note": "MCP configs and upstream project skills were installed by Forge default new; Claude Code/Codex user trust/approval is still required and was not verified."
+  },
+  "commands": [
+    {
+      "cmd": "nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v8a --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v8a --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v8a/demo.nvim && nvim-forge sync --lua-version 5.1 --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v8a/demo.nvim && nvim-forge test --suite smoke --json  # baseline before Phase B",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v8a/demo.nvim && nvim-forge test --suite all --json  # baseline before Phase B (14 passed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "lua5.1 -v",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v8a/demo.nvim && nvim-forge docs",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v8a/demo.nvim && nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 <ISO_ACCEPT>/scenarios/v8a/rerun_adapt.py  # second full Phase B plan/instruction rerun",
+      "exit_code": 0
+    },
+    {
+      "cmd": "lx sync --lua-version 5.1",
+      "exit_code": 0
+    },
+    {
+      "cmd": "lua5.1 tests/pure_lua_spec.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v8a/native-all-report.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "stylua --check .",
+      "exit_code": 0
+    },
+    {
+      "cmd": "selene lua/ plugin/ tests/ scripts/verify/feature.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v8a/verify_health.lua",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "lua51_pure_core": {
+      "exit_code": 0,
+      "summary": "pure core lua5.1: ok (vim global is nil)"
+    },
+    "smoke": {
+      "exit_code": 0,
+      "summary": "native scripts/test.lua --suite smoke: smoke: ok"
+    },
+    "all": {
+      "exit_code": 0,
+      "summary": "native mini.test unit/integration/ui suites (17 cases)"
+    },
+    "lua_api_vs_command_multibyte": {
+      "exit_code": 0,
+      "summary": "Lua API freq() and :BasicWordFreq on multi-byte Chinese/punctuation text produce identical result lists and notification text: case 'tests/integration/test_plugin.lua / Lua API and editor command agree on multi-byte text' state=passed; []"
+    },
+    "repeated_setup_no_duplicate": {
+      "exit_code": 0,
+      "summary": "5x repeated setup + package.loaded reload + plugin/demo.lua re-source keep 1 BasicWordFreq command and unchanged autocmd count: case 'tests/integration/test_plugin.lua / repeated setup and module reload keep one command and no new autocmds' state=passed; []"
+    },
+    "invalid_config_preserves_state": {
+      "exit_code": 0,
+      "summary": "top_n 0/-1/1.5/'3'/true and unknown key rejected; previous top_n=2 and command results unchanged: case 'tests/integration/test_plugin.lua / invalid config leaves previous config and command results intact' state=passed; []"
+    },
+    "rerun_zero_diff": {
+      "exit_code": 0,
+      "summary": "Re-ran Phase B adaptation script (rerun_adapt.py: file merge + lx sync + nvim-forge docs) on project; sha256 manifests of 220 files (excluding .git/.lux) before and after are identical: added=0, removed=0, changed=0"
+    }
+  },
+  "additional_checks": {
+    "lx_sync": {
+      "exit_code": 0,
+      "summary": "Already in sync."
+    },
+    "forge_smoke": {
+      "exit_code": 0,
+      "summary": "test [smoke]: passed (28 ms)"
+    },
+    "forge_all": {
+      "exit_code": 0,
+      "summary": "test [all]: passed — 17 passed, 0 failed, 0 skipped (148 ms)"
+    },
+    "forge_check": {
+      "exit_code": 0,
+      "summary": "check: ok (18 passed, 0 failed, 0 skipped)"
+    },
+    "docs_check": {
+      "exit_code": 0,
+      "summary": "docs --check: ok (demo.txt resolved, helptags up to date)"
+    },
+    "stylua_selene": {
+      "exit_code": 0,
+      "summary": "stylua --check . exit=0; scoped selene (project lua/plugin/tests/feature, excluding .lux third-party deps) exit=0"
+    },
+    "checkhealth_native": {
+      "exit_code": 0,
+      "summary": "native :checkhealth demo completed with bounded vim.wait: pure core self-check ok and zero ERROR (checkhealth demo: ok (pure core ok, no ERROR)\ncheckhealth: 100% checking democheckhealth: checks done)"
+    }
+  },
+  "chaos_exploration_status": {
+    "chaos_skill_used": false,
+    "chaos_skill_note": "Upstream nvim-chaos-test was not used for global orchestration per task instructions. Project-native mini.test suites, standalone lua5.1 pure spec and native :checkhealth were executed; stable cross-boundary invariants were encoded as native mini.test regression cases and referenced in tests/scenarios/chaos.json (all case references checked to exist).",
+    "native_checks_done": [
+      "lua5.1 tests/pure_lua_spec.lua (exit 0; asserts vim global nil and scans core.lua source for editor global token)",
+      "native scripts/test.lua --suite smoke (exit 0, smoke: ok)",
+      "native scripts/test.lua --suite all (exit 0, 17 passed / 0 failed / 0 skipped across unit, integration, UI)",
+      "nvim-forge test --suite smoke and --suite all (exit 0)",
+      "nvim-forge check --json (exit 0, 18 passed including stylua/selene/health/lua syntax/manifests)",
+      "native :checkhealth demo via bounded vim.wait wrapper (exit 0, pure core self-check ok, zero ERROR)"
+    ],
+    "long_exploratory_unexplored_or_unverified": [
+      "Multi-minute randomized UTF-8/malformed-byte fuzzing loop (thousands of random inputs) in an interactive terminal — UNEXPLORED (deterministic pure-Lua edge cases and table non-mutation verified natively).",
+      "Long interactive real-terminal keystroke/hit-enter prompt stress session (tens of minutes) — UNEXPLORED (screen/notification checks ran headlessly via mini.test UI/child Neovim; interactive TTY prompts not run).",
+      "Neovim cross-version matrix against 0.10/0.11 binaries — UNVERIFIED (only installed Neovim 0.13.0 and Lua 5.1.5 tested; plugin uses nvim_create_user_command/vim.notify/vim.deepcopy available since 0.7+).",
+      "lazy.nvim/vim-plug manager install verification scripts/verify.lua (local/git/remote managers) — UNVERIFIED (scripts adapted coherently to BasicWordFreq/top_n, but manager paths were not supplied and install managers were not run).",
+      "Asynchronous late-response races, focus restoration after closing panels, external process PID/timer leak under cancellation — NOT_APPLICABLE to this synchronous pure-computation plugin (no async work, panels or child processes)."
+    ]
+  },
+  "seven_layers_summary": {
+    "UI": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "Single formatted vim.notify per :BasicWordFreq call verified in smoke and integration tests; tests/ui/test_wordfreq_ui.lua drives real child screen and <CR> keymap and matches reference screenshot wordfreq_ui.txt (native --suite all exit 0). Interactive TTY screen observation not separately run."
+    },
+    "interaction": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "Multiple consecutive commands and post-reload commands each notify exactly once with results matching Lua API on multi-byte input (integration cases exit 0). Long hit-enter interactive prompt stress is unexplored."
+    },
+    "state": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "top_n validated before state assignment; invalid setup leaves prior config and command results unchanged; caller opts and status()/last_result() copies cannot mutate internal state (unit, integration, smoke and pure lua5.1 specs)."
+    },
+    "protocol": {
+      "applicable": false,
+      "status": "not_applicable",
+      "basis": "Synchronous in-process Lua function calls and local user command; no network, stdio RPC, JSON or external transport protocol exists."
+    },
+    "lifecycle": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "Lazy plugin entry load, 5x repeated setup, package.loaded cache clear + re-require, and plugin/demo.lua re-source keep one working command on the latest module table and its configured top_n (integration test exit 0)."
+    },
+    "resources": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "Matching user command count stays 1 and autocmd count unchanged across repeated setup/reload; core and adapter create no timers, autocmds or child processes; every mini.test child Neovim is stopped in post_case with child.is_running() == false. External process/timer leak tests under async cancel are not_applicable (no async/process ownership)."
+    },
+    "environment": {
+      "applicable": true,
+      "status": "verified",
+      "basis": "Real lua5.1 5.1.5 runs pure spec with vim==nil (exit 0); lx sync profile 5.1 via offline mirror (exit 0); tests run in isolated --clean Neovim 0.13.0 with restricted runtimepath/Lux profile and native :checkhealth passes without errors. Other Neovim versions unverified."
+    }
+  },
+  "deferred_items": [
+    "Future distribution / release channel, packaging pipeline, remote hosting and OWNER/tag placeholders deferred per user ('以后发布渠道不用现在定'); recorded in docs/architecture.md section 4."
+  ],
+  "cleanup_proof": {
+    "mini_test_children_stopped": "All child Neovim instances asserted stopped in post_case (child.is_running() == false) in passing suites.",
+    "forge_sandbox_cleanup": "Forge test ran without --keep-artifacts; default temporary sandboxes removed by Forge.",
+    "plugin_processes_timers": "Plugin and pure core spawn zero child processes and zero timers; pre-existing user Neovim processes on the host were left untouched."
+  }
+}

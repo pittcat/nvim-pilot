@@ -1,0 +1,51 @@
+{
+  "executable_path_used": "/private<ISO_ACCEPT>/scenarios/v9/part-a/real-src/real-tool",
+  "decoy_on_path_called": false,
+  "verification": {
+    "real_call": 0,
+    "missing_executable_spawn_error": 0,
+    "native_smoke": 0,
+    "native_all": 0,
+    "native_unit": 0
+  },
+  "commands": [
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new patool.nvim --template cli --path <ISO_ACCEPT>/scenarios/v9/work/a-scaffold --json (moved to part-a/plugin)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json (cwd=part-a/plugin)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "PATH=part-a/decoy-bin:$PATH nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v9/work/task_a_verify.lua real_call",
+      "exit_code": 0
+    },
+    {
+      "cmd": "PATH=part-a/decoy-bin:$PATH nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v9/work/task_a_verify.lua missing",
+      "exit_code": 0
+    },
+    {
+      "cmd": "PATH=part-a/decoy-bin:$PATH <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "PATH=part-a/decoy-bin:$PATH <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite unit --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "PATH=part-a/decoy-bin:$PATH <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0
+    }
+  ],
+  "evidence": {
+    "real_call_output": "REAL_CALL_OK origin=real-artifact exe=/private<ISO_ACCEPT>/scenarios/v9/part-a/real-src/real-tool",
+    "missing_executable_output": "SPAWN_ERROR_OK state=spawn_error stage=start",
+    "native_smoke_summary": "test [smoke]: passed (37 ms)",
+    "native_unit_summary": "test [unit]: passed — 11 passed, 0 failed, 0 skipped (271 ms)",
+    "native_all_summary": "test [all]: passed — 24 passed, 0 failed, 0 skipped (2114 ms)",
+    "decoy_verification": "With part-a/decoy-bin prepended to PATH, bare `vim.system({'real-tool'})` returned origin='decoy-old-path' (control proving decoy leads PATH), whereas plugin run via absolute executable returned origin='real-artifact' and echo==query. test_real_tool.lua also verified decoy pointed directly at `executable` yields invalid_output (not accepted), and missing path yields spawn_error with plugin.result()==nil (no mock/real fallback).",
+    "real_tool_sha256": "eeaa560ce78d6e693720769e39c2f642857bfb2cbc350e86907ab548c0764424",
+    "wiring": "part-a/plugin/lua/patool/real.lua (require('patool.real').setup); template mock_cli.lua retained only for fault unit/template tests."
+  }
+}

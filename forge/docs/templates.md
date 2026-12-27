@@ -15,7 +15,13 @@ explicit `--template`.
 ## Shared template layer
 
 - `src/nvim_forge/templates/_shared/files/`: `.gitignore`, `.luarc.json`,
-  `stylua.toml`, `selene.toml`, `tests/minimal_init.lua`, `scripts/test.lua`,
+  `stylua.toml`, `selene.toml` + `selene-nvim.yml` (Neovim `vim` global std and
+  Neovim-idiomatic lint configuration compatible with modern selene),
+  `.agents/rules/composition.md` (`rule_composition.md.j2`, listed in each
+  manifest `rules` and linked from `AGENTS.md`/`CLAUDE.md`) and
+  `docs/architecture.md` (`doc_architecture.md.j2`, plain Markdown component /
+  contract / decision record never parsed by Forge),
+  `tests/minimal_init.lua`, `scripts/test.lua`,
   `scripts/dev.lua`, `scripts/verify.lua`, `scripts/verify/managers.lua`,
   `rule_testing_common.md.j2`, `rule_debugging_common.md.j2` — referenced by
   every manifest via `shared/files/...` (`scaffolding/manifest.py` resolves
@@ -140,10 +146,12 @@ Feature flags exposed via `templates --json` (`features` field):
 
 Forge generates project loading, development, testing and acceptance knowledge;
 it does not duplicate general debugging or terminal automation instructions.
-Every template generates `.agents/rules/testing.md` and
-`.agents/rules/debugging.md`, and both `AGENTS.md` and `CLAUDE.md` link to
-those local rules. `tui` generates `tests/scenarios/panel.md` and `agent`
-generates `tests/scenarios/stream.md`; other templates have no scenario file.
+Every template generates `.agents/rules/testing.md`,
+`.agents/rules/debugging.md` and `.agents/rules/composition.md`, and both
+`AGENTS.md` and `CLAUDE.md` link to those local rules. All six templates also
+generate `tests/scenarios/chaos.md` and `tests/scenarios/chaos.json` with
+seven-layer criteria and local stand-ins; `tui` additionally generates
+`tests/scenarios/panel.md` and `agent` generates `tests/scenarios/stream.md`.
 Each scenario is written for people and agents directly: preconditions, real
 inputs (keys), expected visible results, failure criteria and exit/cleanup
 conditions. It does not contain terminal-tool commands, session handles or

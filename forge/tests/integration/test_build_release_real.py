@@ -239,7 +239,7 @@ def test_build_artifacts_manifest_determinism_conflict_and_consumers(
     stages = {item["name"]: item for item in data["stages"]}
     for name in ("validate", "sync", "tests", "check", "source_tag", "rockspec"):
         assert stages[name]["status"] == "passed", (name, stages[name])
-    assert stages["tests"]["counts"]["total"] == 11
+    assert stages["tests"]["counts"]["total"] == 14
     assert stages["tests"]["counts"]["failed"] == 0
     assert stages["verify_install"] == {
         "name": "verify_install",

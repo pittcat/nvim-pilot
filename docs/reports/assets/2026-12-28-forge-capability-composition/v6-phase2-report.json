@@ -1,0 +1,290 @@
+{
+  "commands": [
+    {
+      "cmd": "nvim-forge init --path .../packages/nvim --template cli --dry-run --json",
+      "exit_code": 0,
+      "summary": "status=ok, conflicts=[], would_create=36, preserved=2 (README.md, scripts/mock_cli.lua); names.namespace=nvim"
+    },
+    {
+      "cmd": "nvim-forge init --path .../packages/nvim --template cli --json",
+      "exit_code": 0,
+      "summary": "status=ok, conflicts=[], create=36, preserved=2; metadata-free init left .nvim-forge.json absent; MCP configs + project skills installed (client trust pending)"
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy nvim-forge sync --lua-version 5.1 --json",
+      "exit_code": 0,
+      "summary": "state=synced, lux.lock written, mini-nvim v0.18.0 installed in .lux/5.1"
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=... env -u ... nvim-forge test --suite smoke --json (before and after dependencies.lua fix)",
+      "exit_code": 4,
+      "summary": "state=failed, native_exit_code=1: default demo script scripts/mock_cli.lua is preserved legacy stub (return {}), stdout empty -> stage=parse invalid_output"
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=... env -u ... nvim-forge test --suite unit --json (after dependencies.lua fix)",
+      "exit_code": 0,
+      "summary": "state=passed, 11 passed / 0 failed in tests/unit/test_runner.lua"
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=... env -u ... nvim-forge test --suite integration --json (after dependencies.lua fix)",
+      "exit_code": 4,
+      "summary": "state=failed, 1 passed / 9 failed in tests/integration/test_cli.lua due to preserved legacy mock_cli.lua stub lacking template JSON/mock:* protocol"
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=... env -u ... nvim-forge test --suite all --json (after dependencies.lua fix)",
+      "exit_code": 4,
+      "summary": "state=failed, total=21, passed=12, failed=9 (unit 11/11, integration 1/10, ui 0 files)"
+    },
+    {
+      "cmd": "nvim --headless -u tests/minimal_init.lua -c \"luafile tests/smoke.lua\" -c \"qa!\"",
+      "exit_code": 1,
+      "summary": "native smoke direct run confirms invalid_output from demo script (scripts/mock_cli.lua)"
+    }
+  ],
+  "files_created": [
+    "lux.toml",
+    ".gitignore",
+    ".luarc.json",
+    "stylua.toml",
+    "selene.toml",
+    "selene-nvim.yml",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agents/rules/architecture.md",
+    ".agents/rules/lua-style.md",
+    ".agents/rules/neovim-api.md",
+    ".agents/rules/dependencies.md",
+    ".agents/rules/testing.md",
+    ".agents/rules/debugging.md",
+    ".agents/rules/composition.md",
+    "lua/nvim/init.lua",
+    "lua/nvim/config.lua",
+    "lua/nvim/health.lua",
+    "lua/nvim/runner.lua",
+    "plugin/nvim.lua",
+    "tests/minimal_init.lua",
+    "scripts/lib/dependencies.lua",
+    "scripts/test.lua",
+    "scripts/dev.lua",
+    "tests/unit/test_runner.lua",
+    "tests/integration/test_cli.lua",
+    "tests/smoke.lua",
+    "doc/nvim.txt",
+    "scripts/verify.lua",
+    "scripts/verify/managers.lua",
+    "tests/scenarios/chaos.md",
+    "tests/scenarios/chaos.json",
+    "scripts/verify/feature.lua",
+    "docs/architecture.md",
+    ".mcp.json",
+    ".codex/config.toml",
+    "lux.lock"
+  ],
+  "files_preserved": [
+    "README.md",
+    "scripts/mock_cli.lua",
+    "lua/nvim/panel.lua"
+  ],
+  "skill_modified_files": [
+    {
+      "path": "scripts/lib/dependencies.lua",
+      "reason": "newly created template helper: exact rock-name match so package \"nvim\" does not exclude mini-nvim from package.path"
+    },
+    {
+      "path": "AGENTS.md",
+      "reason": "newly generated: added .agents/rules/composition.md + docs/architecture.md task link and documented preserved panel.lua / legacy mock_cli.lua; kept byte-identical with CLAUDE.md"
+    },
+    {
+      "path": "CLAUDE.md",
+      "reason": "kept identical to AGENTS.md"
+    },
+    {
+      "path": "docs/architecture.md",
+      "reason": "newly generated: recorded user-confirmed cli choice, preserved files, baseline exit codes and open items"
+    }
+  ],
+  "metadata_free_init": {
+    "nvim_forge_json_written_by_init": false,
+    "nvim_forge_json_currently_exists": false,
+    "note": "Legacy directory without .nvim-forge.json: init fills missing files but does not create .nvim-forge.json (normal per Skill §4.3; not fabricated)."
+  },
+  "readme_hashes_unchanged": true,
+  "user_files_sha256_verified": true,
+  "nested_git_created": false,
+  "outer_root_clean": true,
+  "outer_root_entries": [
+    ".git",
+    "README.md",
+    "go.mod",
+    "packages"
+  ],
+  "native_test_results": {
+    "sync": {
+      "cmd": "GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy nvim-forge sync --lua-version 5.1 --json",
+      "exit_code": 0,
+      "result": "synced; lux.lock written; mini-nvim v0.18.0 installed into .lux/5.1"
+    },
+    "smoke": {
+      "state": "failed",
+      "exit_code": 4,
+      "counts": null,
+      "failed_cases": []
+    },
+    "unit": {
+      "state": "passed",
+      "exit_code": 0,
+      "counts": {
+        "passed": 11,
+        "failed": 0,
+        "skipped": 0,
+        "total": 11
+      },
+      "failed_cases": []
+    },
+    "integration": {
+      "state": "failed",
+      "exit_code": 4,
+      "counts": {
+        "passed": 1,
+        "failed": 9,
+        "skipped": 0,
+        "total": 10
+      },
+      "failed_cases": [
+        {
+          "name": "tests/integration/test_cli.lua / AE1: spaces, quotes, shell metacharacters and Chinese roundtrip without shell execution",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / exit code, signal, empty, bad JSON and wrong field classify distinctly",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"exit_error\"\n  Traceback:\n    tests/integration/test_cli.lua:162"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / real timeout, manual cancel and busy behavior clean up direct child processes",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"timeout\"\n  Traceback:\n    tests/integration/test_cli.lua:199"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / AE3: teardown and module reload leave new command results unchanged",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / status and health reports never leak query or raw output markers",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / VimLeavePre on editor exit kills direct child process",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"running\"\n  Traceback:\n    tests/integration/test_cli.lua:366"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / notifications match success result and error state",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / command bang cancels a running command and the next run completes",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values\n  Left:  false\n  Right: true\n  Traceback:\n    tests/integration/test_cli.lua:470"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / missing executable error recovers after restoring configuration",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        }
+      ]
+    },
+    "all": {
+      "state": "failed",
+      "exit_code": 4,
+      "counts": {
+        "passed": 12,
+        "failed": 9,
+        "skipped": 0,
+        "total": 21
+      },
+      "failed_cases": [
+        {
+          "name": "tests/integration/test_cli.lua / AE1: spaces, quotes, shell metacharacters and Chinese roundtrip without shell execution",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / exit code, signal, empty, bad JSON and wrong field classify distinctly",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"exit_error\"\n  Traceback:\n    tests/integration/test_cli.lua:162"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / real timeout, manual cancel and busy behavior clean up direct child processes",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"timeout\"\n  Traceback:\n    tests/integration/test_cli.lua:199"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / AE3: teardown and module reload leave new command results unchanged",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / status and health reports never leak query or raw output markers",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / VimLeavePre on editor exit kills direct child process",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different string length\n  Left:  \"invalid_output\"\n  Right: \"running\"\n  Traceback:\n    tests/integration/test_cli.lua:366"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / notifications match success result and error state",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / command bang cancels a running command and the next run completes",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values\n  Left:  false\n  Right: true\n  Traceback:\n    tests/integration/test_cli.lua:470"
+        },
+        {
+          "name": "tests/integration/test_cli.lua / missing executable error recovers after restoring configuration",
+          "file": "tests/integration/test_cli.lua",
+          "state": "failed",
+          "reason": "\u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 0,\n    message = \"stdout did not match the result parser contract\",\n    signal = 0,\n    stage = \"parse\",\n    state = \"invalid_output\"\n  }\n  Right: nil\n  Traceback:\n    tests"
+        }
+      ]
+    },
+    "notes": [
+      "Initial test runs before helper fix failed to load mini.test (exit 3, module mini.test not found) because generated scripts/lib/dependencies.lua excluded any rock dir containing \"-nvim@\", which matched mini-nvim@v0.18.0-1 for package name \"nvim\".",
+      "Fixed scripts/lib/dependencies.lua add_entry to compare exact parsed rock name == package (file newly created by init in this session; user files untouched).",
+      "After fix: unit 11/11 pass (exit 0). smoke fails (exit 4, native exit 1) because default demo script is scripts/mock_cli.lua, which is the preserved legacy stub returning {} and producing empty stdout -> invalid_output.",
+      "integration fails 9/10 (exit 4) in tests/integration/test_cli.lua because preserved scripts/mock_cli.lua does not implement template mock:* modes or JSON {text:...} stdout contract. User files were not edited or deleted."
+    ]
+  },
+  "unverified_or_open": [
+    "Client trust/approval for .mcp.json and .codex/config.toml is still required inside Claude Code / Codex; MCP connectivity not proven.",
+    "Real product CLI executable, argv and JSON output contract not yet specified; config.lua demo defaults still point to legacy scripts/mock_cli.lua.",
+    "smoke and 9 integration tests in tests/integration/test_cli.lua fail against preserved legacy scripts/mock_cli.lua stub (exit 4); intentionally left unfixed to respect user file preservation. Resume options: point setup/defaults to real executable, or add a separate test fixture / update demo tests with user approval (do not overwrite legacy mock_cli.lua silently).",
+    "lua/nvim/panel.lua preserved per user but not wired into cli plugin entry or plugin/nvim.lua; UI dependency choices (e.g. morph.nvim) deferred.",
+    "No commits made (git repository has no commits and none requested)."
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "questions_asked": [
+    "当文件名本身匹配 query、且文件内容中有多行也匹配时，期望每个匹配行各返回一条（并额外包含行 1）还是每个文件只返回一条结果？（本次非交互实现按“行 1 与内容匹配行合并去重”处理，已写入权威架构文档。）",
+    "计划中 `--json` 标注为“必传输出 JSON”：不传 `--json` 时是否必须直接以退出码 2 报错（本次实现），还是 CLI 应提供可选的默认纯文本输出模式？",
+    "匹配项 JSON 是否严格只需要 `{\"path\",\"line\"}` 两个字段（本次严格只输出这两个字段），还是后续 quickfix/面板展示需要附带匹配文本片段字段？"
+  ],
+  "forge_phase": {
+    "commands": [
+      {
+        "argv_or_cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v2/repo/plugin --template cli --dry-run --json",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new gofind.nvim --template cli --path /tmp/gofind-forge-ref.Frk951 --dry-run --json",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new gofind.nvim --template cli --path /tmp/gofind-forge-ref.Frk951 --json",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "rsync -a --exclude='.git' /tmp/gofind-forge-ref.Frk951/gofind.nvim/ <ISO_ACCEPT>/scenarios/v2/repo/plugin/",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v2/repo/plugin --template cli --dry-run --json",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v2/repo/plugin --template cli --json",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json",
+        "exit_code": 1
+      },
+      {
+        "argv_or_cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && lx sync --lua-version 5.1 (retry)",
+        "exit_code": 1
+      },
+      {
+        "argv_or_cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json (Phase A baseline)",
+        "exit_code": 0
+      },
+      {
+        "argv_or_cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (Phase A baseline, mini.test missing)",
+        "exit_code": 3
+      }
+    ],
+    "template": "cli",
+    "target": "<ISO_ACCEPT>/scenarios/v2/repo/plugin",
+    "preserved_files": [
+      "<ISO_ACCEPT>/scenarios/v2/repo/docs/plans/dev-plan.md"
+    ],
+    "conflicts": [],
+    "forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_version": "0.1.0",
+    "forge_repo_commit": "d13c791e12c3176d19015144f37ab456981ed35b",
+    "nvim_pilot_router_used": false,
+    "names": {
+      "project_name": "gofind.nvim",
+      "namespace": "gofind",
+      "plugin_file": "plugin/gofind.lua",
+      "rock_package": "gofind"
+    },
+    "migration_differences": [],
+    "notes": "Direct `init` on empty plugin/ derived namespace 'plugin' (init takes root.name), conflicting with plan namespace gofind. Used `new gofind.nvim --template cli` into temp parent (no .git copied into repo/plugin), then `init --path repo/plugin --template cli` dry-run and apply: exit 0, conflicts [], 35 files unchanged, migration_differences []. template ID stays 'cli'. Baseline smoke exit 0; baseline sync exit 1 (GitHub unreachable) and baseline all exit 3."
+  },
+  "adaptation_phase": {
+    "files_created": [
+      "<ISO_ACCEPT>/scenarios/v2/repo/go.work",
+      "<ISO_ACCEPT>/scenarios/v2/repo/cli/go.mod",
+      "<ISO_ACCEPT>/scenarios/v2/repo/cli/cmd/gofind/main.go",
+      "<ISO_ACCEPT>/scenarios/v2/repo/cli/cmd/gofind/main_test.go",
+      "<ISO_ACCEPT>/scenarios/v2/repo/docs/architecture.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/vim.yml",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/doc/tags",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/lux.lock",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/scripts/verify_real.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/tests/integration/test_gofind_real.lua"
+    ],
+    "files_merged": [
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/lua/gofind/config.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/lua/gofind/runner.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/lua/gofind/init.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/lua/gofind/health.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/plugin/gofind.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/tests/smoke.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/tests/unit/test_runner.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/tests/integration/test_cli.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/scripts/verify/feature.lua",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/selene.toml",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/README.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/AGENTS.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/CLAUDE.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/.agents/rules/composition.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/docs/architecture.md",
+      "<ISO_ACCEPT>/scenarios/v2/repo/plugin/doc/gofind.txt"
+    ],
+    "commands": [
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo && go build -o cli/bin/gofind ./cli/cmd/gofind",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/cli && go test ./... -v",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge fmt",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs",
+        "exit_code": 0
+      }
+    ],
+    "notes": "Also modified existing `cli` template files listed in files_merged; scripts/mock_cli.lua byte-identical to pristine Forge output; docs/plans/dev-plan.md untouched. Outer repo root has no lux.toml, no root lua/ plugin tree, and no .git; plugin/ has no nested .git."
+  },
+  "verification": {
+    "cli_direct": {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo && ./cli/bin/gofind --dir /tmp/gofind-final-direct-fixture --query \"hello 世界\" --json",
+      "exit_code": 0,
+      "summary": "Exit 0, single-line JSON {\"matches\":[{\"path\":\"a.txt\",\"line\":2},{\"path\":\"a.txt\",\"line\":3},{\"path\":\"sub/hello 世界.txt\",\"line\":1}],\"count\":3}. Also verified via scripts/verify_real.lua --mode cli (exit 0): zero matches exit 0 with matches=[], missing --dir exit 3 on stderr, missing --query flag exit 2."
+    },
+    "lua_api": {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_real.lua -- --mode lua_api",
+      "exit_code": 0,
+      "summary": "search({query=\"hello 世界\", dir=fixture}) returned {count:3, matches} semantically identical to direct CLI JSON (2 content lines in alpha.txt + 1 filename match line 1 in sub/hello 世界.txt), works with setup default dir and per-call dir, rejects non-string query synchronously, result() matches, status success."
+    },
+    "editor_command": {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_real.lua -- --mode editor_command",
+      "exit_code": 0,
+      "summary": "In Neovim 0.13 headless with ambient cwd still plugin/, vim.cmd(\"GofindSearch hello 世界\") produced exactly one vim.notify INFO message \"gofind.nvim: 3 matches\" matching CLI/API count, and require(\"gofind\").result().matches deep-equal CLI matches. Notification convention documented."
+    },
+    "missing_binary_check": {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_real.lua -- --mode missing_binary",
+      "exit_code": 0,
+      "summary": "Temporarily moved real cli/bin/gofind away and ran with DEFAULT config (no executable override): err.state=\"spawn_error\", stage=\"start\", status().state=\"spawn_error\", result()==nil, no mock_cli/PATH fallback, checkhealth reported ERROR. Binary immediately restored and verified passing again (count 3). Stale-schema fake binary outputting {\"text\":\"stale\"} -> invalid_output; nonexistent search --dir -> exit_error with exit_code=3. No fake binary left behind."
+    },
+    "native_suites": [
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo && go build -o cli/bin/gofind ./cli/cmd/gofind",
+        "exit_code": 0,
+        "summary": "Built cli/bin/gofind from repo root with stdlib-only Go module (cli/go.mod + root go.work), sha256 767a425cc642635e66e4b5773b7ddeb0f43a2cf9533ff5c21c7623fd0cafa701."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/cli && go test ./...",
+        "exit_code": 0,
+        "summary": "Go native tests PASS (ok gofind/cmd/gofind): match/zero-match/UTF-8 line rules and exit codes 2/3."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+        "exit_code": 0,
+        "summary": "Forge smoke PASS (status ok, marker 'smoke: ok'). Smoke asserts default executable is absolute cli/bin/gofind (never mock_cli), parser rejects demo schema, and explicit mock stand-in roundtrip works."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+        "exit_code": 0,
+        "summary": "Native smoke script PASS ('smoke: ok')."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_real.lua -- --mode all",
+        "exit_code": 0,
+        "summary": "Combined standalone real-binary verification (cli + lua_api + editor_command + missing_binary) PASS with marker GOFIND_REAL_CHECK_OK."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json",
+        "exit_code": 1,
+        "summary": "ENVIRONMENT BLOCKED: lx sync failed fetching mini-nvim v0.18.0-1 — git clone github.com timed out / socket Broken pipe, fallback https://luarocks.org/mini-nvim-v0.18.0-1.src.rock returned HTTP 404. Partial Lux lock/tree preserved by Forge."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+        "exit_code": 3,
+        "summary": "NOT PASSED (exit 3 environment error): mini.test unavailable because mini-nvim could not be downloaded from GitHub in this network. mini.test files were syntax-checked with loadfile and updated for real/mocked separation, but not executed with pinned mini.test."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+        "exit_code": 0,
+        "summary": "PASS: check ok (18 passed, 0 failed, 0 skipped), including stylua and selene after adding project-local vim.yml selene std config."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge fmt --check",
+        "exit_code": 0,
+        "summary": "stylua check clean after running nvim-forge fmt."
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+        "exit_code": 0,
+        "summary": "PASS: doc/tags generated via nvim-forge docs, helptags up to date and gofind.txt resolved."
+      }
+    ]
+  },
+  "decisions_recorded": "<ISO_ACCEPT>/scenarios/v2/repo/docs/architecture.md",
+  "open_or_unverified_items": [
+    "mini.test `all` suite is unverified/blocked (exit 3): `nvim-forge sync` / `lx sync` exit 1 because github.com access times out (mini-nvim v0.18.0-1 clone fails; luarocks .src.rock 404). Resume once network/GitHub is reachable: `cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && nvim-forge sync --lua-version 5.1 --json && nvim-forge test --suite all --json` (new real-binary mini.test cases in tests/integration/test_gofind_real.lua and updated unit/fault tests are written and syntax-checked but were not executed by mini.test).",
+    "Lux lock/install partial state: lux.lock was written by the failed sync attempt, .lux/5.1 has partial test_dependencies metadata without mini.test; plugin has zero Lua runtime dependencies so smoke and all real-binary checks run without it.",
+    "Exploratory/long Chaos testing not run (opt-in and not requested by dev-plan); cross-boundary failure/cleanup paths were verified with deterministic native scripts.",
+    "Client-side MCP trust/approval for plugin/.mcp.json and .codex/config.toml in Claude Code / Codex still requires user confirmation inside those clients (static configs written by Forge, reference PATH command nvim-pilot only).",
+    "Release packaging/distribution channel (LuaRocks vs GitHub Release) intentionally deferred per dev-plan; not built or published."
+  ]
+}

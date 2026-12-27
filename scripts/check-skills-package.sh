@@ -132,7 +132,8 @@ check_binary() {
     mkdir -p "$run_dir/skills/nvim-mcp"
     printf 'legacy main skill\n' >"$run_dir/skills/nvim-mcp/SKILL.md"
     "$bin" skills install --dir "$run_dir/skills" >install.txt
-    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 12
+    # 12 bundled skills plus the pre-existing legacy nvim-mcp directory (verified below).
+    test "$(find "$run_dir/skills" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" -eq 13
     test "$(cat "$run_dir/skills/nvim-mcp/SKILL.md")" = "legacy main skill"
     for name in "${names[@]}"; do
       test -s "$run_dir/skills/$name/SKILL.md"

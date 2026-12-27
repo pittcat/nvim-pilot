@@ -1,0 +1,209 @@
+{
+  "commands": [
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "skills",
+        "install",
+        "nvim-forge",
+        "--dir",
+        "<ISO_ACCEPT>/v10-outside/rust skills"
+      ],
+      "exit": 0,
+      "stdout_tail": "md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/development.md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/mcp-integration.md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/project-layout.md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/release.md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/templates.md\ncreated  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/testing.md\nresult: 10 created, 0 replaced, 0 skipped\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "skills",
+        "install",
+        "nvim-forge",
+        "--dir",
+        "<ISO_ACCEPT>/v10-outside/rust skills"
+      ],
+      "exit": 1,
+      "stdout_tail": "<ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/development.md\nskip      <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/mcp-integration.md\nskip      <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/project-layout.md\nskip      <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/release.md\nskip      <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/templates.md\nskip      <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/testing.md\nsummary: 0 create, 0 replace, 9 skip, 1 conflict\n",
+      "stderr_tail": "Error: conflicting files under '<ISO_ACCEPT>/v10-outside/rust skills': [\"<ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/composition.md\"]; pass --force to replace selected files\n"
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "skills",
+        "install",
+        "nvim-forge",
+        "--dir",
+        "<ISO_ACCEPT>/v10-outside/rust skills",
+        "--force"
+      ],
+      "exit": 0,
+      "stdout_tail": ".md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/development.md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/mcp-integration.md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/project-layout.md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/release.md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/templates.md\nskipped  <ISO_ACCEPT>/v10-outside/rust skills/nvim-forge/references/testing.md\nresult: 0 created, 1 replaced, 9 skipped\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "new",
+        "v10-cli.nvim",
+        "--template",
+        "cli",
+        "--path",
+        "<ISO_ACCEPT>/v10-outside/proj",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout_tail": "/forge-comp-accept/v10-outside/proj/v10-cli.nvim\",\"template\":\"cli\",\"variant\":null},\"diagnostics\":[],\"error\":null,\"message\":\"Created project v10-cli.nvim at /private<ISO_ACCEPT>/v10-outside/proj/v10-cli.nvim\\nnamespace: v10_cli | command: :V10CliStatus | rock: v10-cli | entry: v10_cli\\nfiles: 37\\nMCP configs/skills installed; client trust confirmation is still required.\\nNext: run `lx sync --lua-version 5.1` to create lux.lock and the .lux tree, then `nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke`.\",\"schema_version\":\"nvim-forge/v1\",\"status\":\"ok\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "new",
+        "v10-cli-nomcp.nvim",
+        "--template",
+        "cli",
+        "--path",
+        "<ISO_ACCEPT>/v10-outside/proj",
+        "--no-mcp",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout_tail": "e-comp-accept/v10-outside/proj/v10-cli-nomcp.nvim\",\"template\":\"cli\",\"variant\":null},\"diagnostics\":[],\"error\":null,\"message\":\"Created project v10-cli-nomcp.nvim at /private<ISO_ACCEPT>/v10-outside/proj/v10-cli-nomcp.nvim\\nnamespace: v10_cli_nomcp | command: :V10CliNomcpStatus | rock: v10-cli-nomcp | entry: v10_cli_nomcp\\nfiles: 37\\nMCP configs/skills skipped (--no-mcp).\\nNext: run `lx sync --lua-version 5.1` to create lux.lock and the .lux tree, then `nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke`.\",\"schema_version\":\"nvim-forge/v1\",\"status\":\"ok\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+        "skill",
+        "install",
+        "--target-dir",
+        "<ISO_ACCEPT>/v10-outside/py skills",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout_tail": "ces/templates.md\", \"status\": \"create\"}, {\"path\": \"references/testing.md\", \"status\": \"create\"}], \"counts\": {\"create\": 10, \"update\": 0, \"unchanged\": 0}, \"manifest_action\": \"create\", \"conflicts\": [], \"preserved_extra_files\": [], \"has_changes\": true}, \"skill_dir\": \"<ISO_ACCEPT>/v10-outside/py skills/nvim-forge\", \"manifest\": \"<ISO_ACCEPT>/v10-outside/py skills/nvim-forge/.nvim-forge-manifest.json\", \"global_skills_modified\": false}, \"diagnostics\": [], \"message\": \"skill nvim-forge 0.1.0 installed to <ISO_ACCEPT>/v10-outside/py skills/nvim-forge (10 created, 0 updated)\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+        "skill",
+        "uninstall",
+        "--target-dir",
+        "<ISO_ACCEPT>/v10-outside/py skills",
+        "--json"
+      ],
+      "exit": 0,
+      "stdout_tail": "emoved\", \"removed_files\": [\"SKILL.md\", \"references/cli.md\", \"references/composition.md\", \"references/dependencies.md\", \"references/development.md\", \"references/mcp-integration.md\", \"references/project-layout.md\", \"references/release.md\", \"references/templates.md\", \"references/testing.md\"], \"kept_modified\": [], \"kept_untracked\": [], \"manifest_removed\": true, \"skill_dir\": \"<ISO_ACCEPT>/v10-outside/py skills/nvim-forge\"}, \"diagnostics\": [], \"message\": \"skill nvim-forge uninstalled from <ISO_ACCEPT>/v10-outside/py skills: 10 file(s) removed, 0 modified kept, 0 untracked kept\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "lx",
+        "sync",
+        "--lua-version",
+        "5.1"
+      ],
+      "exit": 0,
+      "stdout_tail": "+ mini-nvim v0.18.0-1\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "nvim",
+        "--headless",
+        "--clean",
+        "-u",
+        "tests/minimal_init.lua",
+        "-l",
+        "scripts/test.lua",
+        "--suite",
+        "smoke"
+      ],
+      "exit": 0,
+      "stdout_tail": "smoke: ok\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "nvim",
+        "--headless",
+        "--clean",
+        "-u",
+        "tests/minimal_init.lua",
+        "-l",
+        "scripts/test.lua",
+        "--suite",
+        "all"
+      ],
+      "exit": 0,
+      "stdout_tail": "\u001b[1mTotal number of cases:\u001b[0m 21\n\u001b[1mTotal number of groups:\u001b[0m 2\n\ntests/unit/test_runner.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/integration/test_cli.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\n\n\u001b[1mFails (0) and Notes (0)\u001b[0m\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "lx",
+        "sync",
+        "--lua-version",
+        "5.1"
+      ],
+      "exit": 0,
+      "stdout_tail": "+ mini-nvim v0.18.0-1\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "nvim",
+        "--headless",
+        "--clean",
+        "-u",
+        "tests/minimal_init.lua",
+        "-l",
+        "scripts/test.lua",
+        "--suite",
+        "smoke"
+      ],
+      "exit": 0,
+      "stdout_tail": "smoke: ok\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "nvim",
+        "--headless",
+        "--clean",
+        "-u",
+        "tests/minimal_init.lua",
+        "-l",
+        "scripts/test.lua",
+        "--suite",
+        "all"
+      ],
+      "exit": 0,
+      "stdout_tail": "\u001b[1mTotal number of cases:\u001b[0m 21\n\u001b[1mTotal number of groups:\u001b[0m 2\n\ntests/unit/test_runner.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/integration/test_cli.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\n\n\u001b[1mFails (0) and Notes (0)\u001b[0m\n",
+      "stderr_tail": ""
+    },
+    {
+      "argv": [
+        "<REPO_WORKTREE>/target/debug/nvim-pilot",
+        "--help"
+      ],
+      "exit": 0,
+      "stdout_tail": "'auto', or specific target (TCP address/socket path)\n\n      --allow-prompt-auto-dismiss\n          Locally allow guarded automatic dismissal of confirmed hit-enter prompts (still requires the opt-in interaction=auto_dismiss request and a local target plugin grant; disabled by default). Also read from NVIM_PILOT_PROMPT_AUTO_DISMISS=1\n\n      --tool-group <TOOL_GROUP>\n          Restrict tool discovery and direct calls to a named tool group (supported: diagnostics). Repeat or comma-separate values\n\n  -h, --help\n          Print help (see a summary with '-h')\n\n  -V, --version\n          Print version\n",
+      "stderr_tail": ""
+    }
+  ],
+  "checks": {
+    "rust_refs_resolvable": [
+      true,
+      []
+    ],
+    "plain_install_conflict_preserves_user_edits": true,
+    "force_upgrade_restores_managed_keeps_extra_user_file": true,
+    "global_skill_not_copied_into_project": true,
+    "global_skill_removed": true,
+    "project_builds_and_tests_after_global_removal_without_forge_path": true,
+    "template_ids_and_defaults_unchanged": true
+  },
+  "all_passed": true
+}

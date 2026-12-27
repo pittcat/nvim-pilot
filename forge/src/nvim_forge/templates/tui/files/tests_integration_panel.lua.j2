@@ -318,14 +318,12 @@ T["close restores focus, cursor and input to the source window"] = function()
   )
   expect.equality(child.api.nvim_win_is_valid(setup.panel_win), false)
   expect.equality(child.api.nvim_buf_is_valid(setup.panel_buf), false)
-  local restored_cursor = child.lua_get(([[vim.api.nvim_win_get_cursor(%d)]]):format(setup.source_win))
+  local restored_cursor =
+    child.lua_get(([[vim.api.nvim_win_get_cursor(%d)]]):format(setup.source_win))
   expect.equality(restored_cursor[1], setup.cursor[1])
   expect.equality(restored_cursor[2], setup.cursor[2])
   expect.equality(child.lua_get("#vim.api.nvim_list_wins()"), 2)
-  expect.equality(
-    child.lua_get(("vim.api.nvim_win_is_valid(%d)"):format(setup.other_win)),
-    true
-  )
+  expect.equality(child.lua_get(("vim.api.nvim_win_is_valid(%d)"):format(setup.other_win)), true)
 
   child.type_keys("i")
   child.type_keys("FOCUS-RESTORED")
@@ -337,10 +335,7 @@ T["close restores focus, cursor and input to the source window"] = function()
     true
   )
   expect.equality(buffer_text(setup.other_buf), "OTHER-SENTINEL")
-  expect.equality(
-    buffer_text(setup.source_buf):find("OTHER-SENTINEL", 1, true),
-    nil
-  )
+  expect.equality(buffer_text(setup.source_buf):find("OTHER-SENTINEL", 1, true), nil)
 end
 
 T["force close followed by immediate reopen keeps the new panel active"] = function()

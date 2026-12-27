@@ -378,22 +378,11 @@ def test_missing_nvim_pilot_precheck_blocks_default_new(
     assert not (tmp_path / "needsmcp.nvim" / ".mcp.json").exists()
 
 
-@pytest.mark.parametrize(
-    ("template_id", "scenario"),
-    [
-        ("basic", None),
-        ("library", None),
-        ("tui", "tests/scenarios/panel.md"),
-        ("agent", "tests/scenarios/stream.md"),
-        ("rpc", None),
-        ("cli", None),
-    ],
-)
+@pytest.mark.parametrize("template_id", ["basic", "library", "tui", "agent", "rpc", "cli"])
 def test_generated_guidance_needs_no_optional_tools(
     tmp_path: Path,
     tool_paths: dict[str, str],
     template_id: str,
-    scenario: str | None,
 ) -> None:
     empty_bin = tmp_path / f"no-optional-tools-{template_id}"
     empty_bin.mkdir()
@@ -418,10 +407,17 @@ def test_generated_guidance_needs_no_optional_tools(
     assert "scripts/dev.lua" in agents
     assert "agent-tty" not in (project / "lux.toml").read_text(encoding="utf-8")
     assert not (project / ".mcp.json").exists()
-    if scenario is None:
-        assert not (project / "tests" / "scenarios").exists()
-        assert "tests/scenarios/" not in agents
-    else:
+    for rel in ("tests/scenarios/chaos.md", "tests/scenarios/chaos.json"):
+        assert (project / rel).is_file(), rel
+    assert "tests/scenarios/" in agents or "tests/scenarios/" in testing
+    scenario = (
+        "tests/scenarios/panel.md"
+        if template_id == "tui"
+        else "tests/scenarios/stream.md"
+        if template_id == "agent"
+        else None
+    )
+    if scenario is not None:
         scenario_file = project / scenario
         assert scenario_file.is_file()
         scenario_text = scenario_file.read_text(encoding="utf-8")

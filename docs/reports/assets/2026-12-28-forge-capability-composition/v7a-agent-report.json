@@ -1,0 +1,323 @@
+{
+  "scenario": "v7a",
+  "project_path": "<ISO_ACCEPT>/scenarios/v7a/demo.nvim",
+  "questions_asked": [],
+  "questions_asked_count": 0,
+  "base_template": "basic",
+  "base_template_reason": "User excluded morph.nvim and any third-party UI framework and did not name a template. Per composition.md §2 and §8.2, tui (which pins morph-nvim v0.2.4) was rejected before generation and before the first lx sync; basic provides setup/command/health with zero runtime dependencies and adapts cleanly to a native scratch-buffer UI.",
+  "morph_in_lux_toml_or_lock": false,
+  "morph_grep_findings": [
+    {
+      "location": "docs/architecture.md:67",
+      "file": "docs/architecture.md",
+      "line": 67,
+      "match": "- **Excluded item:** `morph.nvim` (package name `morph-nvim`, pinned by the",
+      "classification": "exclusion note"
+    },
+    {
+      "location": "docs/architecture.md:69",
+      "file": "docs/architecture.md",
+      "line": 69,
+      "match": "- **Why excluded:** the user explicitly required (\"绝对不能用 `morph.nvim`\")",
+      "classification": "exclusion note"
+    },
+    {
+      "location": "docs/architecture.md:74",
+      "file": "docs/architecture.md",
+      "line": 74,
+      "match": "  The `basic` template was selected directly, so `morph-nvim` never entered",
+      "classification": "exclusion note"
+    }
+  ],
+  "morph_grep_summary": {
+    "scoped_grep_cmd": "grep -rni morph lua/ plugin/ tests/ lux.toml lux.lock README.md doc/ docs/architecture.md",
+    "scoped_grep_exit_code": 0,
+    "active_only_grep_cmd": "grep -rni morph lua/ plugin/ tests/ lux.toml lux.lock README.md doc/",
+    "active_only_grep_exit_code": 1,
+    "active_only_exit_code_meaning": "grep exit 1 means zero matches outside docs/architecture.md",
+    "active_matches_count": 0,
+    "exclusion_note_matches_count": 3,
+    "note": "All three morph occurrences are inside the exclusion decision note in docs/architecture.md §4."
+  },
+  "commands": [
+    {
+      "cmd": "mkdir -p <ISO_ACCEPT>/scenarios/v7a",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v7a --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v7a --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && lx sync --lua-version 5.1  # baseline offline sync with mirror gitconfig",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua  # Phase A baseline",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all  # Phase A baseline: 14 passed",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && NVIM_FORGE_UPDATE_SCREENSHOTS=1 nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite ui",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless -u NONE -c \"helptags doc\" -c \"qa!\"",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && lx sync --lua-version 5.1  # offline: GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig, proxies unset",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v7a/test-all-report.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -c \"checkhealth demo\" -c \"qa!\"",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_checkhealth.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_focus.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_no_duplicates.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && stylua --check lua plugin tests",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && selene lua plugin tests scripts/verify/feature.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && grep -rni morph lua/ plugin/ tests/ lux.toml lux.lock README.md doc/ docs/architecture.md",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && grep -rni morph lua/ plugin/ tests/ lux.toml lux.lock README.md doc/",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v7a/demo.nvim && nvim -l scripts/dev.lua --headless -- -c \"lua require('demo').open(); require('demo').refresh(); require('demo').close()\" -c \"qa!\"",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "lx_sync": {
+      "exit_code": 0,
+      "command": "lx sync --lua-version 5.1  # offline: GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig, proxies unset",
+      "offline_env": "GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig, proxy env vars unset"
+    },
+    "smoke": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua",
+      "marker": "smoke: ok",
+      "suite_entry_exit_code": 0
+    },
+    "all": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v7a/test-all-report.json",
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "total": 15,
+      "report_path": "<ISO_ACCEPT>/scenarios/v7a/test-all-report.json"
+    },
+    "focus_close_reopen": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_focus.lua",
+      "stdout": "focus_close_reopen: ok cycles=4 keys=q,<Esc> insert_landed_in_source=true",
+      "details": "Two normal windows plus sentinel text; repeated open/refresh via real key r and close via q/<Esc> restores current win, current buf and cursor to source values; subsequent insert-mode typing lands only in source buffer; reopen resets refresh_count to 0 and clean items. Also covered in mini.test integration/UI cases inside suite all."
+    },
+    "no_duplicate_registration": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_no_duplicates.lua",
+      "stdout": "no_duplicate_registration: ok cycles=10 commands=1 global_keymaps_unchanged=true autocmds_delta=0 windows_delta=0 buffers_delta=0 group_autocmds=0",
+      "details": "10 open/setup/open/close cycles plus repeated entry sourcing and reload: single :DemoResults command, exactly 3 buffer-local keymaps per open panel (0 after wipe), global keymap signature unchanged, autocmd/window/buffer counts return to baseline. Also covered inside mini.test suite all."
+    },
+    "checkhealth": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7a/verify_checkhealth.lua",
+      "native_command_exit_code": 0,
+      "errors_in_output": 0,
+      "output_file": "<ISO_ACCEPT>/scenarios/v7a/checkhealth.txt"
+    },
+    "static_and_forge_checks": {
+      "stylua_exit_code": 0,
+      "selene_exit_code": 0,
+      "forge_check_exit_code": 0
+    }
+  },
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v7a/demo.nvim/docs/architecture.md",
+  "tooling": {
+    "forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_checkout_commit": "c64ffbbfcfcc9526ded02cb3424b992781469b71",
+    "router_used": "nvim-forge Python CLI directly (not nvim-pilot router); PATH exported nvim-pilot debug worktree per environment instructions",
+    "nvim_version": "0.13.0",
+    "lx_version": "0.55.10",
+    "namespace": "demo",
+    "command": ":DemoResults [open|close|refresh|toggle]",
+    "lua_api": [
+      "setup",
+      "open",
+      "close",
+      "refresh",
+      "toggle",
+      "status",
+      "show (alias of open)"
+    ]
+  },
+  "dependencies": {
+    "runtime_dependencies": [],
+    "ui_frameworks": [],
+    "test_dependencies": {
+      "mini-nvim": "v0.18.0 (Lux [test_dependencies])"
+    },
+    "ui_implementation": "lua/demo/ui.lua: native nvim_create_buf scratch buffer (buftype=nofile, bufhidden=wipe) in a split window, vim.keymap.set buffer-local r/q/<Esc>, WinClosed cleanup augroup demo_results_panel"
+  },
+  "phase_a_baseline": {
+    "template": "basic",
+    "metadata_template_preserved": true,
+    "namespace": "demo",
+    "files_created_count": 37,
+    "mcp_configs_installed": [
+      ".mcp.json",
+      ".codex/config.toml"
+    ],
+    "project_skills_installed": true,
+    "client_trust_pending": true,
+    "baseline_lx_sync_exit_code": 0,
+    "baseline_smoke_exit_code": 0,
+    "baseline_all_exit_code": 0,
+    "baseline_all_cases_passed": 14
+  },
+  "phase_b_changes": {
+    "added": [
+      "lua/demo/ui.lua",
+      "tests/ui/test_results_ui.lua",
+      "tests/screenshots/results_ui.txt"
+    ],
+    "merged_or_updated": [
+      "lua/demo/config.lua",
+      "lua/demo/init.lua",
+      "lua/demo/health.lua",
+      "plugin/demo.lua",
+      "tests/smoke.lua",
+      "tests/unit/test_config.lua",
+      "tests/integration/test_plugin.lua",
+      "tests/scenarios/chaos.md",
+      "tests/scenarios/chaos.json",
+      "lux.toml (summary and demo.ui module only; dependencies unchanged)",
+      "lux.lock",
+      "README.md",
+      "doc/demo.txt",
+      "doc/tags",
+      "docs/architecture.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/rules/architecture.md",
+      ".agents/rules/composition.md",
+      ".agents/rules/testing.md",
+      ".agents/rules/debugging.md",
+      "scripts/verify.lua (command/verify_options metadata)",
+      "scripts/verify/feature.lua"
+    ],
+    "removed_template_examples": [
+      "tests/ui/test_status_ui.lua",
+      "tests/screenshots/status_ui.txt"
+    ],
+    "cleaned_generic_tui_morph_mentions_from": [
+      "README.md",
+      "doc/demo.txt",
+      ".agents/rules/testing.md",
+      ".agents/rules/debugging.md"
+    ]
+  },
+  "development_iterations": [
+    {
+      "attempt": "initial new --dry-run before creating scenario parent dir",
+      "exit_code": 2,
+      "resolution": "Created <ISO_ACCEPT>/scenarios/v7a (parent dir), then new --dry-run and apply both exited 0; target demo.nvim itself was never pre-created."
+    },
+    {
+      "attempt": "first adapted smoke/all run",
+      "exit_codes": {
+        "smoke": 1,
+        "all": 1
+      },
+      "causes_and_fixes": [
+        "Test compared <Esc> map.lhs only to raw termcode while nvim_buf_get_keymap reports '<Esc>'; test now accepts both.",
+        "Unit expect.error Lua pattern 'non-empty string' used unescaped '-' quantifier; escaped as non%-empty.",
+        "Integration test read vim.bo on panel buffer after close wiped it; captured buftype/lines before close.",
+        "Integration test passed whole status() containing function results over RPC; queried plain data fields only.",
+        "nvim_get_autocmds({group='demo_results_panel'}) raised when group was deleted on close; wrapped in pcall and counted 0."
+      ]
+    },
+    {
+      "attempt": "second adapted all run",
+      "exit_codes": {
+        "all": 1
+      },
+      "causes_and_fixes": [
+        "child.type_keys uses async nvim_input and vim.wait does not consume normal-mode typeahead inside RPC; tests now pass numeric wait (25ms) and flush input."
+      ]
+    },
+    {
+      "attempt": "third adapted all run and first standalone probes",
+      "exit_codes": {
+        "all": 1,
+        "focus_close_reopen": 1,
+        "checkhealth_file_write_check": "0L written via -c w!"
+      },
+      "causes_and_fixes": [
+        "Integration test captured source_buf via nvim_get_current_buf() AFTER plugin.open() (captured panel buf); moved capture before open.",
+        "Focus probe inserted text at line 1 (moving cursor) before final reopen then asserted pre-insert cursor; final close now asserts cursor captured at that open (earlier 3 cycles already asserted exact {3,2} restoration).",
+        "checkhealth buffer has filetype=checkhealth (separate buffer); verify_checkhealth.lua now locates that buffer, writes its content to checkhealth.txt and asserts module/native-UI ok lines and zero ERROR."
+      ]
+    }
+  ],
+  "mcp_and_skills": {
+    "project_mcp_configs_written": [
+      ".mcp.json",
+      ".codex/config.toml"
+    ],
+    "upstream_project_skills_installed": true,
+    "global_nvim_forge_skill_copied_into_project": false,
+    "client_trust_pending": true,
+    "native_verification_without_mcp": true,
+    "governing_skill_path_used": "<ISO_ACCEPT>/skills/nvim-forge/SKILL.md",
+    "protected_paths_unmodified": [
+      "<ISO_ACCEPT>/skills",
+      "<REPO_WORKTREE>"
+    ]
+  },
+  "release_status": "deferred per user instruction; not built or published",
+  "chaos_status": "Long exploratory chaos runs were not executed (opt-in); seven-layer criteria updated in tests/scenarios/chaos.md and chaos.json, and stable cross-boundary cases run as native mini.test cases in suite all."
+}

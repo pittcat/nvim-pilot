@@ -1,0 +1,1059 @@
+{
+  "schema_version": "v8b.agent-report/v1",
+  "generated_at": "2026-12-28T01:25:40.575271+08:00",
+  "project_root": "<ISO_ACCEPT>/scenarios/v8b/finder.nvim",
+  "questions_asked": [],
+  "questions_asked_basis": "非交互会话；用户在需求中已授权默认本地真实可执行测试脚本并指定 tui 方向，任务执行约束明确指定 tui 基模板、命名空间 finder、单入口 config.lua 与本地 --sleep-ms 测试脚本。无改变交付边界的阻塞问题（composition.md §1.3），因此未提问。",
+  "base_template": "tui",
+  "namespace": "finder",
+  "command_name": "FinderStatus",
+  "composition_pattern": "composition.md §7.2 cli + tui（tui 基模板 + 合并 cli one-shot runner 模式）",
+  "forge": {
+    "cli_path": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "cli_version": "nvim-forge 0.1.0",
+    "forge_commit": "c64ffbbfcfcc9526ded02cb3424b992781469b71",
+    "used_router_for_generation": false,
+    "router_smoke_checked_via_pilot": true,
+    "pilot_binary": "<REPO_WORKTREE>/target/debug/nvim-pilot",
+    "mcp_configs_and_skills_written": true,
+    "mcp_client_trust_pending": true,
+    "mcp_client_trust_note": ".mcp.json 与 .codex/config.toml 及项目级 skills 已生成；客户端信任/连接未在此会话中确认，原生测试不依赖 MCP。"
+  },
+  "phase_a": {
+    "method": "new（目标目录不存在，父目录非 Git 仓库；dry-run status ok 后 apply；reference cli 项目渲染到独立临时目录，从未对同一目标运行第二个模板 init）",
+    "template": "tui",
+    "dry_run_exit_code": 0,
+    "apply_exit_code": 0,
+    "conflicts": [],
+    "names": {
+      "project_name": "finder.nvim",
+      "namespace": "finder",
+      "command_name": "FinderStatus",
+      "rock_package": "finder"
+    },
+    "files_created": 39,
+    "preserved_files": [],
+    "migration_differences": [],
+    "baseline": {
+      "lx_sync_exit_code": 0,
+      "smoke_exit_code": 0,
+      "all_exit_code": 0,
+      "all_passed": 14,
+      "all_failed": 0,
+      "all_skipped": 0
+    }
+  },
+  "phase_b": {
+    "files_added": [
+      "lua/finder/runner.lua",
+      "tests/support/finder_stand_in.lua",
+      "tests/support/signal_fixture.sh",
+      "tests/unit/test_runner.lua",
+      "tests/integration/test_process_cleanup.lua",
+      "tests/integration/test_contract.lua"
+    ],
+    "files_merged_or_replaced": [
+      "lua/finder/config.lua",
+      "lua/finder/panel.lua",
+      "lua/finder/init.lua",
+      "lua/finder/health.lua",
+      "plugin/finder.lua",
+      "lux.toml",
+      "tests/smoke.lua",
+      "tests/unit/test_config.lua",
+      "tests/integration/test_panel.lua",
+      "tests/ui/test_panel_ui.lua",
+      "tests/screenshots/panel_ui.txt",
+      "scripts/verify.lua",
+      "scripts/verify/feature.lua",
+      "README.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/rules/architecture.md",
+      ".agents/rules/testing.md",
+      ".agents/rules/neovim-api.md",
+      "docs/architecture.md",
+      "doc/finder.txt",
+      "doc/tags",
+      "tests/scenarios/panel.md",
+      "tests/scenarios/chaos.md",
+      "tests/scenarios/chaos.json"
+    ],
+    "dependencies_added_to_lux": [],
+    "lux_runtime_deps": [
+      "morph-nvim v0.2.4 (Git only, unchanged)"
+    ],
+    "lux_test_deps": [
+      "mini-nvim v0.18.0 (unchanged)"
+    ],
+    "lux_build_modules_added": [
+      "finder.runner"
+    ],
+    "exclusions_applied": [],
+    "mock_cli_preserved_purpose": "目标 tui 基项目不含 scripts/mock_cli.lua；未复制也未改写其用途。本地测试替身均放在 tests/support/ 并显式标注为 stand-in。",
+    "artifact_paths_and_identity": {
+      "default_test_stand_in_script": "<ISO_ACCEPT>/scenarios/v8b/finder.nvim/tests/support/finder_stand_in.lua",
+      "signal_test_stand_in_script": "<ISO_ACCEPT>/scenarios/v8b/finder.nvim/tests/support/signal_fixture.sh",
+      "default_executable": "vim.v.progpath (resolved Neovim nvim v0.13.0 binary)",
+      "default_args_template": [
+        "--headless",
+        "-u",
+        "NONE",
+        "-i",
+        "NONE",
+        "-l",
+        "<project>/tests/support/finder_stand_in.lua"
+      ],
+      "build_command_for_stand_in": null,
+      "build_command_note": "Lua 脚本测试替身无需编译构建（直接由 nvim -l 执行；signal_fixture.sh 已 chmod 755）。",
+      "stand_in_sha256": {
+        "tests/support/finder_stand_in.lua": "e48f1c74b9b006240779d12517d428bd3941e8b6ab0512c7213d63748728d644",
+        "tests/support/signal_fixture.sh": "1c0596bd29cd87f69ef7c6c1464fb1a71dac058e7bd7e2132ca7a79e75e4e7ef"
+      },
+      "neovim_version_verified": "NVIM v0.13.0 (LuaJIT 2.1)",
+      "lx_version": "lux-cli 0.55.10"
+    }
+  },
+  "commands": [
+    {
+      "cmd": "nvim-forge --version",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge templates --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new finder.nvim --template tui --path <ISO_ACCEPT>/scenarios/v8b --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new finder.nvim --template cli --path <ISO_ACCEPT>/work/v8b-cli-ref --no-mcp --json (reference render outside target)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new finder.nvim --template tui --path <ISO_ACCEPT>/scenarios/v8b --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "lx sync --lua-version 5.1 (baseline offline mirror env)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke (baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <baseline-all.json> (baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy lx sync --lua-version 5.1",
+      "exit_code": 0
+    },
+    {
+      "cmd": "env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim -l scripts/dev.lua --headless",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless -u NONE -i NONE -l tests/support/finder_stand_in.lua \"alpha beta 中文 🚀\"",
+      "exit_code": 0
+    },
+    {
+      "cmd": "./tests/support/signal_fixture.sh --sleep-ms 10 \"signal direct\"",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge init --path <target> --template tui --dry-run --json (rerun 1)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge init --path <target> --template tui --dry-run --json (rerun 2)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l neovim_rerun_setup.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <scenario-replay.lua> (real type_keys and current screen)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <report.json>",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge test --suite all --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "stylua lua plugin tests scripts",
+      "exit_code": 0
+    },
+    {
+      "cmd": "stylua --check lua plugin tests scripts",
+      "exit_code": 0
+    },
+    {
+      "cmd": "selene lua plugin tests scripts",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge docs",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge check --json",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "lx_sync": {
+      "command": "env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy lx sync --lua-version 5.1 (with GIT_CONFIG_GLOBAL mirror)",
+      "exit_code": 0,
+      "passed": 1,
+      "pass_fail_counts": {
+        "passed": 1,
+        "failed": 0
+      },
+      "note": "已同步或 Already in sync；同时 nvim-forge sync --lua-version 5.1 --json exit_code=0。",
+      "passed_count": 1,
+      "failed_count": 0,
+      "ok": true,
+      "failed": 0
+    },
+    "smoke": {
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "marker": "smoke: ok",
+      "pass_fail_counts": {
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "all": {
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <report.json>",
+      "exit_code": 0,
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "total": 27,
+      "suites": [
+        {
+          "name": "unit",
+          "passed": 9,
+          "total": 9
+        },
+        {
+          "name": "integration",
+          "passed": 15,
+          "total": 15
+        },
+        {
+          "name": "ui",
+          "passed": 3,
+          "total": 3
+        }
+      ],
+      "pass_fail_counts": {
+        "passed": 27,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    "forge_test_smoke": {
+      "exit_code": 0,
+      "status": "ok",
+      "marker": "smoke: ok",
+      "passed": 1,
+      "failed": 0
+    },
+    "forge_test_all": {
+      "exit_code": 0,
+      "status": "ok",
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "total": 27,
+      "fine_grained_cases": true
+    },
+    "pilot_router_test_smoke": {
+      "exit_code": 0,
+      "status": "ok",
+      "marker": "smoke: ok"
+    },
+    "forge_check": {
+      "exit_code": 0,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    "forge_docs": {
+      "generate_exit_code": 0,
+      "docs_check_exit_code": 0,
+      "result": "pass"
+    },
+    "format_lint": {
+      "stylua_format_exit_code": 0,
+      "stylua_check_exit_code": 0,
+      "selene_exit_code": 0,
+      "selene_errors": 0,
+      "selene_warnings": 0
+    },
+    "component_self_tests": {
+      "group": 1,
+      "status": "verified",
+      "details": "mini.test unit (9 cases) + runner/lifecycle suites; direct terminal runs of tests/support/finder_stand_in.lua (\"alpha beta 中文 🚀\" -> exit 0, JSON 2 items) and tests/support/signal_fixture.sh (--sleep-ms 10 -> exit 0 JSON) succeeded with rc=0. Lua stand-in has no separate compiler test toolchain.",
+      "cases": [
+        {
+          "file": "tests/unit/test_config.lua",
+          "name": "defaults are complete and point to the labelled local stand-in",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "runner classifies exit_error, invalid_output and timeout states",
+          "result": "passed"
+        }
+      ],
+      "native_mini_test_suite_passed": 27,
+      "native_mini_test_suite_failed": 0
+    },
+    "cross_component_contract_tests": {
+      "group": 2,
+      "status": "verified",
+      "note": "默认外部后端是明确标注的本地脚本替身（用户允许）；其真实子进程 stdout JSON 契约在直接终端进程、Lua API 和编辑器命令三层一致性上通过；缺失可执行文件/错误 schema/非零退出负向用例及恢复通过均验证。",
+      "cases": [
+        {
+          "file": "tests/integration/test_contract.lua",
+          "name": "same query/cwd matches across direct terminal CLI, Lua API and editor command",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "runner classifies exit_error, invalid_output and timeout states",
+          "result": "passed"
+        }
+      ]
+    },
+    "user_visible_editor_behavior": {
+      "group": 3,
+      "status": "verified",
+      "note": "child Neovim 真实 type_keys、当前 screen 与参考截图断言；另在 mini.test 框架外以全新隔离 child Neovim 回放 tests/scenarios/panel.md 关键步骤 9/9 通过（当前屏幕逐步观察）。",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close with q mapping restores source window, cursor and routes real insert keys only to source",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "open, query input via slash real keys, search trigger key, result lines and close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "panel screen matches idle reference then shows query results and removes them on close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "slash prompt and CR keys update current screen with real typed query",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "shrunk screen stays in bounds and reopen resets to clean initial state",
+          "result": "passed"
+        }
+      ]
+    },
+    "scenario_replay": {
+      "status": "pass",
+      "exit_code": 0,
+      "passed_steps": 9,
+      "failed_steps": 0,
+      "steps": [
+        {
+          "detail": "screen contains idle markers",
+          "name": "open via typed :FinderStatus shows idle panel on current screen",
+          "pass": true
+        },
+        {
+          "detail": "query and match rows visible",
+          "name": "slash prompt real typed query renders results on current screen",
+          "pass": true
+        },
+        {
+          "detail": "rerun success",
+          "name": "r rerun key re-renders current query results",
+          "pass": true
+        },
+        {
+          "detail": "running seen, cancelled on screen, PID dead",
+          "name": "slow run cancelled via c shows cancelled and child PID exits",
+          "pass": true
+        },
+        {
+          "detail": "after cancel ok items only",
+          "name": "new query after cancel shows only new results",
+          "pass": true
+        },
+        {
+          "detail": "cur_win=1000 cursor={ 2, 4 }",
+          "name": "q closes panel and restores source window/cursor",
+          "pass": true
+        },
+        {
+          "detail": "source typed, other unchanged",
+          "name": "insert typing after close lands only in source buffer",
+          "pass": true
+        },
+        {
+          "detail": "clean reopen on screen",
+          "name": "reopen via typed :FinderStatus shows clean idle initial state",
+          "pass": true
+        },
+        {
+          "detail": "child stopped via :qa!",
+          "name": "child Neovim exited normally with no residual process",
+          "pass": true
+        }
+      ],
+      "automation_note": "mini.test child Neovim 的 nvim_input(type_keys) 与 get_screenshot() 当前屏幕观测；不是 MCP 终端自动化连接。"
+    },
+    "rerun_idempotency": {
+      "status": "verified",
+      "forge_init_dry_run_twice_exit_codes": [
+        0,
+        0
+      ],
+      "dry_run_files_plan_identical": true,
+      "dry_run_conflicts": [],
+      "dry_run_would_create_count": 0,
+      "dry_run_status_counts": {
+        "preserved": 25,
+        "unchanged": 15
+      },
+      "second_apply_full_tree_digest_identical": true,
+      "git_worktree_diff_after_second_apply_bytes": 0,
+      "repeated_setup_live_neovim_check": "NEOVIM_RERUN_SETUP_OK (config 相同、:FinderStatus 命令数不变、finder_lifecycle autocmd=1)",
+      "lux_toml_unique_check": "morph-nvim 与 mini-nvim 依赖各 1 个；finder.runner 模块条目 1 个（共 5 个模块）",
+      "verified_on_final_deliverable": true
+    },
+    "plugin_manager_verify": {
+      "status": "unverified",
+      "reason": "lazy.nvim 与 vim-plug 的本地路径未在环境中提供；未运行 scripts/verify.lua --manager all，也未运行 remote/git source verify。原生与 Forge 验证均不依赖它们。"
+    },
+    "mcp_terminal_automation": {
+      "status": "unverified",
+      "reason": "未在此会话中通过 MCP 客户端信任与工具连接（生成配置需用户信任确认）；改用原生 mini.test child 屏幕/按键与独立实例回放。"
+    },
+    "late_result_race": {
+      "status": "pass",
+      "cases": [
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "late delivered A callback after supersede and B completion is discarded",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "manual cancel invalidates callback and late completion cannot overwrite cancelled state",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "teardown suppresses late callbacks and repeated teardown is idempotent",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "late slow run A really delivers stdout after fast run B but never overwrites run B",
+          "result": "passed"
+        }
+      ],
+      "proof_notes": [
+        "真实 OS 子进程 A 忽略取消 SIGTERM 后自然跑完睡眠、向 stdout 写入含 A_SLOW_LATE_PAYLOAD 的 JSON 并以 code=0/signal=0 退出（断言 a_stdout 包含 A 标记、a_code==0、a_signal==0，证明 A 迟到负载确已送达，而非未发生就宣称通过）。",
+        "A 的 task.discarded==true、callback_called==false、runner._discarded>=1；panel query/results/state 与 plugin.result() 仍只属于 B，A 子进程 PID 在 OS 层已退出（uv.kill 与 ps -p 双重检查）。",
+        "另外有注入 fake vim.system handle 的单测在 B 完成后手动调用 A 的保存回调并检查 runner 层隔离。"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "failed": false,
+      "passed_cases": 4,
+      "failed_cases": 0,
+      "case_count": 4,
+      "case_names": [
+        "late delivered A callback after supersede and B completion is discarded",
+        "manual cancel invalidates callback and late completion cannot overwrite cancelled state",
+        "teardown suppresses late callbacks and repeated teardown is idempotent",
+        "late slow run A really delivers stdout after fast run B but never overwrites run B"
+      ]
+    },
+    "focus_cursor_restore_and_typed_input": {
+      "status": "pass",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close with q mapping restores source window, cursor and routes real insert keys only to source",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "slash prompt and CR keys update current screen with real typed query",
+          "result": "passed"
+        }
+      ],
+      "proof_notes": [
+        "两个普通窗口 + 哨兵 buffer（vsplit 后恢复源窗口）：q 真实键位映射关闭后 current win == source_win、current buf == source_buf、cursor == {2,3}。",
+        "随后 child.type_keys(\"i\")、标记文本、<Esc> 真实插入，标记只在 source buffer 出现，另一窗口 buffer 仍为原始哨兵行；全局 normal 键位数不变。",
+        "独立实例场景回放亦在当前屏幕上验证了同一流程。"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "failed": false,
+      "passed_cases": 2,
+      "failed_cases": 0,
+      "case_count": 2,
+      "case_names": [
+        "close with q mapping restores source window, cursor and routes real insert keys only to source",
+        "slash prompt and CR keys update current screen with real typed query"
+      ]
+    },
+    "close_reopen_ownership": {
+      "status": "pass",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close during in-flight search blocks late callbacks and reopen uses clean contract state",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "external window close, immediate reopen and repeated setup/open/close leave no residue",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "cancel key c kills slow child and next query completes normally",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "checkhealth reports healthy defaults and flags missing executable read-only",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing morph dependency reports actionable error without leaks and recovers",
+          "result": "passed"
+        }
+      ],
+      "proof_notes": [
+        "在途搜索关闭后 late apply_search_done 返回 false 且 state.open=false、results 空、finder_tui autocmd=0；重新 open 得到 initial_query、空 results、idle 契约状态。",
+        "强制外部关窗后立即重开，旧 WinClosed 计划回调无法关闭新面板。",
+        "反复 setup/open/close 4 轮 + 重源 plugin/finder.lua 后命令数、FinderStatus 唯一、全局键位、窗口/buffer 列表与热基线一致；teardown 清理 finder_lifecycle。",
+        "插件只对自有子进程发信号，预先存在的 /bin/sleep 进程在 cancel/teardown 后仍存活（由测试自己最后清理）。"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "failed": false,
+      "passed_cases": 7,
+      "failed_cases": 0,
+      "case_count": 7,
+      "case_names": [
+        "close during in-flight search blocks late callbacks and reopen uses clean contract state",
+        "external window close, immediate reopen and repeated setup/open/close leave no residue",
+        "plugin cancel/teardown never signals pre-existing unrelated process",
+        "cancel key c kills slow child and next query completes normally",
+        "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+        "checkhealth reports healthy defaults and flags missing executable read-only",
+        "missing morph dependency reports actionable error without leaks and recovers"
+      ]
+    },
+    "child_process_reaped": {
+      "status": "pass",
+      "cases": [
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "explicit --sleep-ms slow run cancelled reaps real child at OS level and closes timer handles",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "cancel key c kills slow child and next query completes normally",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "SIGTERM-ignoring process survives grace window then SIGKILL reaps it on panel close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin timeout stops slow child and reaps PID with timeout state in panel",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "VimLeavePre teardown kills owned direct child on editor exit",
+          "result": "passed"
+        }
+      ],
+      "proof_notes": [
+        "取消与超时：PID 同时通过 uv.kill(pid,0)==nil 与 ps -p <pid> 退出码非零验证；原子捕获的 timeout/kill/hard 三个 uv timer 句柄均 is_closing()==true。",
+        "SIGKILL 升级：signal_fixture.sh 用 POSIX trap 忽略 SIGTERM，关闭后 grace 期内 PID 确认仍存活（uv.kill==0），随后被原 handle SIGKILL（task.signal==9）终止并回收，无残留孙进程（--exec-sleep）。",
+        "teardown/VimLeavePre：显式 teardown 杀自有进程但不动外部哨兵；编辑器 :qa! 退出路径由外层进程确认子进程 PID 在 OS 层不存在。"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "failed": false,
+      "passed_cases": 6,
+      "failed_cases": 0,
+      "case_count": 6,
+      "case_names": [
+        "explicit --sleep-ms slow run cancelled reaps real child at OS level and closes timer handles",
+        "cancel key c kills slow child and next query completes normally",
+        "SIGTERM-ignoring process survives grace window then SIGKILL reaps it on panel close",
+        "plugin timeout stops slow child and reaps PID with timeout state in panel",
+        "plugin cancel/teardown never signals pre-existing unrelated process",
+        "VimLeavePre teardown kills owned direct child on editor exit"
+      ]
+    }
+  },
+  "late_result_race": {
+    "status": "pass",
+    "cases": [
+      {
+        "file": "tests/unit/test_runner.lua",
+        "name": "late delivered A callback after supersede and B completion is discarded",
+        "result": "passed"
+      },
+      {
+        "file": "tests/unit/test_runner.lua",
+        "name": "manual cancel invalidates callback and late completion cannot overwrite cancelled state",
+        "result": "passed"
+      },
+      {
+        "file": "tests/unit/test_runner.lua",
+        "name": "teardown suppresses late callbacks and repeated teardown is idempotent",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "late slow run A really delivers stdout after fast run B but never overwrites run B",
+        "result": "passed"
+      }
+    ],
+    "proof_notes": [
+      "真实 OS 子进程 A 忽略取消 SIGTERM 后自然跑完睡眠、向 stdout 写入含 A_SLOW_LATE_PAYLOAD 的 JSON 并以 code=0/signal=0 退出（断言 a_stdout 包含 A 标记、a_code==0、a_signal==0，证明 A 迟到负载确已送达，而非未发生就宣称通过）。",
+      "A 的 task.discarded==true、callback_called==false、runner._discarded>=1；panel query/results/state 与 plugin.result() 仍只属于 B，A 子进程 PID 在 OS 层已退出（uv.kill 与 ps -p 双重检查）。",
+      "另外有注入 fake vim.system handle 的单测在 B 完成后手动调用 A 的保存回调并检查 runner 层隔离。"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "failed": false,
+    "passed_cases": 4,
+    "failed_cases": 0,
+    "case_count": 4,
+    "case_names": [
+      "late delivered A callback after supersede and B completion is discarded",
+      "manual cancel invalidates callback and late completion cannot overwrite cancelled state",
+      "teardown suppresses late callbacks and repeated teardown is idempotent",
+      "late slow run A really delivers stdout after fast run B but never overwrites run B"
+    ]
+  },
+  "focus_cursor_restore_and_typed_input": {
+    "status": "pass",
+    "cases": [
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "close with q mapping restores source window, cursor and routes real insert keys only to source",
+        "result": "passed"
+      },
+      {
+        "file": "tests/ui/test_panel_ui.lua",
+        "name": "slash prompt and CR keys update current screen with real typed query",
+        "result": "passed"
+      }
+    ],
+    "proof_notes": [
+      "两个普通窗口 + 哨兵 buffer（vsplit 后恢复源窗口）：q 真实键位映射关闭后 current win == source_win、current buf == source_buf、cursor == {2,3}。",
+      "随后 child.type_keys(\"i\")、标记文本、<Esc> 真实插入，标记只在 source buffer 出现，另一窗口 buffer 仍为原始哨兵行；全局 normal 键位数不变。",
+      "独立实例场景回放亦在当前屏幕上验证了同一流程。"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "failed": false,
+    "passed_cases": 2,
+    "failed_cases": 0,
+    "case_count": 2,
+    "case_names": [
+      "close with q mapping restores source window, cursor and routes real insert keys only to source",
+      "slash prompt and CR keys update current screen with real typed query"
+    ]
+  },
+  "close_reopen_ownership": {
+    "status": "pass",
+    "cases": [
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "close during in-flight search blocks late callbacks and reopen uses clean contract state",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "external window close, immediate reopen and repeated setup/open/close leave no residue",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "cancel key c kills slow child and next query completes normally",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "checkhealth reports healthy defaults and flags missing executable read-only",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "missing morph dependency reports actionable error without leaks and recovers",
+        "result": "passed"
+      }
+    ],
+    "proof_notes": [
+      "在途搜索关闭后 late apply_search_done 返回 false 且 state.open=false、results 空、finder_tui autocmd=0；重新 open 得到 initial_query、空 results、idle 契约状态。",
+      "强制外部关窗后立即重开，旧 WinClosed 计划回调无法关闭新面板。",
+      "反复 setup/open/close 4 轮 + 重源 plugin/finder.lua 后命令数、FinderStatus 唯一、全局键位、窗口/buffer 列表与热基线一致；teardown 清理 finder_lifecycle。",
+      "插件只对自有子进程发信号，预先存在的 /bin/sleep 进程在 cancel/teardown 后仍存活（由测试自己最后清理）。"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "failed": false,
+    "passed_cases": 7,
+    "failed_cases": 0,
+    "case_count": 7,
+    "case_names": [
+      "close during in-flight search blocks late callbacks and reopen uses clean contract state",
+      "external window close, immediate reopen and repeated setup/open/close leave no residue",
+      "plugin cancel/teardown never signals pre-existing unrelated process",
+      "cancel key c kills slow child and next query completes normally",
+      "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+      "checkhealth reports healthy defaults and flags missing executable read-only",
+      "missing morph dependency reports actionable error without leaks and recovers"
+    ]
+  },
+  "child_process_reaped": {
+    "status": "pass",
+    "cases": [
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "explicit --sleep-ms slow run cancelled reaps real child at OS level and closes timer handles",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "cancel key c kills slow child and next query completes normally",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "SIGTERM-ignoring process survives grace window then SIGKILL reaps it on panel close",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "plugin timeout stops slow child and reaps PID with timeout state in panel",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+        "result": "passed"
+      },
+      {
+        "file": "tests/integration/test_process_cleanup.lua",
+        "name": "VimLeavePre teardown kills owned direct child on editor exit",
+        "result": "passed"
+      }
+    ],
+    "proof_notes": [
+      "取消与超时：PID 同时通过 uv.kill(pid,0)==nil 与 ps -p <pid> 退出码非零验证；原子捕获的 timeout/kill/hard 三个 uv timer 句柄均 is_closing()==true。",
+      "SIGKILL 升级：signal_fixture.sh 用 POSIX trap 忽略 SIGTERM，关闭后 grace 期内 PID 确认仍存活（uv.kill==0），随后被原 handle SIGKILL（task.signal==9）终止并回收，无残留孙进程（--exec-sleep）。",
+      "teardown/VimLeavePre：显式 teardown 杀自有进程但不动外部哨兵；编辑器 :qa! 退出路径由外层进程确认子进程 PID 在 OS 层不存在。"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "failed": false,
+    "passed_cases": 6,
+    "failed_cases": 0,
+    "case_count": 6,
+    "case_names": [
+      "explicit --sleep-ms slow run cancelled reaps real child at OS level and closes timer handles",
+      "cancel key c kills slow child and next query completes normally",
+      "SIGTERM-ignoring process survives grace window then SIGKILL reaps it on panel close",
+      "plugin timeout stops slow child and reaps PID with timeout state in panel",
+      "plugin cancel/teardown never signals pre-existing unrelated process",
+      "VimLeavePre teardown kills owned direct child on editor exit"
+    ]
+  },
+  "seven_layers": {
+    "UI": {
+      "status": "verified",
+      "notes": "原生 UI 套件在真实 80x24 子进程当前屏幕断言：初始画面与参考截图一致、查询与结果行上屏、`/` 真实输入后结果上屏、缩窗后几何在屏幕边界内且重开显示干净 idle；`q` 关闭后面板文字消失。另有独立实例场景回放用 type_keys + get_screenshot 逐步观察当前屏幕 9/9 通过。未接入 MCP/tmux 交互终端自动化（列入 unverified/unexplored 子项，不影响原生屏幕验证）。",
+      "cases": [
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "panel screen matches idle reference then shows query results and removes them on close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "slash prompt and CR keys update current screen with real typed query",
+          "result": "passed"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "shrunk screen stays in bounds and reopen resets to clean initial state",
+          "result": "passed"
+        }
+      ]
+    },
+    "交互": {
+      "status": "verified",
+      "notes": "真实按键 `<CR>`、`/`（vim.ui.input 输入含空格与中文的查询并回车）、`r` 重查、`c` 取消、`q` 关闭均驱动状态与渲染更新；`q` 关闭后发送 `i` + 标记 + `<Esc>` 真实插入键，标记只落在来源 buffer，另一窗口哨兵文本不变。独立实例回放同样逐步观察当前屏幕通过。",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close with q mapping restores source window, cursor and routes real insert keys only to source",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "open, query input via slash real keys, search trigger key, result lines and close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "cancel key c kills slow child and next query completes normally",
+          "result": "passed"
+        }
+      ]
+    },
+    "状态": {
+      "status": "verified",
+      "notes": "双层证明旧结果不覆盖新状态：(1) 注入可控 vim.system 句柄，B 完成后显式投递 A 的 exit 回调（stdout 含 A-LATE-ORPHAN 并断言已送达 runner），A 被标记 discarded 且 on_done 未调用，状态/result 保持 B；(2) 真实 OS 子进程 A（POSIX trap SIG_IGN）忽略取消 SIGTERM，在 B 成功渲染后以 exit 0、signal 0 真实输出含 A_SLOW_LATE_PAYLOAD 的 JSON 并正常退出，runner 真实收到后丢弃（_discarded>=1），面板/state 仍只有 B。重开契约验证为 initial_query、空 results、idle、error=nil。",
+      "cases": [
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "late delivered A callback after supersede and B completion is discarded",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "manual cancel invalidates callback and late completion cannot overwrite cancelled state",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "teardown suppresses late callbacks and repeated teardown is idempotent",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "late slow run A really delivers stdout after fast run B but never overwrites run B",
+          "result": "passed"
+        }
+      ]
+    },
+    "协议": {
+      "status": "verified",
+      "notes": "外部一次性子进程 argv/stdout JSON 契约已实测：同一含空格、中文、emoji、shell 元字符（$(touch canary) 等）的查询作为单个 argv 元素分别经直接终端 vim.system、Lua API plugin.search 和 :FinderStatus 命令执行，解析 items 语义完全一致；显式 cwd 以 realpath 核实一致；canary 文件未生成证明无 shell 拼接执行；空查询 exit 0 + items:[] 为合法空结果。错误协议分支 missing executable->spawn_error、wrongschema->invalid_output、exit 7->exit_error 均覆盖。没有使用 JSON-RPC 或长连接协议（非本需求边界）。",
+      "cases": [
+        {
+          "file": "tests/integration/test_contract.lua",
+          "name": "same query/cwd matches across direct terminal CLI, Lua API and editor command",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+          "result": "passed"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "runner classifies exit_error, invalid_output and timeout states",
+          "result": "passed"
+        }
+      ]
+    },
+    "生命周期": {
+      "status": "verified",
+      "notes": "在途搜索期间 q 关闭后旧 token 的 apply_search_done 返回 false 且面板保持关闭不重建，迟到任务被标记 discarded；外部 nvim_win_close 后立即 open 的新窗口不被旧 WinClosed 计划回调关闭；teardown 删除 lifecycle augroup 后 setup 可重新初始化；VimLeavePre 在编辑器退出时终止自有直接子进程且外层检查 PID 已不存在。重复 setup(同参) 不重复 autocmd（finder_lifecycle 恒为 1 个 autocmd）。",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close during in-flight search blocks late callbacks and reopen uses clean contract state",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "external window close, immediate reopen and repeated setup/open/close leave no residue",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "VimLeavePre teardown kills owned direct child on editor exit",
+          "result": "passed"
+        }
+      ]
+    },
+    "资源": {
+      "status": "verified",
+      "notes": "所有进程检查均做 OS 级验证：不仅看 Lua handle 标志，还检查 uv.kill(pid,0)==nil 且 ps -p <pid> 非零退出；定时器检查具体 uv handle 的 is_closing()==true 及 runner timer_count/pending_count==0；SIGTERM 被 OS 级 SIG_IGN 忽略的进程在 grace 期内存活、随后被同一 handle 的 SIGKILL(signal=9) 回收。4 轮 setup/open/q-close 加重复 dofile(plugin/finder.lua) 后命令数、全局 normal 键位、窗口/buffer 列表与基线完全一致，finder_tui autocmd 为 0；插件取消/teardown 从不向预先存在的 /bin/sleep 哨兵进程发信号（且同一测试内自有子进程 PID 已死）。测试结束后 ps 无 stand-in 残留进程。",
+      "cases": [
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "explicit --sleep-ms slow run cancelled reaps real child at OS level and closes timer handles",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "cancel key c kills slow child and next query completes normally",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "SIGTERM-ignoring process survives grace window then SIGKILL reaps it on panel close",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin timeout stops slow child and reaps PID with timeout state in panel",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "plugin cancel/teardown never signals pre-existing unrelated process",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_process_cleanup.lua",
+          "name": "VimLeavePre teardown kills owned direct child on editor exit",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "external window close, immediate reopen and repeated setup/open/close leave no residue",
+          "result": "passed"
+        }
+      ]
+    },
+    "环境": {
+      "status": "verified",
+      "notes": "离线镜像环境 lx sync 与 nvim-forge sync 均 exit 0（morph-nvim v0.2.4-1、mini-nvim v0.18.0-1），morph.nvim Git v0.2.4 固定且 Git-only 限制文档完整保留。缺失配置 executable 在面板/状态报告 spawn_error 且零 mock 回退数据（runner status 不含 secret query）；wrongschema 与 exit 7 分别报告 invalid_output/exit_error；恢复默认后搜索成功。checkhealth 对有效默认只读且 0 error、对缺失 executable 报告 error；缺失 morph 时错误含 morph.nvim 与 lx sync 提示、无窗口/buffer 泄漏且恢复后可正常打开。未验证项：未配置真实第三方搜索二进制（如 rg 自定义 JSON 包装）做外部集成——默认契约由明确标注的本地脚本替身承担；插件管理器 lazy/vim-plug verify.lua 未运行（未提供路径），标记 unverified。",
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing executable, wrong schema and non-zero exit report errors in panel/state without fallback and recover",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "checkhealth reports healthy defaults and flags missing executable read-only",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing morph dependency reports actionable error without leaks and recovers",
+          "result": "passed"
+        },
+        {
+          "file": "tests/integration/test_contract.lua",
+          "name": "same query/cwd matches across direct terminal CLI, Lua API and editor command",
+          "result": "passed"
+        }
+      ]
+    }
+  },
+  "unexplored_chaos_items": [
+    "长时随机按键风暴 + 随机窗口尺寸变化与多查询并发的开放式探索（Chaos skill 未在本会话用户级技能列表中，按要求未启动长时探索；仅跑了固定确定性回归）",
+    "数百至数千次连续 open/close/search/teardown 压力循环与长时间文件描述符泄漏趋势统计（只跑了有界重复轮次与 PID/句柄/资源基线断言）",
+    "配置真实第三方搜索二进制（例如 rg/fd/grep 加 JSON 包装脚本）在大型真实代码库上的端到端集成与故障切换（本次按用户许可使用标注明确的本地测试替身脚本验证契约，未配置外部真实搜索引擎）",
+    "通过 Claude Code/Codex 客户端信任 .mcp.json 后用 MCP 工具（nvim-pilot / nvim-plugin-dev）驱动真实 PTY 终端交互测试（客户端信任未在此会话完成，标记 unverified）",
+    "scripts/verify.lua 使用 lazy.nvim / vim-plug 的 local/git/remote 安装与提交门禁验证（未提供 lazy.nvim 和 plug.vim 路径，未运行，状态 unverified）",
+    "nvim-forge build / 本地打包和 rockspec 验证（本次未要求发布打包；且 tui/morph.nvim 仍为 Git-only，LuaRocks 与 install verify 本就受限/skipped）"
+  ],
+  "cleanup_verification": {
+    "owned_stand_in_processes_alive_after_suites": false,
+    "child_neovim_left_running_by_tests": false,
+    "post_case_hooks_stop_children": true,
+    "no_git_commit_or_branch_change": true,
+    "upstream_source_worktree_modified_by_us": false,
+    "skills_directory_modified_by_us": false
+  }
+}

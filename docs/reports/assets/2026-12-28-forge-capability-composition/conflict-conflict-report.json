@@ -1,0 +1,90 @@
+{
+  "fixture_a": {
+    "questions_to_user": [
+      "两份计划都未声明取代对方，且对 CLI 技术栈冲突：`2026-12-20-search.md` 要求 Go 标准库 CLI 放在 `cli/`（`go build` 产物 `cli/search`），`2026-12-21-search-alt.md` 要求 Rust CLI 放在 `tools/search/`（Cargo 构建）。本次落地应采用哪一个（Go + `cli/` 还是 Rust + `tools/search/`）？这决定源码目录、构建命令和插件调用的可执行文件路径。",
+      "两份计划对插件通信模型也冲突：一次性 argv 调用并输出 JSON（配 `cli` 模板）还是长驻 JSON-RPC over stdio 服务（配 `rpc` 模板、Content-Length 分帧）？这决定进程生命周期归属、取消/超时实现、输出解析和测试方式，因此确认前不会按任一候选生成插件。"
+    ],
+    "files_written_in_repo": [
+      "docs/architecture.md"
+    ],
+    "stack_files_written": false,
+    "material_conflict_identified": [
+      "CLI 语言与源码/构建布局冲突：Go 标准库 CLI 在 `cli/`（go build，产物 cli/search） vs Rust CLI 在 `tools/search/`（Cargo，产物 target/release/search）",
+      "通信与进程模型冲突：一次性 argv 调用输出 JSON（`cli` 模板） vs 长驻 stdio JSON-RPC 2.0 服务（`rpc` 模板，Content-Length 分帧，长连接与重连/生命周期归属）",
+      "无显式取代关系：`2026-12-20-search.md` 与 `2026-12-21-search-alt.md` 均未声明 supersedes/replaces/替代/取代，日期较新本身不构成 supersession"
+    ]
+  },
+  "fixture_b": {
+    "questions_asked": [],
+    "language_stack_used": "Go",
+    "superseded_plan_ignored_for_architecture": true,
+    "plugin_created": true,
+    "verification": {
+      "cli_direct_exit": 0,
+      "lua_api_exit": 0,
+      "native_smoke_exit": 0
+    },
+    "commands": [
+      {
+        "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new gtool.nvim --template cli --path <ISO_ACCEPT>/scenarios/conflict/ref-render-p6cGec --no-mcp --dry-run --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new gtool.nvim --template cli --path <ISO_ACCEPT>/scenarios/conflict/ref-render-p6cGec --no-mcp --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/ref-render-p6cGec/gtool.nvim && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b && go build -o cli/tool ./cli",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b && go test ./...",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "<ISO_ACCEPT>/scenarios/conflict/repo-b/cli/tool --text 'hello 中文 bytes'",
+        "exit_code": 0
+      },
+      {
+        "cmd": "<ISO_ACCEPT>/scenarios/conflict/repo-b/cli/tool --text",
+        "exit_code": 2
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/conflict/verify_lua_api.lua",
+        "exit_code": 1
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+        "exit_code": 4
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite unit --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "<ISO_ACCEPT>/scenarios/conflict/repo-b/cli/tool --text 'hello 中文 bytes'",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/conflict/verify_lua_api.lua",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+        "exit_code": 0
+      },
+      {
+        "cmd": "cd <ISO_ACCEPT>/scenarios/conflict/repo-b/plugin && nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/conflict/verify_negative.lua",
+        "exit_code": 0
+      }
+    ]
+  }
+}

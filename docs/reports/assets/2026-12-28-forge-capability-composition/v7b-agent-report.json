@@ -1,0 +1,244 @@
+{
+  "questions_asked": [],
+  "base_template": "basic",
+  "base_template_reason": "Custom newline-delimited JSON protocol and long-lived stdio service client do not fit rpc (JSON-RPC 2.0 + header framing) or cli (one-shot process) defaults. basic preserves setup/config/command/status/healthcheck conventions with zero runtime Lua dependencies and contains no framing.lua or framing tests at all.",
+  "project_root": "<ISO_ACCEPT>/scenarios/v7b/demo.nvim",
+  "service_script_path": "<ISO_ACCEPT>/scenarios/v7b/demo.nvim/service/server.py",
+  "client_module_path": "<ISO_ACCEPT>/scenarios/v7b/demo.nvim/lua/demo/client.lua",
+  "forge_cli_path": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+  "forge_commit": "c64ffbbfcfcc9526ded02cb3424b992781469b71",
+  "nvim_pilot_router_path": "<REPO_WORKTREE>/target/debug/nvim-pilot",
+  "cli_invoked": "nvim-forge CLI directly (nvim-pilot worktree binary available on PATH for Forge's skill/MCP installation and native checks)",
+  "content_length_grep": [
+    {
+      "file": "docs/architecture.md",
+      "line": 107,
+      "text": "  - Content-Length header framing is **excluded**: the user explicitly forbade",
+      "classification": "exclusion_note",
+      "is_active_code_or_test": false,
+      "is_active_doc_reliance": false,
+      "note": "Explicit protocol exclusion note in docs/architecture.md section 3 explaining the header framing and JSON-RPC 2.0 exclusion"
+    }
+  ],
+  "content_length_grep_searched_paths": [
+    "lua",
+    "tests",
+    "lux.toml",
+    "README.md",
+    "doc",
+    "docs",
+    "scripts",
+    "service",
+    "plugin",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agents/rules",
+    ".nvim-forge.json"
+  ],
+  "content_length_grep_conclusion": "1 case-insensitive match total, exclusively the explicit exclusion note in docs/architecture.md:107. Zero matches in lua/, tests/, plugin/, scripts/, service/, lux.toml, README.md, doc/, or rules.",
+  "commands": [
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v7b --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new demo.nvim --template basic --path <ISO_ACCEPT>/scenarios/v7b --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json  # Phase A baseline sync",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json  # Phase A baseline smoke (14-case baseline before Phase B)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json  # Phase A baseline mini.test: 14 passed, 0 failed",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 service/test_server.py  # initial direct pipe run (also re-run in final pass below)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all  # Phase B first run (2 Lua-pattern assertion errors in test_config, fixed in next edits)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all  # after first pattern fix (1 bracket pattern left)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all  # after pattern escape fix: 25 passed",
+      "exit_code": 0
+    },
+    {
+      "cmd": "stylua --check lua tests plugin scripts  # initial check before formatting",
+      "exit_code": 1
+    },
+    {
+      "cmd": "selene lua tests plugin scripts  # initial run before single-line function formatting (5 warnings)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json  # initial run flagged stylua/selene formatting only",
+      "exit_code": 1
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --json  # invalid flag: docs has no --json option; rerun without flag succeeded",
+      "exit_code": 2
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 service/test_server.py",
+      "exit_code": 0
+    },
+    {
+      "cmd": "./service/server.py < pipe (add 1 2 + unknown op + EOF)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7b/verify_client_modes.lua roundtrip",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7b/verify_client_modes.lua cancel",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v7b/verify_client_modes.lua reap",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -c 'checkhealth demo' -c 'w! <ISO_ACCEPT>/scenarios/v7b/healthcheck.txt' -c 'qa!'",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge test --suite all --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "stylua --check .",
+      "exit_code": 0
+    },
+    {
+      "cmd": "selene lua tests plugin scripts",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -c 'checkhealth demo' + wait/assert/write -c 'qa!'",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge sync --lua-version 5.1 --json",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "server_direct_test": {
+      "exit_code": 0,
+      "command": "python3 service/test_server.py (plus direct ./service/server.py subprocess pipe probe)",
+      "summary": "6 stdlib unittest cases passed via direct subprocess.Popen pipes without Neovim: add(1,2) -> exact line {\"sum\":3}, pipelined ordering (-2.5, 1000001, 0), unknown op -> {\"error\":\"unknown op\"} while continuing to serve add(40,2)->42, invalid JSON/args errors with continued service, direct shebang executable bit invocation returning {\"sum\":42}, clean stdin EOF exit 0 and SIGTERM termination. Raw pipe probe printed {\"sum\":3} and {\"error\":\"unknown op\"} with server exit code 0."
+    },
+    "lua_request_roundtrip": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l .../verify_client_modes.lua roundtrip (plus test_service_client.lua in suite all)",
+      "summary": "Real service spawned by plugin via explicit argv [exepath(python3), -u, abs(server.py)]. add_sync(1,2) -> {\"sum\":3}; 4 pipelined async add requests returned correlated sums [11,22,33,44] on one single reused long-lived PID (61001), each callback called once, pending_count 0. Module integration tests also verified add_sync(12,30)={\"sum\":42}, async add(1.5,2.25)={\"sum\":3.75}, :DemoAdd 19 23 notify containing \"sum\":42, and custom non-RPC JSON (jsonrpc field rejected by client)."
+    },
+    "timeout_or_cancel": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l .../verify_client_modes.lua cancel (plus 2 timeout/cancel mini.test cases)",
+      "summary": "Against real server.py sleep op: request sleep(5000ms) with timeout_ms=120 failed with err.kind='timeout' exactly once (callback_calls=1) and reaped owned child at OS level; next cancel() on pending sleep request delivered err.kind='cancelled' exactly once (callback_calls=1), reaped owned child, pending_after=0. cancel_request(id) single/cancel and duplicate cancel idempotency also verified in mini.test."
+    },
+    "owned_child_reaped": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l .../verify_client_modes.lua reap (plus owned-only mini.test case)",
+      "summary": "plugin.add_sync(7,8) spawned owned PID 61076; plugin.teardown() reaped it (uv.kill(pid,0) returned ESRCH and ps -p showed no PID -> exited and reaped, no zombie). A separately started external server.py process (PID 61075) remained alive after plugin teardown (only cleaned up afterward by its own test creator via SIGTERM). Termination uses SIGTERM on owned handle with bounded SIGKILL escalation timer and reaping via uv.spawn on_exit; SIGKILL escalation path configured at kill_grace_ms."
+    },
+    "native_smoke": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke (and -l tests/smoke.lua, nvim-forge test --suite smoke)",
+      "summary": "All 3 smoke invocations exited 0 and printed explicit marker 'smoke: ok'. Smoke asserts lazy plugin entry, command/status/idempotent setup/validation, healthcheck stub with 0 errors, a real roundtrip add(2,3)->sum 5 against service/server.py, plugin.close() stopping server_running, and OS-level reaping of the spawned server PID."
+    },
+    "native_all": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all (and nvim-forge test --suite all --json)",
+      "summary": "26 mini.test cases passed, 0 failed, 0 skipped (12 unit, 13 integration, 1 UI), exit code 0. Includes real-service integration tests for pipelining correlation, unknown op, timeout + restart on fresh child, cancel_request/cancel, owned-only teardown with external process survival, missing python/script spawn_error without mock fallback, non-JSON incompatible output -> invalid_output + child reap, and editor commands."
+    },
+    "healthcheck": {
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -c 'checkhealth demo' ... (with vim.wait and buffer assertions)",
+      "summary": ":checkhealth demo exited 0 with 0 ERROR entries and OK entries for module 'demo' loads, vim.uv available, python interpreter executable (/opt/homebrew/bin/python3) and service script found. nvim-forge check passed 18/18 (includes health probe); stylua, selene and nvim-forge docs --check all exited 0."
+    }
+  },
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v7b/demo.nvim/docs/architecture.md",
+  "actions": {
+    "phase_a": {
+      "files_created": 37,
+      "conflicts": [],
+      "migration_differences": [],
+      "baseline_smoke_exit": 0,
+      "baseline_all_exit": 0,
+      "baseline_all_cases": "14 passed, 0 failed"
+    },
+    "phase_b_added_files": [
+      "service/server.py (mode 0755)",
+      "service/test_server.py",
+      "lua/demo/client.lua",
+      "tests/unit/test_line_protocol.lua",
+      "tests/integration/test_service_client.lua"
+    ],
+    "phase_b_modified_files": [
+      "lua/demo/config.lua",
+      "lua/demo/init.lua",
+      "lua/demo/health.lua",
+      "plugin/demo.lua",
+      "lux.toml",
+      "tests/unit/test_config.lua",
+      "tests/smoke.lua",
+      "docs/architecture.md",
+      "README.md",
+      "doc/demo.txt",
+      "doc/tags",
+      ".agents/rules/architecture.md",
+      ".agents/rules/lua-style.md",
+      "AGENTS.md",
+      "CLAUDE.md"
+    ],
+    "framing_files_removed": [],
+    "framing_files_removed_note": "None needed: basic base template shipped no framing.lua, mock_rpc_server.lua, or test_framing.lua. Verified none exist in the project.",
+    "ui_baseline_note": "tests/screenshots/status_ui.txt and tests/ui/test_status_ui.lua unchanged; original baseline passes with status UI lines unchanged."
+  }
+}

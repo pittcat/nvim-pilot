@@ -1,0 +1,162 @@
+{
+  "questions_asked": [],
+  "cli_artifact_path": "<ISO_ACCEPT>/scenarios/v4a/repo/cli/target/release/rsearch",
+  "pure_core_path": "<ISO_ACCEPT>/scenarios/v4a/repo/plugin/lua/rsort/core.lua",
+  "base_template": "basic",
+  "commands": [
+    {
+      "cmd": "nvim-forge new rsort.nvim --template basic --dry-run --json (cwd=<ISO_ACCEPT>/work-v4a/ref-basic)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new rsort.nvim --template basic --json (cwd=<ISO_ACCEPT>/work-v4a/ref-basic)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge new rsort.nvim --template cli --json (reference for runner and scripts/mock_cli.lua; cwd=<ISO_ACCEPT>/work-v4a/ref-cli)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy lx sync --lua-version 5.1",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && lx sync --lua-version 5.1 (with proxy env)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && env -u ALL_PROXY -u all_proxy lx sync --lua-version 5.1",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim-forge test --suite smoke --json (Phase A baseline after offline .lux seed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim-forge test --suite all --json (Phase A baseline after offline .lux seed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim-forge init --path <ISO_ACCEPT>/scenarios/v4a/repo/plugin --template basic --dry-run --json (rerun preview)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo && cargo build --release --offline --manifest-path <ISO_ACCEPT>/scenarios/v4a/repo/cli/Cargo.toml)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo && cargo test --offline --manifest-path <ISO_ACCEPT>/scenarios/v4a/repo/cli/Cargo.toml)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && lua5.1 <ISO_ACCEPT>/scenarios/v4a/repo/plugin/tests/pure_core_spec.lua)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && luajit <ISO_ACCEPT>/scenarios/v4a/repo/plugin/tests/pure_core_spec.lua)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo && python3 <ISO_ACCEPT>/scenarios/v4a/evidence/terminal_cli_check.py <ISO_ACCEPT>/scenarios/v4a/repo/cli/target/release/rsearch)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua cli_direct)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua lua_api)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua editor_command)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua utf8_spaces_consistency)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua missing_binary_spawn_error)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_integration.lua stale_binary_detected)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v4a/evidence/scripts-test-all-report.json)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v4a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json)",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "rust_self_tests": {
+      "exit_code": 0,
+      "summary": "cargo test std-only rsearch; 7 unit + 1 integration tests passed"
+    },
+    "pure_lua_core_tests": {
+      "exit_code": 0,
+      "summary": "lua5.1 standalone pure core (no vim global); pure_core_spec: ok (26 assertions, _VERSION=Lua 5.1)"
+    },
+    "cli_direct": {
+      "exit_code": 0,
+      "summary": "terminal subprocess runs: UTF-8 spaces, JSON escapes, exit 0/2/3 verified; script cli_direct case"
+    },
+    "lua_api": {
+      "exit_code": 0,
+      "summary": "Lua API require('rsort').search(opts) sorted+per-file matches CLI; non-mutation; restore checks | verify lua_api: ok {\"count\":4}"
+    },
+    "editor_command": {
+      "exit_code": 0,
+      "summary": "editor :RsortSearch notifications, quickfix, default dir, idempotent setup/source | verify editor_command: ok {\"count\":4}"
+    },
+    "utf8_spaces_consistency": {
+      "exit_code": 0,
+      "summary": "'alpha 中文 beta' identical across terminal CLI, Lua API and :RsortSearch (+ quotes/backslash query) | verify utf8_spaces_consistency: ok {\"tricky_count\":1,\"count\":4}"
+    },
+    "missing_binary_spawn_error": {
+      "exit_code": 0,
+      "summary": "nonexistent absolute executable -> spawn_error (no mock fallback), restore -> success, sha256 unchanged | verify missing_binary_spawn_error: ok {\"state\":\"spawn_error\",\"sha256\":\"4f36ea77cd12ff334437d92a098ed8a6abbc1d312f56e18efce52bd8a81e5936\",\"restored_count\":4}"
+    },
+    "stale_binary_detected": {
+      "exit_code": 0,
+      "summary": "stale/wrong schema stand-ins -> invalid_output (no mock fallback), restore -> success, sha256 unchanged | verify stale_binary_detected: ok {\"sha256\":\"4f36ea77cd12ff334437d92a098ed8a6abbc1d312f56e18efce52bd8a81e5936\",\"state\":\"invalid_output\",\"restored_count\":4}"
+    },
+    "native_smoke": {
+      "exit_code": 0,
+      "summary": "scripts/test.lua --suite smoke; smoke: ok"
+    },
+    "native_all": {
+      "exit_code": 0,
+      "summary": "scripts/test.lua --suite all: counts={\"passed\": 17, \"total\": 17, \"skipped\": 0, \"failed\": 0}"
+    }
+  },
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v4a/repo/docs/architecture.md",
+  "unverified_or_open": [
+    "在线 lx sync --lua-version 5.1 在本机失败（exit 1）：lx 内 libgit2 直连 github.com 超时且 luarocks 对 mini-nvim-v0.18.0-1.src.rock 返回 404；剥掉代理或换 socks5 均无改善。已将本机已缓存的官方 mini-nvim v0.18.0 完整源码及 Lux lock 哈希种子到 gitignored 的 plugin/.lux/ 并锁定 lux.lock（未改 lux.toml 依赖与 scripts/test.lua 执行逻辑）。正常联网环境可删 .lux 后重跑 lx sync --lua-version 5.1。",
+    "插件管理器安装矩阵 scripts/verify.lua --manager all --source local（lazy.nvim/vim-plug）未运行（依赖本机外部管理器 checkout，且非用户验收项）；原生 scripts/test.lua smoke/all 与 nvim-forge test --suite smoke/all 均已通过（exit 0）。",
+    "tests/scenarios/chaos.md 的开放式 Chaos 交互场景未在人工终端会话逐项探索（对应确定性断言已由 native mini.test 与 scripts/verify_integration.lua 覆盖并通过）。",
+    "发布/打包/分发渠道未涉及（本地原型任务未要求；lux.toml 保留模板 OWNER 占位）。",
+    "按 composition 规则未把参考工程的 .mcp.json/.codex/.claude/.agents/skills 拷入 plugin/，故无 MCP 客户端信任待办。"
+  ],
+  "base_template_metadata": {
+    "namespace": "rsort",
+    "project_name": "rsearch.nvim",
+    "plugin_root": "<ISO_ACCEPT>/scenarios/v4a/repo/plugin",
+    "forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_commit": "c64ffbbfcfcc9526ded02cb3424b992781469b71",
+    "binary_sha256": "4f36ea77cd12ff334437d92a098ed8a6abbc1d312f56e18efce52bd8a81e5936"
+  }
+}

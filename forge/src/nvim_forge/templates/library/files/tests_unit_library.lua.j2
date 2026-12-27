@@ -148,7 +148,8 @@ T["module runs without a vim global in a standalone Lua process"] = function()
 end
 
 T["reloading the module gives identical outputs for identical inputs"] = function()
-  local first = library.normalize_text("  Hello  World  ", { collapse_whitespace = true, lower = true })
+  local first =
+    library.normalize_text("  Hello  World  ", { collapse_whitespace = true, lower = true })
   local first_chunks = library.chunk({ 1, 2, 3, 4, 5 }, 2)
   package.loaded[namespace] = nil
   local reloaded = require(namespace)

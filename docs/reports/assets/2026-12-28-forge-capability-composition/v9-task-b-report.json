@@ -1,0 +1,64 @@
+{
+  "user_fields_preserved": true,
+  "preserved_user_fields": [
+    "config.defaults.tag_prefix",
+    "config.defaults.user_badge",
+    "comment:用户自定义字段：团队徽标，同事改动期间请勿覆盖",
+    "comment:用户注释：M.status 返回结构保持兼容"
+  ],
+  "second_rerun_diff_empty": true,
+  "duplicate_commands_or_keys": false,
+  "native_test_results": {
+    "smoke": 0,
+    "all": 0,
+    "unit": 0
+  },
+  "files_merged": [
+    "part-b/lua/part_b/config.lua",
+    "part-b/lua/part_b/init.lua",
+    "part-b/plugin/part_b.lua",
+    "part-b/docs/architecture.md"
+  ],
+  "files_added": [
+    "part-b/tests/unit/test_tag_prefix.lua",
+    "part-b/tests/integration/test_tag_prefix.lua"
+  ],
+  "commands": [
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v9/part-b --template basic --json (fixture baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json (cwd=part-b)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 <ISO_ACCEPT>/scenarios/v9/work/task_b_adapt.py (first final adaptation run)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json (cwd=part-b)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite unit --json (cwd=part-b)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (cwd=part-b)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 <ISO_ACCEPT>/scenarios/v9/work/task_b_adapt.py (second identical rerun between sha256 tree snapshots)",
+      "exit_code": 0
+    }
+  ],
+  "evidence": {
+    "native_smoke_summary": "test [smoke]: passed (29 ms)",
+    "native_unit_summary": "test [unit]: passed — 10 passed, 0 failed, 0 skipped (28 ms)",
+    "native_all_summary": "test [all]: passed — 19 passed, 0 failed, 0 skipped (179 ms)",
+    "second_rerun_changed_files": [],
+    "command_registration_calls": 1,
+    "rerun_script": "<ISO_ACCEPT>/scenarios/v9/work/task_b_adapt.py"
+  }
+}
