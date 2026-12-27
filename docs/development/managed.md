@@ -29,6 +29,19 @@ The shared skill reference `skills/shared/managed-development.md` documents the
 workflow and is installed as `references/managed-development.md` in
 `nvim-plugin-dev`, `nvim-pilot` and `nvim-debug`.
 
+`nvim-pilot.toml` uses a documented TOML subset (parsed without external
+crates): optional top-level integer `schema_version` (must be 1), optional
+`[dev]` table with double-quoted string `trigger` (`"agent"` default or
+`"editor"`), and one or more `[targets.<name>]` tables (`root` relative path
+string, `entry` module string, `modules` and `tests` arrays of strings on a
+single line). Supported string escapes are `\"`, `\\`, `\n` and `\t`; `#`
+starts a comment outside strings. Duplicate fields or duplicate table
+headers are rejected like standard TOML (`tomllib` parity on duplicates);
+multiline arrays, single-quoted strings, array tables `[[...]]` and unknown
+fields/tables are rejected explicitly with the line number and write nothing.
+`modules` in `managed` parameters replaces the TOML list (it is not merged)
+and must include `entry`.
+
 MCP flow (session-owned): `project` plan/apply prepares the project;
 `debug_sandbox` plan/create with `mode: "custom"` and
 `managed: { target, config?, name?, trigger?, modules? }` starts the embedded

@@ -59,7 +59,7 @@ T["only documented terminal states are accepted"] = function()
     end
 end
 
-T["adversarial default cap 100 running visibility last_for stale and double finish"] = function()
+T["default cap 100 running visibility last_for eviction and double finish safety"] = function()
     runs.reset()
     runs.configure({ max_completed = 100 })
     local runs_mod = runs
@@ -79,7 +79,7 @@ T["adversarial default cap 100 running visibility last_for stale and double fini
     expect.equality(runs_mod.get(first).found, false)
     expect.equality(runs_mod.get(pending.run_id).found, true)
 
-    -- Evict all t1 records with t2 runs: last_for('t1') still points at an evicted id.
+    -- Evict all t1 records with t2 runs: last_for('t1') never points at an evicted id.
     runs_mod.reset()
     runs_mod.configure({ max_completed = 3 })
     local t1_run = runs_mod.start({ target = "t1" })
@@ -89,14 +89,24 @@ T["adversarial default cap 100 running visibility last_for stale and double fini
         runs_mod.finish(other.run_id, "ok")
     end
     expect.equality(runs_mod.get(t1_run.run_id).found, false)
-    expect.equality(runs_mod.last_for("t1"), t1_run.run_id)
+    expect.equality(runs_mod.last_for("t1"), nil)
+    expect.equality(runs_mod.get(runs_mod.last_for("t1") or -1).found, false)
 
-    -- Double finish overwrites terminal status and finished timestamp.
+    -- A later run started after eviction updates last_for to a retained record.
+    local t1_new = runs_mod.start({ target = "t1" })
+    runs_mod.finish(t1_new.run_id, "ok")
+    expect.equality(runs_mod.last_for("t1"), t1_new.run_id)
+    expect.equality(runs_mod.get(runs_mod.last_for("t1")).found, true)
+
+    -- Double finish is idempotent and never overwrites terminal state or fields.
     local once = runs_mod.start({ target = "t3" })
-    runs_mod.finish(once.run_id, "ok", { marker_field = 1 })
+    local first_finish = runs_mod.finish(once.run_id, "ok", { marker_field = 1 })
     local twice = runs_mod.finish(once.run_id, "restart_required", { reason_code = "second" })
-    expect.equality(twice.status, "restart_required")
-    expect.equality(twice.reason_code, "second")
+    expect.equality(twice.status, "ok")
+    expect.equality(twice.marker_field, 1)
+    expect.equality(twice.reason_code, nil)
+    expect.equality(twice.finished_ns, first_finish.finished_ns)
+    expect.equality(runs_mod.get(once.run_id).status, "ok")
 
     runs_mod.reset()
     runs_mod.configure({ max_completed = 100 })

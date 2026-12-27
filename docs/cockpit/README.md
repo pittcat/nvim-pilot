@@ -439,7 +439,8 @@ top level. They export:
 - `setup(scope, state)` — create resources through `scope` (`buffer`, `window`,
   `create_augroup`, `autocmd`, `keymap`, `timer`, `subscribe`, `schedule`,
   generic `register`); state is preserved across reloads.
-- `snapshot()` — return plain copyable business state.
+- `snapshot()` — return a plain-data Lua table of business state (top level must
+  be a table; `nil` or booleans fail verification, tables must not be cyclic).
 - `teardown()` — custom cleanup; called after callbacks are frozen and before
   scope resources are released in reverse creation order.
 - optional `health()` — returning false or `{ ok = false }` fails verification.

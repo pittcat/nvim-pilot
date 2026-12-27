@@ -879,13 +879,25 @@ async fn j12_managed_config_toml_subset_defaults_overrides_and_parser_divergence
                 "trigger = \"agent\"",
                 "trigger = \"agent\"\ntrigger = \"editor\"",
             ),
-            "__ACCEPTS_EDITOR_LAST_WINS__",
+            "duplicate field",
+            false,
+        ),
+        (
+            "duplicate_top_level_key",
+            format!("schema_version = 1\n{base_toml}"),
+            "duplicate field",
             false,
         ),
         (
             "duplicate_target_section",
             format!("{base_toml}\n[targets.{ns}]\nentry = \"{ns}.managed\"\n"),
-            "__ACCEPTS_DUPLICATE_SECTION__",
+            "duplicate section",
+            false,
+        ),
+        (
+            "duplicate_dev_section",
+            format!("{base_toml}\n[dev]\ntrigger = \"agent\"\n"),
+            "duplicate section",
             false,
         ),
         (
@@ -894,7 +906,7 @@ async fn j12_managed_config_toml_subset_defaults_overrides_and_parser_divergence
                 &format!("modules = [\"{ns}\", \"{ns}.managed\"]"),
                 &format!("modules = [\n  \"{ns}\",\n  \"{ns}.managed\"\n]"),
             ),
-            "expected an array of strings",
+            "multi-line arrays are not supported",
             true,
         ),
         (
@@ -922,51 +934,24 @@ async fn j12_managed_config_toml_subset_defaults_overrides_and_parser_divergence
         );
         let tree_before = fl::tree_digest(&project);
         let plan_res = sandbox_plan_raw(&mut session, &project, json!({})).await;
-        if expect.starts_with("__ACCEPTS_") {
-            assert!(
-                plan_res.is_ok(),
-                "{name}: Pilot parser expected to accept while tomllib rejected: {plan_res:?}"
-            );
-            // Also verify actual resolution via create for duplicate_trigger_key.
-            if name == "duplicate_trigger_key" {
-                let c = cpc::plan_and_create_managed(&mut session, &project, json!({}))
-                    .await
-                    .map_err(std::io::Error::other)?;
-                assert_eq!(
-                    c["data"]["managed"]["trigger"],
-                    json!("editor"),
-                    "Pilot silently takes last duplicate trigger key"
-                );
-                let eid = cpc::experiment_id(&c).map_err(std::io::Error::other)?;
-                cpc::destroy_clean(&mut session, &eid)
-                    .await
-                    .map_err(std::io::Error::other)?;
-            }
-            case_reports.push(json!({
-                "case": name, "tomllib": "rejected", "pilot_parser": "accepted",
-                "pilot_resolved_trigger": if name == "duplicate_trigger_key" { json!("editor") } else { json!(null) },
-                "contract_consistent_with_toml_spec": false,
-            }));
-        } else {
-            assert!(
-                plan_res.is_err(),
-                "{name}: Pilot must reject subset/schema violation: {plan_res:?}"
-            );
-            let err = plan_res.unwrap_err();
-            assert!(
-                err.contains(expect),
-                "{name}: expected error containing {expect:?}, got {err}"
-            );
-            assert_eq!(
-                fl::tree_digest(&project),
-                tree_before,
-                "{name}: rejected plan must not write files"
-            );
-            case_reports.push(json!({
-                "case": name, "tomllib": if toml_ok { "accepted" } else { "rejected" },
-                "pilot_parser": "rejected", "pilot_error_fragment": expect,
-            }));
-        }
+        assert!(
+            plan_res.is_err(),
+            "{name}: Pilot must reject subset/schema violation: {plan_res:?}"
+        );
+        let err = plan_res.unwrap_err();
+        assert!(
+            err.contains(expect),
+            "{name}: expected error containing {expect:?}, got {err}"
+        );
+        assert_eq!(
+            fl::tree_digest(&project),
+            tree_before,
+            "{name}: rejected plan must not write files"
+        );
+        case_reports.push(json!({
+            "case": name, "tomllib": if toml_ok { "accepted" } else { "rejected" },
+            "pilot_parser": "rejected", "pilot_error_fragment": expect,
+        }));
         // Zero experiments left behind by any rejection.
         assert!(
             cpc::list_experiments(&mut session)
@@ -1007,9 +992,10 @@ async fn j12_managed_config_toml_subset_defaults_overrides_and_parser_divergence
             "explicit_trigger_param_overrides_toml_and_editor_save_triggers": true,
             "modules_param_replaces_not_unions": true,
             "multi_target_requires_name_and_loads_only_named": true,
-            "duplicate_trigger_accepted_last_wins_by_pilot_but_rejected_by_tomllib": true,
-            "duplicate_section_merged_by_pilot_but_rejected_by_tomllib": true,
-            "multiline_array_valid_toml_accepted_by_tomllib_but_rejected_by_pilot": true,
+            "duplicate_trigger_rejected_by_both_pilot_and_tomllib": true,
+            "duplicate_section_rejected_by_both_pilot_and_tomllib": true,
+            "multiline_array_valid_toml_accepted_by_tomllib_rejected_by_declared_subset_with_explicit_error": true,
+            "duplicate_divergences_eliminated": true,
             "cases": case_reports,
             "config_restored_exactly": true,
             "cleanup_verified_external": true,

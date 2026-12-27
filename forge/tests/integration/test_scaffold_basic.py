@@ -926,12 +926,37 @@ def test_init_internal_symlink_module_classification_and_target_bytes(
     sibling.write_bytes(original)
     managed_path.unlink()
     managed_path.symlink_to("identical_copy.lua")
-    result = run_init(config, path=project, no_mcp=True, managed=True)
-    assert result.ok, result.message
-    assert result.data is not None
-    statuses = {e["path"]: e["status"] for e in result.data["files"]}
-    # ensure_within_root resolves before is_symlink check: identical target is
-    # reported unchanged and the symlink entry is left in place.
-    assert statuses[managed_rel] == "unchanged"
+    before = _snapshot(project)
+    with pytest.raises(ScaffoldConflictError) as internal_exc:
+        run_init(config, path=project, no_mcp=True, managed=True)
+    assert internal_exc.value.details is not None
+    conflicts = internal_exc.value.details["conflicts"]
+    assert any(
+        entry["path"] == managed_rel and entry["kind"] == "path_type_conflict"
+        for entry in conflicts
+    ), conflicts
+    assert _snapshot(project) == before
     assert managed_path.is_symlink()
+    assert os.readlink(managed_path) == "identical_copy.lua"
     assert sibling.read_bytes() == original
+
+    # A symlink escaping the project root stays a path_escape conflict with no writes.
+    outside_copy = tmp_path / "outside_copy.lua"
+    outside_copy.write_bytes(original)
+    managed_path.unlink()
+    managed_path.symlink_to(outside_copy)
+    with pytest.raises(ScaffoldConflictError) as escape_exc:
+        run_init(config, path=project, no_mcp=True, managed=True)
+    escape_conflicts = escape_exc.value.details["conflicts"]
+    assert any(
+        entry["path"] == managed_rel and entry["kind"] == "path_escape"
+        for entry in escape_conflicts
+    ), escape_conflicts
+    assert managed_path.is_symlink()
+    assert outside_copy.read_bytes() == original
+
+    # Restoring a regular file at the same path lets init succeed normally.
+    managed_path.unlink()
+    managed_path.write_bytes(original)
+    recovered = run_init(config, path=project, no_mcp=True, managed=True)
+    assert recovered.ok, recovered.message

@@ -2005,7 +2005,7 @@ async fn j10_request_boundaries_precommit_reject_busy_timeout_late_and_dropped_r
         // Deterministic external RPC observation that run is running before competitors.
         let socket = root_buf_socket(&root);
         let running_code = format!(
-            "(function() local t = require('nvim-pilot.cockpit').status().targets[{ns_lit}]; local r = t.last_run_id and require('nvim-pilot.cockpit.runs').get(t.last_run_id) or nil; return r ~= nil and r.status == 'running' end)()",
+            "(function() local t = require('nvim-pilot.cockpit').status().targets[{ns_lit}]; local r = t.last_run_id and require('nvim-pilot.cockpit.runs').get(t.last_run_id) or nil; return r ~= nil and r.status == 'running' and t.running_run_id == t.last_run_id end)()",
             ns_lit = common::forge_lab::lua_string(&ns)
         );
         let mut saw_running = false;
@@ -2188,6 +2188,18 @@ async fn j10_request_boundaries_precommit_reject_busy_timeout_late_and_dropped_r
             "original run must complete late in Cockpit and be queryable: first={first_out}"
         );
         let late_run_id = late_run_id.unwrap();
+        assert_eq!(first_out["verdict"], json!("failed"), "{first_out}");
+        assert_eq!(
+            first_out["evidence"]["run_id"],
+            json!(late_run_id),
+            "{first_out}"
+        );
+        assert_eq!(
+            first_out["run"]["run_id"],
+            json!(late_run_id),
+            "{first_out}"
+        );
+        assert_eq!(first_out["runs_after"], json!(base_run + 1), "{first_out}");
 
         // Replay exact original request -> preserved first observation, no second execution.
         let replay_map = {
@@ -2240,7 +2252,8 @@ async fn j10_request_boundaries_precommit_reject_busy_timeout_late_and_dropped_r
                 "late_run_id": late_run_id,
                 "replay_outcome": replay_out,
                 "first_timeout_preserved_not_overwritten": first_out.get("verdict") == replay_out.get("verdict"),
-                "first_outcome_run_id_was_null": first_out["evidence"]["run_id"].is_null(),
+                "first_outcome_run_id_linked_to_submitted_run": first_out["evidence"]["run_id"] == json!(late_run_id)
+                    && replay_out["evidence"]["run_id"] == json!(late_run_id),
                 "replay_zero_new_run": true,
                 "cleanup_verified_external": true,
             }),

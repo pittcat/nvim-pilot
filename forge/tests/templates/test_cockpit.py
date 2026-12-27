@@ -505,11 +505,11 @@ io.stdout:write('RPC_CANCEL_OK\\n')
     assert payload["after_teardown"]["ready"] is False
     assert payload["after_teardown"]["resources"] == 0
     # Template state semantics: standalone teardown release callbacks clear items
-    # and reset selected to 1; setup() restores selected from opts/previous but
-    # never re-initializes items from a constant or previous_state.items.
+    # and reset selected to 1; setup() restores selected from opts/previous and
+    # rebuilds items from the module's source default list for its new scope.
     assert payload["after_teardown"]["items"] == []
     assert payload["again"]["selected"] == 1
-    assert payload["again"]["items"] == []
+    assert payload["again"]["items"] == ["One", "Two", "Three"]
     capability_rows.append(
         {
             "template": "basic",

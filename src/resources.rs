@@ -400,7 +400,71 @@ pub fn collect_bundle_files(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Re
             files.insert(explicit.to_string(), bytes);
         }
     }
+    if let Some(rx_src) = find_synced_rx_src_dir(root) {
+        let rock_name = rx_src
+            .parent()
+            .and_then(|rock| rock.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .ok_or_else(|| ResourceError::new("unsafe_path", "cannot name rxlua rock directory"))?;
+        let mut stack = vec![rx_src.clone()];
+        while let Some(dir) = stack.pop() {
+            let entries = fs::read_dir(&dir)
+                .map_err(|error| io_error("io", "read rxlua source directory", error))?;
+            for entry in entries {
+                let entry =
+                    entry.map_err(|error| io_error("io", "read rxlua source entry", error))?;
+                let path = entry.path();
+                let metadata = fs::symlink_metadata(&path)
+                    .map_err(|error| io_error("io", "inspect rxlua source entry", error))?;
+                if metadata.file_type().is_symlink() {
+                    return Err(ResourceError::new(
+                        "symlink_rejected",
+                        format!("rxlua source contains a symlink: {}", path.display()),
+                    ));
+                }
+                if metadata.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if !metadata.is_file() {
+                    continue;
+                }
+                let rel_src = path
+                    .strip_prefix(&rx_src)
+                    .map_err(|_| ResourceError::new("unsafe_path", "rxlua path escaped src"))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let relative_path = format!(".lux/5.1/{rock_name}/src/{rel_src}");
+                validate_relative_path(&relative_path)
+                    .map_err(|message| ResourceError::new("unsafe_path", message))?;
+                let bytes =
+                    fs::read(&path).map_err(|error| io_error("io", "read rxlua file", error))?;
+                files.insert(relative_path, bytes);
+            }
+        }
+    }
     Ok(files)
+}
+
+fn find_synced_rx_src_dir(root: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(root.join(".lux").join("5.1")).ok()?;
+    let mut candidates: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().contains("rxlua@"))
+                .unwrap_or(false)
+        })
+        .collect();
+    candidates.sort();
+    for candidate in candidates {
+        let src = candidate.join("src");
+        if src.join("rx.lua").is_file() {
+            return Some(src);
+        }
+    }
+    None
 }
 
 /// Write a packed bundle directory (files + manifest.json).

@@ -22,6 +22,11 @@ changing things requires a plan first:
    generates `nvim-pilot.toml`, `lua/<namespace>/managed.lua` with
    `setup`/`snapshot`/`teardown`/`scope` examples and their unit tests. Normal
    plugin `setup()` still runs standalone without nvim-pilot.
+   `nvim-pilot.toml` uses a documented TOML subset (double-quoted strings with
+   `\"`, `\\`, `\n`, `\t` escapes and single-line string arrays in `schema_version`,
+   `[dev]` `trigger` and `[targets.<name>]` fields); duplicate fields and
+   duplicate table headers are rejected like `tomllib`, while multiline arrays,
+   single-quoted strings and `[[...]]` array tables are refused before writes.
 
 Stop and report instead of retrying when the result is `plan_stale`,
 `plan_params_changed`, `plan_consumed`, `target_busy`, `unknown_plan`,
@@ -121,15 +126,18 @@ After the external edit batch, submit one iteration:
   means inspect state read-only and create a new request id, never blind
   replay.
 - `base_run_id` is the last_run_id observed before the batch. A mismatch is
-  rejected with `stale_baseline` before any reload; a concurrent request on
-  the same target returns `target_busy` or `request_in_progress`. Both mean no
-  overwrite happened.
-- `marker` is checked in the target's business probe (`snapshot()`) on the new
-  generation. Every managed target must provide this probe; a missing probe
-  fails with `business_probe_missing`. When a UI is declared, pass
-  `visible_marker`; it is asserted on one newly produced frame with a
-  same-frame `screen_assert`. An old frame containing the same text does not
-  satisfy the new marker (`ui_assertion_failed`/`stale_frame`).
+  rejected with `stale_baseline` before any reload. Concurrent MCP `iterate`
+  calls in the same experiment are refused with `target_busy` (including a
+  resend of an in-flight `request_id`); `request_in_progress` is emitted by
+  the underlying request registry layer. Both mean no overwrite happened.
+- `marker` is matched by recursive substring search across string values in
+  the target's business probe (`snapshot()`) on the new generation — it is
+  not exact field equality. Every managed target must provide `snapshot()` as
+  a plain-data table; a missing probe fails with `business_probe_missing`.
+  When a UI is declared, pass `visible_marker`; it is asserted on one newly
+  produced frame with a same-frame `screen_assert`. An old frame containing
+  the same text does not satisfy the new marker
+  (`ui_assertion_failed`/`stale_frame`).
 - Iterate submits exactly one managed reload, waits within the bounded
   deadline for that run's terminal record, records the resource diff
   (`added`/`removed`/`delta`, `old_generation_active`, `suspected_growth`) and
@@ -137,15 +145,18 @@ After the external edit batch, submit one iteration:
   `resource_diff` and `evidence` (`run_id`, `generation`, `revision`,
   `frame_id`, `event_seq` range).
 
-Judge only from `verdict` and the evidence fields:
+Judge from `verdict` and the evidence fields, and before claiming business
+success also compare the exact `probe.snapshot` fields and list order (for
+multi-module edits, verify loaded module sources/versions or post-edit disk
+digest, since a concurrent write after the pre-reload digest is not locked):
 
 | Result | Meaning | Next step |
 |---|---|---|
-| `passed` | new generation active, marker matched, frame linked, resource diff clean | continue to interaction assertions and cold verification |
+| `passed` | new generation active, marker substring matched, frame linked, resource diff clean | verify exact business fields/items (and loaded sources when relevant), then continue to interaction assertions and cold verification |
 | `precheck_failed` | new source failed precheck; old generation still works | fix the source; submit a new batch and request_id |
 | `recovered_old_revision` | Cockpit restored the previous generation; old screen may look usable | treat this round as failed; the edit did not take effect |
 | `restart_required` | automatic reload stopped after failure | preserve evidence, destroy and rebuild the experiment |
-| `run_timeout` / unknown | result not confirmed | inspect `status`/`run` read-only; do not guess from time or replay |
+| `run_timeout` / `cockpit_eval_failed` / unknown | result not confirmed (`cockpit_eval_failed` links `evidence.run_id`/`run` when a newer run is already observable within a bounded read-only lookup, and sets `failure.linked_submitted_run`) | inspect `status`/`run` read-only to follow the linked run; do not guess from time or replay with a new id blindly |
 | `ui_assertion_failed` / `marker_not_found` | expected marker absent from the new frame or probe | inspect snapshot/frame evidence and fix code or expectation |
 | `resource_failed` / `old_generation_active` | cleanup or generation isolation failed | report failure; do not claim success |
 
@@ -198,19 +209,25 @@ expected sample manifest with
 `python3 tests/accept_cockpit.py --dry-run --mode pr --platform linux`.
 
 - `--run --mode pr|nightly|release --platform linux|macos
-  --candidate-commit <sha> --out-dir <dir>` executes each sample in a fresh
-  process (tests own isolated XDG/TMPDIR, fixture copies and cleanup proofs)
-  and writes report shards with schema `nvim-pilot-cockpit-evidence/v1`.
+  --candidate-commit <sha> --out-dir <dir>` executes each variant's bound
+  `--exact` Rust test in a fresh process (private XDG/TMPDIR, fixture copies),
+  observes leftover processes/directories externally before any runner
+  fallback cleanup, and writes report shards with schema
+  `nvim-pilot-cockpit-evidence/v1`.
 - `--validate-dir <dir> --mode ... --platform ... --candidate-commit ...`
-  expands expected scenario/variant samples, requires every repeat, checks
-  cleanup flags, rejects conflicting duplicates and cross-commit/platform/
-  Neovim-version shards; identical duplicate sample IDs are deduplicated.
+  expands expected scenario/variant samples, requires every repeat with its
+  exact `executed_tests` set, non-empty matching `neovim_version`, unique
+  `execution_id` and cleanup flags sourced from `external_observation`
+  cleanup, rejects duplicate sample IDs within a shard (only identical
+  same-shard retransmissions deduplicate) and rejects cross-commit/platform/
+  Neovim-version shards.
 - Read the report before claiming a pass: a missing shard or repeat is a
   failure, `blocked`/`skipped`/`incomplete`/timeout samples are not passes,
   and a diagnostic retry never clears the original first failure.
 - CP24 uses the real picker-demo temporary copy through the recorded adapter
-  differences; if that authorized sample is unavailable, record it as
-  `blocked` and never substitute the synthetic demo_panel fixture.
+  differences and only runs when `NVIM_PILOT_CP24_AUTHORIZED=1` is set;
+  without it `--run` records `blocked` with an empty `command` (not a pass).
+  Never substitute the synthetic demo_panel fixture for CP24.
 - Baseline and scripted benchmark evidence live in
   `docs/reports/cockpit-baseline` and
   `docs/reports/pilot-development-benchmark`; report speedup only when

@@ -246,6 +246,8 @@ cmd_assets() {
     grep -qx "$required" "$dir/.resources-list.$$" \
       || { rm -f "$dir/.resources-list.$$"; fail "resource archive $resources_name lacks $required"; }
   done
+  grep -Eq '^\.lux/5\.1/[^/]*rxlua@[^/]*/src/rx\.lua$' "$dir/.resources-list.$$" \
+    || { rm -f "$dir/.resources-list.$$"; fail "resource archive $resources_name lacks bundled rxlua src/rx.lua"; }
   rm -f "$dir/.resources-list.$$"
   combined+="resources:${actual}"$'\n'
   local digest

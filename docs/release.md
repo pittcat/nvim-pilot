@@ -243,8 +243,13 @@ released CLI and real media when available.
   （`nvim-pilot-resources/v1`，逐文件 SHA-256 与 bundle 摘要）。
 - `scripts/check-release.sh assets` 在原有四平台校验之外，强制要求资源包存在、
   校验和匹配，且归档内含 `manifest.json`、`forge/pyproject.toml`、
-  `forge/uv.lock`、Lua/Cockpit 入口、Lux 清单、许可与两份核心 Skill。
+  `forge/uv.lock`、Lua/Cockpit 入口、Lux 清单、`.lux/5.1/` 下打包的 rxlua
+  `src/rx.lua`、许可与两份核心 Skill。资源包打包会把仓库已同步的 rxlua
+  `src/` 运行时放入 `.lux/5.1/`（`.lux` 内不需要同步其他依赖），因此全新
+  `resources pack` / `resources install` 可直接运行受管实验。
 - `release.yaml` 的 `resources` 作业使用 `scripts/build-resources.sh` 生成资源包；
+  该脚本在 `.lux/5.1` 缺少 rxlua 时先执行 `lx sync --lua-version 5.1`（无本地
+  `lx` 时经 `nix develop` 调用），打包后再次核对归档含 rxlua 文件，缺失即失败；
   `release-github` 的资产与摘要校验包含该归档。`nvim-pilot resources install
   --from <目录或归档或源码树>` 先逐文件校验，再写入版本目录并原子切换
   `current.json`；校验失败（损坏包、锁文件漂移、版本不符、符号链接、路径逃逸）

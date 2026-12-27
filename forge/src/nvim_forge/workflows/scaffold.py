@@ -701,13 +701,15 @@ def run_init(
             config_updates.append((PROJECT_METADATA, updated_metadata))
 
     for item in rendered.files:
+        lexical_dest = root / item.path
         try:
-            dest = ensure_within_root(root, root / item.path)
+            ensure_within_root(root, lexical_dest)
         except PathSafetyError:
             conflicts.append(
                 {"path": item.path, "kind": "path_escape", "message": "path escapes project root"}
             )
             continue
+        dest = lexical_dest
         if not os.path.lexists(dest):
             creates.append((item.path, item.content, item.role))
             file_entries.append({"path": item.path, "role": item.role, "status": "create"})

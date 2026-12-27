@@ -1040,8 +1040,8 @@ async fn j1_cli_link_agent_full_r4_same_project_end_to_end_and_install_attributi
         expected_managed_snapshot("JointV2", 2)
     );
 
-    // 2. Setup failure after registration -> recovered old revision, fixed B fields except
-    // template's known items loss on recovery (D-TPL-1); tool verdict is failed.
+    // 2. Setup failure after registration -> recovered old revision restores full fixed B
+    // business snapshot (including items); tool verdict for this edit is still failed.
     let fixed_b_snapshot = expected_managed_snapshot("JointV2", 2);
     let v2_title_source = valid_managed.clone();
     let broken_setup = v2_title_source.replacen(
@@ -1083,16 +1083,9 @@ async fn j1_cli_link_agent_full_r4_same_project_end_to_end_and_install_attributi
         &recovery_probe,
         &["ready", "title", "selected", "items", "resources"],
     );
-    assert!(
-        recovery_diff
-            .as_deref()
-            .is_some_and(|d| d.starts_with("items:")),
-        "expected known items-only recovery diff vs fixed B, got {recovery_diff:?} and snap {recovery_probe}"
-    );
     assert_eq!(
-        recovery_probe["items"],
-        json!([]),
-        "D-TPL-1 reproduction: items cleared in recovery gen"
+        recovery_diff, None,
+        "recovery generation must restore full fixed B business snapshot, got diff {recovery_diff:?} and snap {recovery_probe}"
     );
 
     // Fix disk and submit new request -> fresh generation has full items and title.

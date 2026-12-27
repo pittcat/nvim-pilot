@@ -23,7 +23,26 @@ work="$(mktemp -d)"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+if ! find "$repo_root/.lux/5.1" -path '*rxlua@*/src/rx.lua' -print -quit 2>/dev/null | grep -q .; then
+  if command -v lx >/dev/null 2>&1; then
+    (cd "$repo_root" && lx sync --lua-version 5.1)
+  elif command -v nix >/dev/null 2>&1; then
+    (cd "$repo_root" && nix develop . --command lx sync --lua-version 5.1)
+  else
+    printf 'lx is required to sync rxlua into the release resource bundle\n' >&2
+    exit 1
+  fi
+fi
+if ! find "$repo_root/.lux/5.1" -path '*rxlua@*/src/rx.lua' -print -quit 2>/dev/null | grep -q .; then
+  printf 'rxlua runtime is missing after lx sync; cannot build managed-capable resource bundle\n' >&2
+  exit 1
+fi
+
 "$binary" resources pack --from "$repo_root" --output "$work/bundle" --json >/dev/null
+if ! find "$work/bundle/.lux/5.1" -path '*rxlua@*/src/rx.lua' -print -quit 2>/dev/null | grep -q .; then
+  printf 'packed resource bundle is missing bundled rxlua src/rx.lua\n' >&2
+  exit 1
+fi
 mkdir -p "$output"
 name="nvim-pilot-resources-v${version}.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$output/$name" -C "$work/bundle" .

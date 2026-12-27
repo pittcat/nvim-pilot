@@ -10154,6 +10154,10 @@ fn install_unpacked_runtime_resources_without_rx(
     let bundle = base.join(version);
     let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     crate::resources::pack_to_dir(&repo, &bundle)?;
+    let bundle_lux = bundle.join(".lux");
+    if bundle_lux.exists() {
+        std::fs::remove_dir_all(&bundle_lux)?;
+    }
     let manifest_bytes = std::fs::read(bundle.join("manifest.json"))?;
     let manifest: Value = serde_json::from_slice(&manifest_bytes)?;
     let pointer = json!({

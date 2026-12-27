@@ -428,36 +428,87 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
             .is_file()
     );
     assert!(base.join(CURRENT_FILE).is_file());
-    let bundle_has_lux = bundle_root.join(".lux/5.1").exists();
+    let bundle_lux_dir = bundle_root.join(".lux/5.1");
+    let bundle_has_lux = bundle_lux_dir.exists();
+    let bundle_has_rx_src = fs::read_dir(&bundle_lux_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry.file_name().to_string_lossy().contains("rxlua@")
+                && entry.path().join("src/rx.lua").is_file()
+        });
+    assert!(
+        bundle_has_rx_src,
+        "fresh bundle must ship rxlua src: {bundle_root:?}"
+    );
+    let bundle_canon = bundle_root.canonicalize()?;
 
     let mut session = lab.start_mcp(Some(&lab.root)).await?;
+
+    // Fresh installed bundle carries rxlua: preflight passes and both Cockpit and rx load from bundle.
     let plan_installed = plan_managed_raw(&mut session, &project)
         .await
         .map_err(std::io::Error::other)?;
     let pm = &plan_installed["data"]["plan"]["managed"];
-    assert_eq!(
-        pm["resource"]["kind"],
-        json!("installed"),
-        "installed bundle selected over checkout: {pm}"
-    );
-    assert_eq!(
-        pm["preflight_ok"],
-        json!(false),
-        "fresh installed bundle lacks bundled/synced rxlua: {pm}"
-    );
-    let preflight_errors: Vec<String> = pm["preflight_errors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap_or("").to_string())
-        .collect();
-    assert!(
-        preflight_errors.iter().any(|e| e.contains("rxlua")),
-        "{preflight_errors:?}"
-    );
+    assert_eq!(pm["resource"]["kind"], json!("installed"), "{pm}");
+    assert_eq!(pm["preflight_ok"], json!(true), "{pm}");
+    assert_eq!(pm["capabilities"]["rx_available"], json!(true), "{pm}");
 
-    // Create must fail preflight without leaving experiment or sandbox dir.
-    let digest = plan_installed["data"]["plan"]["trust_digest"]
+    let created_bundle =
+        cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+    assert_eq!(
+        created_bundle["data"]["managed"]["resource"]["kind"],
+        json!("installed")
+    );
+    let bid = cpc::experiment_id(&created_bundle).map_err(std::io::Error::other)?;
+    let bpid = cpc::experiment_pid(&created_bundle).map_err(std::io::Error::other)?;
+    let cock_src_b = cpc::lua_eval(&mut session, &bid, "return (function() local s = debug.getinfo(require('nvim-pilot.cockpit').setup, 'S').source:gsub('^@',''); return vim.fn.fnamemodify(s, ':p') end)()").await.map_err(std::io::Error::other)?;
+    let rx_path_b = cpc::lua_eval(
+        &mut session,
+        &bid,
+        "return package.searchpath('rx', package.path)",
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert!(
+        PathBuf::from(cock_src_b.as_str().unwrap())
+            .canonicalize()?
+            .starts_with(&bundle_canon),
+        "Cockpit must load from installed bundle: {cock_src_b}"
+    );
+    assert!(
+        PathBuf::from(rx_path_b.as_str().unwrap())
+            .canonicalize()?
+            .starts_with(&bundle_canon),
+        "rx must load from installed bundle .lux: {rx_path_b}"
+    );
+    cpc::destroy_clean(&mut session, &bid)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert!(!fl::process_alive(bpid));
+
+    // Removing bundled .lux on disk still triggers explicit missing-rx preflight failure with zero residue.
+    let bundle_lux_backup = lab.root.join("bundle-lux-hidden");
+    fs::rename(&bundle_lux_dir, &bundle_lux_backup)?;
+    let plan_missing_rx = plan_managed_raw(&mut session, &project)
+        .await
+        .map_err(std::io::Error::other)?;
+    let pm_missing = &plan_missing_rx["data"]["plan"]["managed"];
+    assert_eq!(
+        pm_missing["resource"]["kind"],
+        json!("installed"),
+        "{pm_missing}"
+    );
+    assert_eq!(pm_missing["preflight_ok"], json!(false), "{pm_missing}");
+    assert_eq!(pm_missing["capabilities"]["rx_available"], json!(false));
+    assert!(
+        pm_missing["preflight_errors"].to_string().contains("rxlua"),
+        "{pm_missing}"
+    );
+    let digest = plan_missing_rx["data"]["plan"]["trust_digest"]
         .as_str()
         .unwrap()
         .to_string();
@@ -472,7 +523,7 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
     .await;
     assert!(
         create_failed.is_err(),
-        "create must fail preflight on fresh installed bundle: {create_failed:?}"
+        "create must fail preflight on rx-less bundle: {create_failed:?}"
     );
     assert!(
         cpc::list_experiments(&mut session)
@@ -484,28 +535,7 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
         fl::sandbox_dirs_under(&lab.root).is_empty(),
         "preflight failure must not leave sandbox dirs"
     );
-
-    // Also check Pilot CLI dev --managed preflight failure reason on stderr.
-    let (cli_ok, _, raw) = lab
-        .run_pilot(
-            &[
-                "dev".into(),
-                "--managed".into(),
-                "--project".into(),
-                project.to_string_lossy().into_owned(),
-                "--json".into(),
-            ],
-            &project,
-        )
-        .await?;
-    assert!(
-        !cli_ok,
-        "CLI dev --managed must also fail preflight on fresh installed bundle"
-    );
-    assert!(
-        raw.contains("managed dev preflight failed") && raw.contains("rxlua"),
-        "{raw}"
-    );
+    fs::rename(&bundle_lux_backup, &bundle_lux_dir)?;
 
     // Remove pointer -> falls back to compliant source checkout and starts, loading rx & Cockpit from checkout.
     let pointer_path = base.join(CURRENT_FILE);
@@ -537,17 +567,15 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
     .map_err(std::io::Error::other)?;
     let repo_root = fl::repo_root().canonicalize()?;
     assert!(
-        cock_src
-            .as_str()
-            .unwrap()
-            .starts_with(repo_root.to_string_lossy().as_ref()),
+        PathBuf::from(cock_src.as_str().unwrap())
+            .canonicalize()?
+            .starts_with(&repo_root),
         "Cockpit loaded from source checkout: {cock_src}"
     );
     assert!(
-        rx_path
-            .as_str()
-            .unwrap()
-            .starts_with(repo_root.to_string_lossy().as_ref())
+        PathBuf::from(rx_path.as_str().unwrap())
+            .canonicalize()?
+            .starts_with(&repo_root)
             && rx_path.as_str().unwrap().contains(".lux/5.1"),
         "rx loaded from source checkout .lux: {rx_path}"
     );
@@ -557,18 +585,23 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
     assert!(!fl::process_alive(pid));
     session.close().await;
 
-    // Restore pointer -> fresh installed bundle blocks again deterministically (source dependency proven).
+    // Restore pointer -> fresh installed bundle runs again directly from bundle.
     fs::rename(&pointer_backup, &pointer_path)?;
     let mut session2 = lab.start_mcp(Some(&lab.root)).await?;
     let plan_again = plan_managed_raw(&mut session2, &project)
         .await
         .map_err(std::io::Error::other)?;
     assert_eq!(
+        plan_again["data"]["plan"]["managed"]["resource"]["kind"],
+        json!("installed")
+    );
+    assert_eq!(
         plan_again["data"]["plan"]["managed"]["preflight_ok"],
-        json!(false),
-        "restoring pointer re-selects bundle without rx -> same failure"
+        json!(true),
+        "{plan_again}"
     );
     session2.close().await;
+    assert!(fl::sandbox_dirs_under(&lab.root).is_empty());
 
     fl::record_j_evidence(
         "J15",
@@ -576,15 +609,16 @@ async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallb
         &json!({
             "pack_contains_lux_tree": bundle_has_lux,
             "fresh_installed_bundle_selected_kind": pm["resource"]["kind"],
-            "fresh_installed_bundle_preflight_ok": false,
-            "preflight_error_contains_rxlua": true,
-            "cli_preflight_error": "managed dev preflight failed: ... rxlua ...",
+            "fresh_installed_bundle_preflight_ok": true,
+            "fresh_installed_bundle_loaded_cockpit_and_rx_from_bundle": true,
+            "missing_rx_bundle_preflight_blocked": true,
+            "missing_rx_bundle_error_contains_rxlua": true,
             "zero_experiment_or_sandbox_dir_after_preflight_rejection": true,
             "pointer_removed_fallback_kind": pm2["resource"]["kind"],
             "fallback_loaded_cockpit_from_checkout": true,
             "fallback_loaded_rx_from_checkout_lux": true,
-            "pointer_restored_blocks_again": true,
-            "classification": "product defect: pack/install do not include or sync rxlua into bundle .lux; valid-layout bundle without rx preempts working source checkout instead of falling back",
+            "pointer_restored_installed_bundle_preflight_ok": true,
+            "classification": "fixed: pack/install bundle rxlua src into .lux/5.1 so fresh installed bundles run managed experiments directly; incomplete rx-less bundles still fail preflight explicitly",
             "cleanup_verified_external": true,
             "target_ns": ns,
         }),
@@ -656,7 +690,7 @@ async fn j15_resource_version_manifest_corruption_rx_candidates_and_loaded_sourc
     );
     fs::write(&manifest_path, &orig_manifest_bytes)?;
 
-    // (C) Supply rxlua inside private installed bundle .lux -> installed bundle becomes runnable and actually loads from bundle.
+    // (C) Replace bundled rx entry with the full rock dir from checkout -> installed bundle still loads from bundle.
     let repo_lux = fl::repo_root().join(".lux/5.1");
     let real_rx_entry = fs::read_dir(&repo_lux)?
         .flatten()
@@ -675,8 +709,11 @@ async fn j15_resource_version_manifest_corruption_rx_candidates_and_loaded_sourc
         .to_string();
     let bundle_lux_dir = bundle_root.join(".lux/5.1");
     fs::create_dir_all(&bundle_lux_dir)?;
-    fl::copy_tree(&real_rx_entry, &bundle_lux_dir.join(&real_rx_name))
-        .map_err(std::io::Error::other)?;
+    let target_rx_dir = bundle_lux_dir.join(&real_rx_name);
+    if target_rx_dir.exists() {
+        fs::remove_dir_all(&target_rx_dir)?;
+    }
+    fl::copy_tree(&real_rx_entry, &target_rx_dir).map_err(std::io::Error::other)?;
 
     let created_bundle =
         cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))

@@ -175,8 +175,9 @@ printf 'license\n' >"$resources_stage/LICENSE"
 printf 'notice\n' >"$resources_stage/NOTICE"
 printf -- '---\nname: nvim-pilot\n---\n' >"$resources_stage/skills/nvim-pilot/SKILL.md"
 printf -- '---\nname: nvim-forge\n---\n' >"$resources_stage/skills/nvim-forge/SKILL.md"
-mkdir -p "$resources_stage/plugin"
+mkdir -p "$resources_stage/plugin" "$resources_stage/.lux/5.1/test-rxlua@0.0.3-1/src"
 printf -- '-- plugin entry\n' >"$resources_stage/plugin/nvim_pilot_cockpit.lua"
+printf 'return {}\n' >"$resources_stage/.lux/5.1/test-rxlua@0.0.3-1/src/rx.lua"
 tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$resources_stage" .
 (
   cd "$assets"
@@ -220,6 +221,15 @@ tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$work/stage-macos
   sha256sum "nvim-pilot-resources-v${version}.tar.gz" >"nvim-pilot-resources-v${version}.tar.gz.sha256"
 )
 expect_fail_output "incomplete resource archive blocks release" "lacks manifest.json" \
+  bash "$script" assets --dir "$assets" --version "$version"
+cp -R "$resources_stage" "$work/stage-resources-no-rx"
+rm -rf "$work/stage-resources-no-rx/.lux"
+tar -czf "$assets/nvim-pilot-resources-v${version}.tar.gz" -C "$work/stage-resources-no-rx" .
+(
+  cd "$assets"
+  sha256sum "nvim-pilot-resources-v${version}.tar.gz" >"nvim-pilot-resources-v${version}.tar.gz.sha256"
+)
+expect_fail_output "resource archive without bundled rxlua blocks release" "lacks bundled rxlua" \
   bash "$script" assets --dir "$assets" --version "$version"
 mv "$work/resources-good.tar.gz" "$assets/nvim-pilot-resources-v${version}.tar.gz"
 cp "$work/resources-good.sha256" "$assets/nvim-pilot-resources-v${version}.tar.gz.sha256"

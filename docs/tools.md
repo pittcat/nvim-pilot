@@ -1467,9 +1467,13 @@ hidden from `tools/list` and direct calls return `tool_group_denied`.
     `visible_marker`; `base_run_id`; `timeout_ms`; `after_seq`; `kind`;
     `limit`
   - `status` returns initialized/enabled/shutdown flags, per-target state,
-    generation, revision, `last_run_id`, watch flags, active resource count
-    and last failure (root paths are not returned), plus run count, event
-    seq and blackbox summary. `run` returns the exact `runs.get` record for
+    generation, revision, `last_run_id`, `running_run_id` (non-null while a
+    reload run is executing; `last_run_id` is either null or a run still
+    retained by `runs.get`), watch flags, active resource count and last
+    failure (root paths are not returned), plus retained run count (includes
+    running records, while completed records are capped at `max_completed`),
+    event seq and
+    blackbox summary. `run` returns the exact `runs.get` record for
     `run_id`. `events` is a bounded query on `after_seq`, `kind` and
     `limit`. `resources` returns the independent resource snapshot for a
     target
@@ -1479,21 +1483,33 @@ hidden from `tools/list` and direct calls return `tool_group_denied`.
     `timeout_ms` (default 5000, maximum 30000) for that run's terminal
     record, requires terminal status ok (recovered old revisions,
     precheck failures and restart-required fail), records the resource diff,
-    checks the target's `snapshot()` business probe for `marker`, and when
-    `visible_marker` is provided asserts it on one newly produced UI frame
-    using a same-frame `screen_assert`. Old frames containing the same text
-    do not satisfy the new marker
+    matches `marker` by recursive substring search across string values in
+    the target's `snapshot()` business probe (not exact field equality), and
+    when `visible_marker` is provided asserts it on one newly produced UI
+    frame using a same-frame `screen_assert`. Old frames containing the same
+    text do not satisfy the new marker
   - Results include `verdict` (passed/failed), `reasons`, `request_id`,
     `batch_digest`, `base_run_id`, run record (generation/revision/status),
     run counts before/after, `resource_diff`, business probe snapshot, UI
     frame evidence and an `evidence` object joining `run_id`, `generation`,
-    `revision`, `frame_id` and the event `seq` range
+    `revision`, `frame_id` and the event `seq` range. `batch_digest` is the
+    pre-reload file digest and is not a cross-process write lock; when
+    concurrent external edits are possible, verify loaded module sources
+    or post-execution disk digests alongside `probe.snapshot` fields.
   - Idempotency: records are keyed by experiment, target and `request_id`.
     Resending the same id with identical parameters returns the recorded
     result (`deduplicated: true`) without another reload; changing
-    parameters returns `request_conflict`; a concurrent request returns
-    `request_in_progress` or `target_busy`; expired or evicted records
-    return `request_expired` and are never replayed. Experiments are
+    parameters returns `request_conflict`; concurrent MCP `iterate` calls in
+    the same experiment (including a resend of an in-flight `request_id`)
+    return `target_busy` at the MCP experiment lock, and
+    `request_in_progress` is only emitted by the underlying registry layer
+    if reached; expired or evicted records return `request_expired` and are
+    never replayed. If `eval` fails after a reload was submitted
+    (`cockpit_eval_failed`), a bounded read-only lookup (up to 2s for status,
+    0.5s for the run record) links `run` and `evidence.run_id` when a newer
+    `last_run_id` is already observable, and sets `failure.linked_submitted_run`;
+    the stored first outcome is still returned on replay without re-executing
+    or being overwritten by a later terminal result. Experiments are
     session-scoped (`unknown_experiment` for other sessions)
 
 ## Dynamic tools

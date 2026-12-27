@@ -299,3 +299,25 @@
 - 外部提交记录：本批编写的审查计划与测试文件、报告骨架、`tests/common/forge_lab.rs`、`tests/accept_cockpit.py`、Lua 测试等被外部进程先后提交为 `0fdb565`（`test(forge,cockpit): add adversarial regression tests and joint verification`）与 `d42dcc6`（`test(cockpit,forge): add boundary, capacity and transport fault regression tests`）；随后外部进程又把独立 worktree 分支 `feat/forge-cli-template`（`7b74982`）合并进 `main` 形成 `ad4face`，并把 `main` 推送到了 `origin/main`。
 - 外部正在进行的后续修复：约 13:42:40–13:44:31 起，外部并发 `kimi` 会话（观察到 PID 75737 及其运行中的 `cargo test` 子进程）正在工作区修改产品实现（`lua_managed.lua.j2`、`reload.lua`、`src/resources.rs`、`src/server/debug/cockpit.rs`、`scripts/build-resources.sh` 等）以及对应的测试断言（把本批 D-TPL-1、D-SNAP-1 的“复现缺陷”表征断言改为期望已修复行为），并同步修改了 `skills/shared/managed-development.md` 与 `docs/release.md` 等文件。
 - **边界声明**：本报告第 1–5 节记录的是**本批在基线 `f8a4d60` + 本批测试变更上完成独立验证时的实测结果**。上述外部提交、合并推送与未提交的产品修复均非本批所为；本批遵守计划“产品修复另行决定”的边界，未修改任何产品实现，也未覆盖、回滚或并发测试外部会话正在编辑的文件。工作区中本批留下的少量未提交非冲突改动（报告定稿、`docs/development/acceptance.md` 同步、`forge_lab.rs` 静默 `kill -0` stderr、`cockpit_iteration.rs` J4 的 `;` 分隔修复）保留在外部会话工作树中供其或维护者统一处理；外部修复后的测试结果须由维护者在外部会话结束后另行独占验证。
+
+---
+
+## 6. 产品缺陷修复补记（后续修复批次，基线 e627b33 工作区）
+
+第 2 节列出的 4 项已确认产品缺陷（D-PKG-1、D-REG-1、D-SNAP-1、D-TPL-1）已全部修复，同时修复了 Q-REG-TTL 起算点偏差并同步了相关 Skill/发布文档与此前锁定缺陷行为的表征测试。第 1–5 节保留修复前基线审查原貌。
+
+| 编号 | 修复内容 | 更新后的断言与复验结果 |
+|---|---|---|
+| D-REG-1 | `src/server/debug/cockpit.rs` 删除 `MAX_EXPIRED_IDS=4096` 静默丢弃上限；淘汰或 TTL 过期的 `request_id` 作为墓碑在本会话级 `CockpitRegistry` 生命周期内一直保留于 `expired` 集合，重发永远返回 `request_expired` 而不再进入新执行。 | 原 `registry_expired_set_capacity_4095_4096_and_known_overflow_at_4097` 改为 `registry_expired_set_capacity_4095_4096_and_beyond_never_replays`（覆盖 4095/4096/4097/4200 容量淘汰与 4200 条 TTL 过期，最早/中间/最后淘汰 ID 均拒绝重放，保留区仍去重）。 |
+| Q-REG-TTL | `IterationRecord` 改为记录 `completed_at`，TTL 仅从完成时刻起算且只清理已完成记录；`in_progress` 记录不再因超 TTL 被移入 `expired`。 | 新单测 `registry_ttl_measured_from_completion_and_in_progress_protected` 通过（完成后 25ms 在 60ms TTL 内仍可读、超 60ms 后过期；进行中 45ms 仍返回 `request_in_progress` 而非过期，完成后结果可读且同参去重）。 |
+| D-SNAP-1 | `lua/nvim-pilot/cockpit/reload.lua` verify 要求候选 `snapshot()` 返回顶层 `type(snapshot) == "table"` 且 `is_plain_data`；`nil`/`false` 在候选 verify 失败并走恢复，不再成为当前实例锁死后续预检。`docs/cockpit/README.md` 同步返回契约。 | 原生 `AD3 snapshot return mode nil/false` 改断言：首 reload `recovered`，写入 `AfterFixed` 后下一次 reload `ok`、`state="active"`、标题更新为 `AfterFixed`；`{}` 仍允许。原生 `--suite all`（90 例）与 `smoke` 通过。 |
+| D-TPL-1 | `lua_managed.lua.j2` 在模块加载时深拷贝保存源码初始 `items` 为 `initial_items`，`M.setup` 每次用 `vim.deepcopy(initial_items)` 重建 `M.state.items`（不沿用 `previous.items`，因此源码改 `items` 字面量后重载正常生效，且 `selected` 交互状态照旧保留）。 | 原生 `AD3 rendered basic managed template restores items on recovery generation` 断言恢复代 `items == {"One","Two","Three"}`；J1 改断言恢复代与固定 B 的 `first_business_diff == None`；Forge `test_cockpit.py` 独立 `teardown` 后 `setup({})` 断言默认 `items` 重建。`cockpit_iteration` 全 11 项（含 J1/J2）与 Forge JUnit 41 项零跳过通过。 |
+| D-PKG-1 | `src/resources.rs` `collect_bundle_files` 把已同步的 `.lux/5.1/<rxlua@...>/src/` 运行时源码按原 rock 目录名打包进资源包（未同步 `.lux` 时不强制打包失败）。`scripts/build-resources.sh` 在缺 rxlua 时先执行 `lx sync --lua-version 5.1`（无本地 `lx` 走 `nix develop`）并在打包前后双重核验；`scripts/check-release.sh assets` 强制资源归档含 `.lux/5.1/*rxlua@*/src/rx.lua`。保留“人为缺 rx 的不完整安装包必须预检失败”的显式保护，未引入静默回退。 | `experiment_tests` 的 `install_unpacked_runtime_resources_without_rx` 在打包后显式删除 `.lux` 以继续覆盖缺 rx 拒绝路径；`tests/resources_cli.rs` J15 改为验证全新安装包直接从包内加载 Cockpit 与 rx 且 `preflight_ok=true`、移除 `.lux` 后仍显式预检拒绝且零实验零目录残留、无指针回退源码正常、恢复指针后安装包再次可直接运行。`resources_cli` 5/5 通过；实测 `build-resources.sh` 归档含 rx 且隔离 `resources install` `verified=true`；`release_checks.sh` 新增缺 rx 归档拒绝用例并通过。 |
+
+- Skills 同步：`skills/shared/managed-development.md`（经 `src/skills/catalog.rs` 内嵌进 `nvim-pilot`、`nvim-debug`、`nvim-plugin-dev`）补充 `marker` 为递归子串匹配、验收须核对精确字段/列表与加载来源、MCP 外层锁并发返回 `target_busy` 的说明，并把第 7 节更新为 `--exact` 绑定、`external_observation` cleanup flags、shard 内重复拒绝与 CP24 授权 `blocked` 门禁描述。`plugin_dev_eval.py` 29/29 通过；隔离 `skills install` 后三个 Skill 的 `references/managed-development.md` 与源文件字节一致；`bash scripts/check-skills-package.sh` 输出 `check-skills-package: OK`（Nix 因本机无 `nix` 仍未验证）。`tests/skills_catalog.rs` 的共享引用白名单补上 `managed-development.md` 后对应测试通过（该文件另有 3 项针对 `nvim-forge` 第 11 个 Skill 数量与安全引用旧期望的既有失败，属此前遗留，未在本批扩大处理）。
+
+### 本批修复后本机已执行的验证
+
+- `bash scripts/test-plugin-development.sh`：**退出码 0**（Forge JUnit 41 项零跳过零失败、原生 all 90/smoke、Rust 6 目标 43 项全过——含 `cockpit_iteration` 11/11、`sandbox_lifecycle` 8/8、`resources_cli` 5/5、证据自测 30/30、Viewer 52/52）。
+- 额外通过：`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo test --locked --test cockpit_faults`（15/15，含 J6/J7/J10）、`--lib` 的 registry 5/5 与受管沙箱 4/4 单测、`skills_cli` 14/14、`skills_install` 18/18、`plugin_dev_eval.py` 29/29、`tests/release_checks.sh`、`tests/workflow_checks.sh`、`cargo fmt --check`、`git diff --check`。
+- 本批验证范围仍为本机 macOS + Neovim 0.13.0；CP24 授权样本、双平台 Nightly/CI、Linux 矩阵与 Nix 产物未因本批修复而自动获得验证。本批改动保留在工作区未提交，是否提交或推送由维护者决定。

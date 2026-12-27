@@ -39,8 +39,6 @@ pub const MAX_ITERATION_RECORDS: usize = 256;
 pub const DEFAULT_ITERATION_TIMEOUT_MS: u64 = 5_000;
 /// Maximum iteration deadline.
 pub const MAX_ITERATION_TIMEOUT_MS: u64 = 30_000;
-/// Maximum number of expired request ids remembered to refuse replays.
-const MAX_EXPIRED_IDS: usize = 4096;
 
 /// Structured error returned by cockpit helpers.
 #[derive(Debug, Clone)]
@@ -180,10 +178,14 @@ struct IterationRecord {
     digest: String,
     in_progress: bool,
     completed: Option<Value>,
-    created: Instant,
+    completed_at: Option<Instant>,
 }
 
 /// Session-scoped idempotency registry and per-target serialization locks.
+///
+/// Evicted or TTL-expired keys stay in `expired` for the lifetime of this
+/// session-scoped registry so a previously submitted request_id can never be
+/// admitted as a fresh execution after tombstone eviction.
 #[derive(Debug)]
 pub struct CockpitRegistry {
     ttl: Duration,
@@ -217,7 +219,12 @@ impl CockpitRegistry {
     fn prune_locked(&self, records: &mut HashMap<String, IterationRecord>) {
         let expired_keys: Vec<String> = records
             .iter()
-            .filter(|(_, record)| record.created.elapsed() >= self.ttl)
+            .filter(|(_, record)| {
+                !record.in_progress
+                    && record
+                        .completed_at
+                        .is_some_and(|completed_at| completed_at.elapsed() >= self.ttl)
+            })
             .map(|(key, _)| key.clone())
             .collect();
         if expired_keys.is_empty() {
@@ -226,9 +233,7 @@ impl CockpitRegistry {
         let mut expired = self.expired.lock().expect("cockpit expired set");
         for key in expired_keys {
             records.remove(&key);
-            if expired.len() < MAX_EXPIRED_IDS {
-                expired.insert(key);
-            }
+            expired.insert(key);
         }
     }
 
@@ -287,15 +292,15 @@ impl CockpitRegistry {
             let oldest = records
                 .iter()
                 .filter(|(_, record)| !record.in_progress && record.completed.is_some())
-                .min_by_key(|(_, record)| record.created)
+                .min_by_key(|(_, record)| record.completed_at)
                 .map(|(key, _)| key.clone());
             match oldest {
                 Some(key) => {
                     records.remove(&key);
-                    let mut expired = self.expired.lock().expect("cockpit expired set");
-                    if expired.len() < MAX_EXPIRED_IDS {
-                        expired.insert(key);
-                    }
+                    self.expired
+                        .lock()
+                        .expect("cockpit expired set")
+                        .insert(key);
                 }
                 None => {
                     return Err(CockpitError::new(
@@ -311,7 +316,7 @@ impl CockpitRegistry {
                 digest: digest.to_string(),
                 in_progress: true,
                 completed: None,
-                created: Instant::now(),
+                completed_at: None,
             },
         );
         Ok(None)
@@ -324,6 +329,7 @@ impl CockpitRegistry {
         {
             record.in_progress = false;
             record.completed = Some(outcome);
+            record.completed_at = Some(Instant::now());
         }
     }
 
@@ -409,6 +415,7 @@ for name, target in pairs(status.targets or {}) do
     generation = target.generation,
     revision = target.revision,
     last_run_id = target.last_run_id,
+    running_run_id = target.running_run_id,
     watch = target.watch,
     watch_enabled = target.watch_enabled,
     auto_reload_disabled = target.auto_reload_disabled,
@@ -953,6 +960,14 @@ pub async fn iterate(
     {
         Ok(value) => value,
         Err(error) => {
+            let recovered =
+                recover_submitted_run_after_eval_error(sandbox, &params.target, pre_last_run_id)
+                    .await;
+            let linked_submitted_run = recovered.is_some();
+            let (run_value, observed_runs_after) = match recovered {
+                Some((run_record, runs_count)) => (Some(run_record), Some(runs_count)),
+                None => (None, None),
+            };
             let outcome = failed_outcome(
                 sandbox,
                 &params,
@@ -960,9 +975,14 @@ pub async fn iterate(
                 pre_last_run_id,
                 pre_runs_count,
                 pre_event_seq,
-                None,
+                run_value,
+                observed_runs_after,
                 pre_resources.clone(),
-                json!({"code": error.code, "message": error.message}),
+                json!({
+                    "code": error.code,
+                    "message": error.message,
+                    "linked_submitted_run": linked_submitted_run,
+                }),
             );
             registry.complete(&record_key, &digest, outcome.clone());
             return Ok(outcome);
@@ -981,6 +1001,7 @@ pub async fn iterate(
             pre_runs_count,
             pre_event_seq,
             None,
+            None,
             pre_resources.clone(),
             json!({"code": format!("reload_rejected:{reason}"), "reason": reason}),
         );
@@ -998,6 +1019,7 @@ pub async fn iterate(
                 pre_last_run_id,
                 pre_runs_count,
                 pre_event_seq,
+                None,
                 None,
                 pre_resources.clone(),
                 json!({"code": "reload_without_run_id"}),
@@ -1309,6 +1331,7 @@ fn failed_outcome(
     pre_runs_count: u64,
     pre_event_seq: u64,
     run: Option<Value>,
+    observed_runs_after: Option<u64>,
     resources: Value,
     failure: Value,
 ) -> Value {
@@ -1317,6 +1340,11 @@ fn failed_outcome(
         .and_then(Value::as_str)
         .unwrap_or("iteration_failed")
         .to_string();
+    let run_value = run.unwrap_or(Value::Null);
+    let run_id = run_value.get("run_id").cloned().unwrap_or(Value::Null);
+    let generation = run_value.get("generation").cloned().unwrap_or(Value::Null);
+    let revision = run_value.get("revision").cloned().unwrap_or(Value::Null);
+    let runs_after = observed_runs_after.unwrap_or(pre_runs_count);
     json!({
         "ok": false,
         "action": "iterate",
@@ -1329,23 +1357,55 @@ fn failed_outcome(
         "deduplicated": false,
         "batch_digest": batch,
         "base_run_id": pre_last_run_id,
-        "run": run.unwrap_or(Value::Null),
+        "run": run_value,
         "runs_before": pre_runs_count,
-        "runs_after": pre_runs_count,
+        "runs_after": runs_after,
         "resource_diff": Value::Null,
         "resources_after": resources,
         "probe": Value::Null,
         "ui": Value::Null,
         "evidence": {
-            "run_id": Value::Null,
-            "generation": Value::Null,
-            "revision": Value::Null,
+            "run_id": run_id,
+            "generation": generation,
+            "revision": revision,
             "frame_id": Value::Null,
             "event_seq": { "start": pre_event_seq, "end": pre_event_seq },
             "batch_digest": batch,
         },
         "failure": failure,
     })
+}
+
+async fn recover_submitted_run_after_eval_error(
+    sandbox: &Sandbox,
+    target: &str,
+    pre_last_run_id: Option<u64>,
+) -> Option<(Value, u64)> {
+    let status = cockpit_status_value(sandbox, Some(target), Duration::from_millis(2000))
+        .await
+        .ok()?;
+    let run_id = status
+        .get("targets")?
+        .get(target)?
+        .get("last_run_id")?
+        .as_u64()?;
+    if run_id == 0 || Some(run_id) == pre_last_run_id {
+        return None;
+    }
+    let run_response = eval_json(
+        sandbox,
+        COCKPIT_RUN_LUA,
+        json!({ "run_id": run_id, "target": target }),
+        Duration::from_millis(500),
+    )
+    .await
+    .ok()?;
+    let run = run_response.get("run").cloned()?;
+    if run.get("found").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let runs_count = run_response.get("runs_count").and_then(Value::as_u64)?;
+    Some((run, runs_count))
 }
 
 /// MCP parameters for the `cockpit` tool.
@@ -1555,7 +1615,7 @@ impl NvimPilotServer {
 impl NvimPilotServer {
     #[tool(
         name = "cockpit",
-        description = "Inspect and verify one managed Cockpit target inside a session-owned managed experiment. Actions: status (target states, last_run_id, generation, revision, runs/events/resources summaries; root paths are redacted), run (exact runs.get record by run_id), events (bounded blackbox query by after_seq/kind/limit), resources (independent resource snapshot for a target), iterate (request_id, target, marker, optional visible_marker/base_run_id/timeout_ms). iterate submits exactly one managed reload, waits within a bounded deadline (default 5000ms) for that run's terminal record, requires terminal status ok (recovered old revisions, precheck failures and restart_required fail), records the resource diff, checks the business probe snapshot for the expected marker, and when visible_marker is provided asserts it on one newly produced frame (same-frame screen_assert; an old frame with matching text fails). Same request_id+parameters returns the recorded result without replaying the reload; changed parameters conflict; expired or evicted records return an explicit unknown/expired error and never replay; a mismatched base_run_id or a busy experiment target is rejected before any reload. Evidence references include run_id, generation, revision, frame_id and the event seq range.",
+        description = "Inspect and verify one managed Cockpit target inside a session-owned managed experiment. Actions: status (target states, last_run_id, running_run_id, generation, revision, runs/events/resources summaries; root paths are redacted), run (exact runs.get record by run_id), events (bounded blackbox query by after_seq/kind/limit), resources (independent resource snapshot for a target), iterate (request_id, target, marker, optional visible_marker/base_run_id/timeout_ms). iterate submits exactly one managed reload, waits within a bounded deadline (default 5000ms) for that run's terminal record, requires terminal status ok (recovered old revisions, precheck failures and restart_required fail), records the resource diff, matches marker by recursive substring across string values in the business probe snapshot (not exact field equality), and when visible_marker is provided asserts it on one newly produced frame (same-frame screen_assert; an old frame with matching text fails). batch_digest is the pre-reload file digest, not a cross-process write lock. Same request_id+parameters returns the recorded result without replaying the reload; changed parameters conflict; expired or evicted records return request_expired and never replay; concurrent MCP iterate calls in the same experiment (including the same request_id while running) return target_busy before any reload, while a mismatched base_run_id returns stale_baseline. If an iterate times out after submitting a reload (cockpit_eval_failed), a bounded read-only lookup links run and evidence.run_id when a newer run is observable, and replay still returns that stored first outcome without re-executing. Evidence references include run_id, generation, revision, frame_id and the event seq range.",
         annotations(title = "Cockpit: managed iteration verification")
     )]
     #[instrument(skip(self))]
@@ -1958,86 +2018,69 @@ mod tests {
     }
 
     #[test]
-    fn registry_expired_set_capacity_4095_4096_and_known_overflow_at_4097() {
-        assert_eq!(MAX_EXPIRED_IDS, 4096);
-
-        let run_evictions = |evicted_target: usize| -> (CockpitRegistry, HashMap<String, usize>) {
-            // Small max_records only accelerates the 4097 evictions; MAX_EXPIRED_IDS is full size.
+    fn registry_expired_set_capacity_4095_4096_and_beyond_never_replays() {
+        let run_evictions = |evicted_target: usize| -> CockpitRegistry {
             let registry = CockpitRegistry::with_limits(Duration::from_secs(3600), 4);
-            let mut exec_count: HashMap<String, usize> = HashMap::new();
             for i in 1..=(evicted_target + 4) {
                 let key = format!("exp:target:real-{i}");
-                if registry.begin(&key, "d").unwrap().is_none() {
-                    *exec_count.entry(key.clone()).or_insert(0) += 1;
-                    registry.complete(&key, "d", json!({"ok": true}));
-                }
+                assert!(registry.begin(&key, "d").unwrap().is_none());
+                registry.complete(&key, "d", json!({"ok": true}));
             }
-            (registry, exec_count)
+            registry
         };
 
-        // At 4095 evicted ids: 4095th and earliest are remembered and refused.
-        let (reg4095, mut exec4095) = run_evictions(4095);
-        assert_eq!(reg4095.expired.lock().unwrap().len(), 4095);
-        for idx in [1usize, 4095usize] {
-            let key = format!("exp:target:real-{idx}");
-            assert_eq!(
-                reg4095.begin(&key, "d").unwrap_err().code,
-                "request_expired"
-            );
-            assert_eq!(exec4095.get(&key), Some(&1));
+        for evicted in [4095usize, 4096, 4097, 4200] {
+            let registry = run_evictions(evicted);
+            assert_eq!(registry.expired.lock().unwrap().len(), evicted);
+            for idx in [1usize, evicted / 2, evicted] {
+                let key = format!("exp:target:real-{idx}");
+                assert_eq!(
+                    registry.lookup_result(&key).unwrap_err().code,
+                    "request_expired",
+                    "evicted id {idx} must stay refused at {evicted} evictions"
+                );
+                assert_eq!(
+                    registry.begin(&key, "d").unwrap_err().code,
+                    "request_expired"
+                );
+            }
+            for idx in [evicted + 1, evicted + 4] {
+                let key = format!("exp:target:real-{idx}");
+                assert!(
+                    registry.begin(&key, "d").unwrap().is_some(),
+                    "retained record {idx} must still deduplicate"
+                );
+            }
+            let fresh = format!("exp:target:fresh-{evicted}");
+            assert!(registry.begin(&fresh, "d").unwrap().is_none());
         }
-        exec4095.clear();
 
-        // At 4096 evicted ids: 4096th (last remembered) and 1st are refused.
-        let (reg4096, exec4096) = run_evictions(4096);
-        assert_eq!(reg4096.expired.lock().unwrap().len(), 4096);
-        for idx in [1usize, 4096usize] {
-            let key = format!("exp:target:real-{idx}");
-            assert_eq!(
-                reg4096.begin(&key, "d").unwrap_err().code,
-                "request_expired"
-            );
-            assert_eq!(exec4096.get(&key), Some(&1));
+        // TTL-expiry path beyond 4096 expired ids must also retain tombstones.
+        let ttl_registry = CockpitRegistry::with_limits(Duration::from_millis(5), 5000);
+        for i in 1..=4200 {
+            let key = format!("ttl:req-{i}");
+            assert!(ttl_registry.begin(&key, "d").unwrap().is_none());
+            ttl_registry.complete(&key, "d", json!({"ok": true}));
         }
-
-        // At 4097 evicted ids: 4096-capacity expired set overflows. id-4097 is NOT
-        // in `expired` and IS removed from `records`, so begin admits a second execution.
-        let (reg4097, mut exec4097) = run_evictions(4097);
-        assert_eq!(reg4097.expired.lock().unwrap().len(), 4096);
-        let overflow_key = "exp:target:real-4097";
-        assert!(!reg4097.expired.lock().unwrap().contains(overflow_key));
-        assert!(reg4097.records.lock().unwrap().get(overflow_key).is_none());
-        // Retained neighbours before overflow probe are unaffected.
-        for idx in [4098usize, 4101usize] {
-            let key = format!("exp:target:real-{idx}");
-            assert!(reg4097.begin(&key, "d").unwrap().is_some());
-            assert_eq!(exec4097.get(&key), Some(&1));
-        }
-        if reg4097.begin(overflow_key, "d").unwrap().is_none() {
-            *exec4097.get_mut(overflow_key).unwrap() += 1;
-        }
+        std::thread::sleep(Duration::from_millis(10));
         assert_eq!(
-            exec4097.get(overflow_key),
-            Some(&2),
-            "D-REG-1 confirmed: 4097th evicted request id silently re-executes (1 -> 2); R10 contract expects request_expired and count 1"
+            ttl_registry.lookup_result("ttl:req-4097").unwrap_err().code,
+            "request_expired"
         );
-        // Neighbouring remembered ids (4096 and 4098) stay refused without new execution.
-        for idx in [4095usize, 4096usize] {
-            let key = format!("exp:target:real-{idx}");
+        assert_eq!(ttl_registry.expired.lock().unwrap().len(), 4200);
+        for idx in [1usize, 4097, 4200] {
+            let key = format!("ttl:req-{idx}");
             assert_eq!(
-                reg4097.begin(&key, "d").unwrap_err().code,
+                ttl_registry.begin(&key, "d").unwrap_err().code,
                 "request_expired"
             );
-            assert_eq!(exec4097.get(&key), Some(&1));
         }
     }
 
     #[test]
-    fn registry_ttl_creation_basis_and_in_progress_protection() {
-        // Default production TTL constant is 30 minutes.
+    fn registry_ttl_measured_from_completion_and_in_progress_protected() {
         assert_eq!(ITERATION_RECORD_TTL, Duration::from_secs(1800));
 
-        // TTL boundary before expiry vs at/after expiry, retry refuses replay.
         let ttl = Duration::from_millis(90);
         let registry = CockpitRegistry::with_limits(ttl, 16);
         registry.begin("t:before", "d").unwrap();
@@ -2047,40 +2090,55 @@ mod tests {
             registry.lookup_result("t:before").unwrap().is_some(),
             "before TTL still present"
         );
-        std::thread::sleep(Duration::from_millis(70));
+        std::thread::sleep(Duration::from_millis(60));
         assert_eq!(
             registry.lookup_result("t:before").unwrap_err().code,
             "request_expired"
         );
 
-        // Characterization: TTL is measured from record.created (begin), not
-        // completion time (prune_locked uses record.created.elapsed()).
+        // TTL starts at completion: 25ms after a completion that followed 45ms
+        // of execution must still be within a 60ms TTL.
         let ttl2 = Duration::from_millis(60);
         let reg2 = CockpitRegistry::with_limits(ttl2, 16);
-        reg2.begin("t:created-basis", "d").unwrap();
+        reg2.begin("t:completed-basis", "d").unwrap();
         std::thread::sleep(Duration::from_millis(45));
-        reg2.complete("t:created-basis", "d", json!({"ok": true}));
+        reg2.complete("t:completed-basis", "d", json!({"ok": true}));
         std::thread::sleep(Duration::from_millis(25));
+        assert!(
+            reg2.lookup_result("t:completed-basis").unwrap().is_some(),
+            "result completed 25ms ago must still be within its 60ms TTL"
+        );
+        std::thread::sleep(Duration::from_millis(40));
         assert_eq!(
-            reg2.lookup_result("t:created-basis").unwrap_err().code,
-            "request_expired",
-            "record completed 25ms ago is expired because creation was 70ms ago (TTL 60ms)"
+            reg2.lookup_result("t:completed-basis").unwrap_err().code,
+            "request_expired"
         );
 
-        // In-progress record whose age exceeds TTL is pruned into expired set and
-        // refused (never admitted a second time), and late complete is dropped.
+        // In-progress records are never TTL-pruned; duplicates are refused with
+        // request_in_progress and the late result is retained after completion.
         let ttl3 = Duration::from_millis(30);
         let reg3 = CockpitRegistry::with_limits(ttl3, 16);
         reg3.begin("t:inflight", "d").unwrap();
         std::thread::sleep(Duration::from_millis(45));
         assert_eq!(
             reg3.begin("t:inflight", "d").unwrap_err().code,
-            "request_expired"
+            "request_in_progress"
         );
-        reg3.complete("t:inflight", "d", json!({"late": true}));
         assert_eq!(
             reg3.lookup_result("t:inflight").unwrap_err().code,
-            "request_expired"
+            "request_in_progress"
+        );
+        reg3.complete("t:inflight", "d", json!({"late": true}));
+        let outcome = reg3
+            .lookup_result("t:inflight")
+            .unwrap()
+            .expect("completed result retained")
+            .1;
+        assert_eq!(outcome["late"], json!(true));
+        assert!(reg3.begin("t:inflight", "d").unwrap().is_some());
+        assert_eq!(
+            reg3.begin("t:inflight", "d2").unwrap_err().code,
+            "request_conflict"
         );
     }
 }

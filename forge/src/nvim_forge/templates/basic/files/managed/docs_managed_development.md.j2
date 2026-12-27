@@ -10,6 +10,12 @@ nvim-pilot, Python or any extra dependency.
 - `nvim-pilot.toml` — developer configuration: the managed target, module
   whitelist (`{{ namespace }}`, `{{ namespace }}.managed`), trigger mode and
   test selection. Generated source metadata stays in `.nvim-forge.json`.
+  Pilot parses a documented TOML subset: double-quoted strings (`\"`, `\\`,
+  `\n`, `\t` escapes) and single-line string arrays in top-level `schema_version`,
+  `[dev]` (`trigger`) and `[targets.<name>]` (`root`, `entry`, `modules`,
+  `tests`). Duplicate fields and duplicate table headers are rejected (same
+  as `tomllib`); multiline arrays, single-quoted strings, `[[...]]` array
+  tables and unknown fields are rejected before any reload.
 - `lua/{{ namespace }}/managed.lua` — self-contained lifecycle example with:
   - `setup(opts)` creating the managed scope;
   - `snapshot()` as the business probe (ready/title/selected/items/resources);
@@ -20,7 +26,9 @@ nvim-pilot, Python or any extra dependency.
 ## Trigger modes
 
 - `trigger = "agent"` (default): finish a batch of external edits, then submit
-  one managed reload so partial multi-file states are never observed.
+  one managed reload so intermediate disk states written before submission are
+  never auto-loaded into the running generation (Cockpit does not lock external
+  processes writing to disk).
 - `trigger = "editor"`: reload on `BufWritePost`; saves inside the editor are
   debounced and merged.
 

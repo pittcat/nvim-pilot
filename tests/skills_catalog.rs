@@ -29,7 +29,7 @@ fn installed_names(stdout: &str) -> Vec<String> {
 }
 
 #[test]
-fn lists_ten_unique_skills_outside_the_source_tree() {
+fn lists_eleven_unique_skills_outside_the_source_tree() {
     let temp = tempfile::TempDir::new().unwrap();
     let output = Command::new(BIN)
         .args(["skills", "list"])
@@ -46,9 +46,9 @@ fn lists_ten_unique_skills_outside_the_source_tree() {
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     let names = installed_names(&stdout);
-    assert_eq!(names.len(), 10, "listed: {names:?}");
+    assert_eq!(names.len(), 11, "listed: {names:?}");
     let unique: HashSet<_> = names.iter().cloned().collect();
-    assert_eq!(unique.len(), 10);
+    assert_eq!(unique.len(), 11);
     assert!(!unique.contains("shared"), "shared is not an entry");
 
     let source = source_skill_names();
@@ -67,6 +67,13 @@ fn every_source_skill_has_matching_frontmatter() {
             Some(name.as_str()),
             "{name} frontmatter"
         );
+        if name == "nvim-forge" {
+            assert!(
+                contents.contains("references/cli.md"),
+                "nvim-forge must reference its CLI reference"
+            );
+            continue;
+        }
         assert!(
             contents.contains("references/connection-safety.md"),
             "{name} must reference the shared safety file"
@@ -91,7 +98,7 @@ fn catalog_does_not_depend_on_the_current_directory() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().lines().count(),
-        10
+        11
     );
 }
 
@@ -139,6 +146,7 @@ fn standalone_skill_references_resolve_within_the_installed_skill() {
                                     | "interaction-state.md"
                                     | "authorized-repair.md"
                                     | "async-execution.md"
+                                    | "managed-development.md"
                             )
                         })
                         .map(|name| source_root().join("shared").join(name))

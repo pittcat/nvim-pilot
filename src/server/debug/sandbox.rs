@@ -6,7 +6,7 @@
 //! directory created here are ever killed or removed; nothing is cleaned up by
 //! a PID or path supplied by the caller.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1219,7 +1219,7 @@ fn parse_toml_string_array(raw: &str, line: usize) -> Result<Vec<String>, String
     let text = raw.trim();
     if !text.starts_with('[') || !text.ends_with(']') {
         return Err(format!(
-            "nvim-pilot.toml line {line}: expected an array of strings"
+            "nvim-pilot.toml line {line}: expected an array of strings on one line (multi-line arrays are not supported in nvim-pilot.toml)"
         ));
     }
     let inner = &text[1..text.len() - 1];
@@ -1297,6 +1297,8 @@ fn validate_managed_module(name: &str) -> Result<(), String> {
 fn parse_managed_toml(text: &str) -> Result<ManagedTomlConfig, String> {
     let mut config = ManagedTomlConfig::default();
     let mut section: Option<(bool, String)> = None; // (is_dev, target_name)
+    let mut seen_sections: BTreeSet<String> = BTreeSet::new();
+    let mut seen_fields: BTreeSet<String> = BTreeSet::new();
     for (index, raw_line) in text.lines().enumerate() {
         let line_no = index + 1;
         let line = strip_toml_comment(raw_line).trim();
@@ -1316,6 +1318,12 @@ fn parse_managed_toml(text: &str) -> Result<ManagedTomlConfig, String> {
             }
             let name = line[1..line.len() - 1].trim();
             if name == "dev" {
+                if !seen_sections.insert("dev".to_string()) {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line_no}: duplicate section [dev]"
+                    ));
+                }
+                seen_fields.clear();
                 section = Some((true, String::new()));
             } else if let Some(target) = name.strip_prefix("targets.") {
                 let target = target.trim();
@@ -1324,6 +1332,12 @@ fn parse_managed_toml(text: &str) -> Result<ManagedTomlConfig, String> {
                         "nvim-pilot.toml line {line_no}: invalid target name {target:?}"
                     ));
                 }
+                if !seen_sections.insert(format!("targets.{target}")) {
+                    return Err(format!(
+                        "nvim-pilot.toml line {line_no}: duplicate section [targets.{target}]"
+                    ));
+                }
+                seen_fields.clear();
                 config.targets.entry(target.to_string()).or_default();
                 section = Some((false, target.to_string()));
             } else {
@@ -1340,6 +1354,11 @@ fn parse_managed_toml(text: &str) -> Result<ManagedTomlConfig, String> {
         };
         let key = key.trim();
         let value = value.trim();
+        if !seen_fields.insert(key.to_string()) {
+            return Err(format!(
+                "nvim-pilot.toml line {line_no}: duplicate field {key:?} in this section"
+            ));
+        }
         match &section {
             None => {
                 if key == "schema_version" {

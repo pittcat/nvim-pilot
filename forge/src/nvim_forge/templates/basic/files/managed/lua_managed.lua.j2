@@ -40,6 +40,7 @@ M.state = {
   selected = 1,
   items = { "One", "Two", "Three" },
 }
+local initial_items = vim.deepcopy(M.state.items)
 
 local function scope_resource_count(scope)
   if not scope then
@@ -83,6 +84,7 @@ function M.setup(opts, previous_state)
   end
   local previous = type(previous_state) == "table" and previous_state or {}
   local selected = options.selected or previous.selected or M.state.selected or 1
+  local items = vim.deepcopy(initial_items)
   if external_scope then
     M.scope = external_scope
     M._external_scope = true
@@ -99,6 +101,7 @@ function M.setup(opts, previous_state)
   end
   M.state.title = options.title or "{{ project_name }}"
   M.state.selected = selected
+  M.state.items = items
   M.state.ready = true
   return M.snapshot()
 end

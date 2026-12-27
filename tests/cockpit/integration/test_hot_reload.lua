@@ -797,18 +797,15 @@ for _, mode in ipairs({ "nil", "false", "empty", "cycle", "throws" }) do
             local run2 = child.lua_get(manual_reload_lua())
             expect.equality(run2.status, "ok")
         elseif mode == "nil" or mode == "false" then
-            -- Known gap: is_plain_data(nil/false) is true so verify accepts it and returns ok.
-            expect.equality(run1.status, "ok")
+            expect.equality(run1.status, "recovered")
             local fixed_title = src:gsub('M.default_title = "Alpha"', 'M.default_title = "AfterFixed"', 1)
             write_raw(root, "lua/demo_panel/init.lua", fixed_title)
             local run2 = child.lua_get(manual_reload_lua())
-            expect.equality(run2.status, "precheck_failed")
-            expect.equality(run2.reason_code, "snapshot_failed")
-            -- Even valid source on disk cannot recover via reload: old in-memory snapshot still returns nil/false.
-            local run3 = child.lua_get(manual_reload_lua())
-            expect.equality(run3.status, "precheck_failed")
+            expect.equality(run2.status, "ok")
             expect.equality(target_status().target.auto_reload_disabled, false)
             expect.equality(target_status().target.state, "active")
+            local title = child.lua_get("require('demo_panel').snapshot().title")
+            expect.equality(title, "AfterFixed")
         else
             expect.equality(run1.status, "recovered")
             local ok_next = restore_fixture_and_reload(root)
@@ -897,7 +894,7 @@ for _, loader_state in ipairs({ false, true }) do
     end
 end
 
-T["AD3 rendered basic managed template loses items on recovery generation"] = function()
+T["AD3 rendered basic managed template restores items on recovery generation"] = function()
     local root = vim.fn.tempname()
     roots[#roots + 1] = root
     vim.fn.mkdir(root .. "/lua/adv_tpl", "p")
@@ -948,12 +945,11 @@ T["AD3 rendered basic managed template loses items on recovery generation"] = fu
     expect.equality(rr.status, "recovered")
     expect.equality(target_status().target.generation > b_gen, true)
     local snap = child.lua_get("require('adv_tpl.managed').snapshot()")
-    -- Contract AE2 expects B's full business state (items One,Two,Three); observed
-    -- template recovery returns ready=true, title/selected preserved, items empty.
+    -- Contract AE2: recovery restores B's full business snapshot including items.
     expect.equality(snap.ready, true)
     expect.equality(snap.title, "TplB")
     expect.equality(snap.selected, 2)
-    expect.equality(snap.items, {})
+    expect.equality(snap.items, { "One", "Two", "Three" })
     expect.equality(snap.resources, 3)
 
     -- Fixing disk file and submitting a new revision reloads a fresh module table with items intact.

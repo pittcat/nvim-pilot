@@ -150,6 +150,7 @@ function M.status()
         revision = target.revision,
         generation = target.generation,
         last_run_id = runs.last_for(name),
+        running_run_id = target.running_run_id,
         last_failure = last_failure,
         active_resources = resources.snapshot(name).total,
       }

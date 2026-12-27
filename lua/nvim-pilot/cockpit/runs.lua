@@ -74,8 +74,8 @@ function M.finish(run_id, status, fields)
   if not record then
     return nil, "not_found"
   end
-  if record.status ~= "running" and record.status ~= status then
-    record.status = status
+  if record.status ~= "running" then
+    return util.deepcopy(record)
   end
   record.status = status
   record.finished_ns = M._now_ns()
@@ -130,7 +130,20 @@ function M.get(run_id)
 end
 
 function M.last_for(target)
-  return M._state.last_by_target[target]
+  local cached = M._state.last_by_target[target]
+  if cached and M._state.records[cached] then
+    return cached
+  end
+  for index = #M._state.order, 1, -1 do
+    local run_id = M._state.order[index]
+    local record = M._state.records[run_id]
+    if record and record.target == target then
+      M._state.last_by_target[target] = run_id
+      return run_id
+    end
+  end
+  M._state.last_by_target[target] = nil
+  return nil
 end
 
 function M.count()

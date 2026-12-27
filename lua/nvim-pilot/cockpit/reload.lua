@@ -689,8 +689,8 @@ function M.perform(task)
     local snap_ok, snapshot = pcall(entry_module.snapshot)
     if not snap_ok then
       verify_error = snapshot
-    elseif not util.is_plain_data(snapshot) then
-      verify_error = "snapshot must return plain data"
+    elseif type(snapshot) ~= "table" or not util.is_plain_data(snapshot) then
+      verify_error = "snapshot must return a plain data table"
     end
   end
   if not verify_error then
