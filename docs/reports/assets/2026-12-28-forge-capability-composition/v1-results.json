@@ -11,7 +11,7 @@
           "--template",
           "basic",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -75,7 +75,7 @@
           "--template",
           "library",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -151,7 +151,7 @@
           "--template",
           "cli",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -215,7 +215,7 @@
           "--template",
           "rpc",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -279,7 +279,7 @@
           "--template",
           "tui",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -343,7 +343,7 @@
           "--template",
           "agent",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--json"
         ],
         "exit": 0
@@ -407,7 +407,7 @@
           "--template",
           "basic",
           "--path",
-          "<ISO_ACCEPT>/v1-projects",
+          "/tmp/forge-comp-accept/v1-projects",
           "--managed",
           "--json"
         ],

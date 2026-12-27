@@ -88,3 +88,25 @@ Forge CLI used directly (not `nvim-pilot` router): `<REPO_WORKTREE>/forge/.venv/
 
 - Wrote `<ISO_ACCEPT>/scenarios/v2/agent-report.json` and `<ISO_ACCEPT>/scenarios/v2/action-log.md` outside `repo/` so `repo/` stays free of evaluation bookkeeping.
 - Removed temporary reference directory `/tmp/gofind-forge-ref.*` and scratch files under `/tmp` created for this run.
+
+## 8. Follow-up: mini.test `all` completion with offline mirror
+
+Environment for runs: `GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig`, proxies unset via `env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy`, `PATH` including `forge/.venv/bin`. `lx sync` had already been completed offline by caller (mini.test available in `plugin/.lux/`).
+
+1. Ran baseline native `scripts/test.lua --suite all` before edits → exit `1`: 26 cases total, 22 passed, 4 failed (all in `tests/integration/test_cli.lua`):
+   - `real timeout, manual cancel and busy behavior...` (line 223): mid-test `plugin.setup({ timeout_ms = ... })` without mock fields reset executable to real `gofind`, so `plugin.run("mock:sleep:5000")` exited 2 instead of sleeping.
+   - `AE3: teardown and module reload...` (line 289): same bare `plugin.setup` reset to real binary (`exit_code = 2`, expected mock text result).
+   - `notifications match success result and error state` (line 426): `vim.tbl_extend("force", { present = nil }, ...)` drops nil `present`, leaving `present = false` from `demo_mock_setup`, suppressing expected notification.
+   - `command bang cancels...` (line 475): `:GofindSearch!` failed with `E471: Argument required` because command had `nargs = 1`.
+2. Changes made:
+   - `plugin/gofind.lua`: `:GofindSearch` changed to `nargs = "*"` with non-bang empty-query WARN usage guard, keeping `bang = true` explicit `opts.bang -> plugin.cancel()` wiring; `:GofindSearch <query>` still passes whole `opts.args` verbatim. Noted in `docs/architecture.md`.
+   - `tests/integration/test_cli.lua`: added `mock_setup(opts)` wrapping `config.demo_mock_setup`; switched all bare mock `setup(...)` calls to `mock_setup({...})`; fixed `fresh_plugin` to restore `present = nil` when caller didn't specify `present`. Product default `executable` (`cli/bin/gofind`) and `scripts/mock_cli.lua` untouched.
+3. Re-ran verification (all real exit codes):
+   - native `scripts/test.lua --suite smoke` → exit `0` (`smoke: ok`)
+   - native `scripts/test.lua --suite all` → exit `0` (`Fails (0)`, 26 cases: 26 passed, 0 failed, 0 skipped)
+   - `nvim-forge test --suite all --json` → exit `0` (`26 passed, 0 failed, 0 skipped`)
+   - `scripts/verify_real.lua -- --mode all` → exit `0` (real CLI + Lua API + `:GofindSearch` consistent on `"hello 世界"` with count 3 and matching `matches`; missing binary `spawn_error` no fallback and restore pass)
+   - `stylua --check tests/integration/test_cli.lua plugin/gofind.lua` → exit `0`
+   - `selene lua plugin tests scripts` → exit `0` (0 errors, 0 warnings)
+   - extra `nvim-forge check --json` → exit `0`
+4. Wrote `<ISO_ACCEPT>/scenarios/v2/native-all-completion.json` (schema verified). Removed temporary report scratch files under `/tmp`. Did not modify `<REPO_WORKTREE>` sources and did not run any `cargo` commands.

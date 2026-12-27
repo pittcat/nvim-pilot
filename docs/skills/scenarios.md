@@ -517,3 +517,27 @@ The P1 matrix target/success/failure boundaries are in
 `docs/plans/2026-12-18-2323-feat-neovim-live-lua-debugging-plan.md`; evidence
 is recorded in `docs/reports/live-debug-acceptance.md` after the candidate
 checks run.
+
+
+## Forge capability composition and multi-component Skill update (U1–U5)
+
+Scope: `nvim-forge` (global-only) adds on-demand `references/composition.md` and
+scope-limits non-interactive baseline init; `nvim-plugin-dev` adds joint
+non-Lua/sibling component sandbox debugging; `nvim-chaos-test` adds multi-component
+and cross-boundary capability/7-layer criteria. All six Forge templates ship
+`.agents/rules/composition.md` and `docs/architecture.md` (linked from
+`AGENTS.md`/`CLAUDE.md`), so projects remain self-contained without the global
+Skill. Full matrix, sanitized prompts, agent reports and action logs are recorded
+in `docs/reports/forge-capability-composition.md` and
+`docs/reports/assets/2026-12-28-forge-capability-composition/`.
+
+| Scenario | Evidence | Status |
+| --- | --- | --- |
+| C16 six default templates + basic managed native verification (V1) | Isolated `nvim-forge new/sync/test --suite smoke/all` runs (local upstream git mirrors for `lx sync`); library standalone pure spec; forbidden backend files absent | verified (7/7 pass, `v1-results.json`) |
+| C17 full/partial/superseded/conflicting plans and existing repos (U1 four input types, V2/V3/V5/V6) | Real isolated `nvim-forge` Skill subagent runs with pre/post user-answer file hashes; independent byte-comparison of protected `Makefile`, source and user READMEs; V2 mock stand-in explicit and native `all` 26/26 after offline mirror `lx sync`; V6 ambiguity blocks all writes before confirmation and never overwrites README or creates nested `.git` | verified (reports in composition evidence dir) |
+| C18 two real multi-language CLI+plugin stacks incl. independent pure-Lua compute core (V4) | Rust std CLI + pure Lua core (`lua5.1`/`luajit` without `vim`) and Go std CLI; identical space/UTF-8 query across terminal CLI, Lua API and editor command; missing -> `spawn_error` and stale schema -> `invalid_output` with no mock fallback | verified (`v4a-agent-report.json`, `v4b-agent-report.json`) |
+| C19 excluded default UI dependency and non-JSON-RPC protocol (V7) | Exclusion applied before `lx sync`; zero active references to excluded `morph.nvim` or `Content-Length` framing; native `all` 15/15 and 26/26 plus real `service/server.py` roundtrip/timeout/cancel/PID cleanup | verified (`v7a-agent-report.json`, `v7b-agent-report.json`) |
+| C20 three composed patterns on seven layers with native fallback (V8) | `basic`+library, `cli`+`tui`, `agent`/`rpc`+UI built via isolated real Skill; late response isolation, focus/cursor restoration with real typed keys, owned PID/timer cleanup, RPC service exit convergence and restart, repeated setup and rerun zero diff; open-ended Chaos left `unexplored` explicitly | verified native regressions (`v8a/v8b/v8c-agent-report.json`); open-ended Chaos unrun by design |
+| C21 missing/stale/decoy binary, missing toolchain, interrupted rerun (V9) | PATH decoy ignored via explicit artifact path; independent fresh agent re-applies finished requirement -> zero source/doc/test diff and single command registration; missing `zig` in restricted PATH -> Lua tests pass and `zig` integration `blocked/unverified` | verified (`v9-task-*-report.json`, `v9-independent-rerun-report.json`) |
+| C22 global Skill fresh install, upgrade/conflict, removal outside source tree (V10) | Rust `nvim-pilot skills` and Python `nvim-forge skill` isolated installs; plain install conflict preserves user edits, `--force` keeps extra user note; after global removal project runs `lx sync` + smoke + `all` with PATH lacking `nvim-forge`/`nvim-pilot`; catalog/default CLI interfaces unchanged | verified (`v10-results.json`, `tests/skills_install.rs`, `tests/skills_catalog.rs`) |
+| C23 automated contracts and packaging | `cargo test --locked --test skills_catalog --test skills_install --test forge_cli --test forge_mcp` (49 passed); Forge static chain + `uv run pytest` (527 passed, 2 skipped platform fixtures); `scripts/test-plugin-development.sh` (6/6 jobs pass, binary hash unchanged); `scripts/check-skills-package.sh` (`OK`, Cargo channel) | verified; Nix package check skipped (`nix` not installed, unverified) |
