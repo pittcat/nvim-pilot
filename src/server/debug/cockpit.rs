@@ -1919,4 +1919,168 @@ mod tests {
         assert!(marker_in_value(&snapshot, "Beta"));
         assert!(!marker_in_value(&snapshot, "Gamma"));
     }
+
+    #[test]
+    fn registry_default_capacity_255_256_257_real_limits() {
+        let registry = CockpitRegistry::new();
+        assert_eq!(registry.max_records, 256);
+        assert_eq!(MAX_ITERATION_RECORDS, 256);
+        let mut side_effects = 0u32;
+        for i in 1..=257usize {
+            let key = format!("exp:target:req-{i}");
+            assert!(registry.begin(&key, "d").unwrap().is_none());
+            side_effects += 1;
+            registry.complete(&key, "d", json!({"seq": i}));
+            let done = registry.lookup_result(&key).unwrap();
+            assert!(done.is_some());
+        }
+        assert_eq!(side_effects, 257);
+        // Newest retained record still replays its original outcome.
+        let latest = registry
+            .lookup_result("exp:target:req-257")
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.1["seq"], 257);
+        // First record was evicted at the 257th unique request and is explicitly expired.
+        assert_eq!(
+            registry.lookup_result("exp:target:req-1").unwrap_err().code,
+            "request_expired"
+        );
+        assert_eq!(
+            registry.begin("exp:target:req-1", "d").unwrap_err().code,
+            "request_expired"
+        );
+        assert_eq!(
+            side_effects, 257,
+            "expired id must not trigger new side effect"
+        );
+        assert!(registry.begin("exp:target:req-new", "d").unwrap().is_none());
+    }
+
+    #[test]
+    fn registry_expired_set_capacity_4095_4096_and_known_overflow_at_4097() {
+        assert_eq!(MAX_EXPIRED_IDS, 4096);
+
+        let run_evictions = |evicted_target: usize| -> (CockpitRegistry, HashMap<String, usize>) {
+            // Small max_records only accelerates the 4097 evictions; MAX_EXPIRED_IDS is full size.
+            let registry = CockpitRegistry::with_limits(Duration::from_secs(3600), 4);
+            let mut exec_count: HashMap<String, usize> = HashMap::new();
+            for i in 1..=(evicted_target + 4) {
+                let key = format!("exp:target:real-{i}");
+                if registry.begin(&key, "d").unwrap().is_none() {
+                    *exec_count.entry(key.clone()).or_insert(0) += 1;
+                    registry.complete(&key, "d", json!({"ok": true}));
+                }
+            }
+            (registry, exec_count)
+        };
+
+        // At 4095 evicted ids: 4095th and earliest are remembered and refused.
+        let (reg4095, mut exec4095) = run_evictions(4095);
+        assert_eq!(reg4095.expired.lock().unwrap().len(), 4095);
+        for idx in [1usize, 4095usize] {
+            let key = format!("exp:target:real-{idx}");
+            assert_eq!(
+                reg4095.begin(&key, "d").unwrap_err().code,
+                "request_expired"
+            );
+            assert_eq!(exec4095.get(&key), Some(&1));
+        }
+        exec4095.clear();
+
+        // At 4096 evicted ids: 4096th (last remembered) and 1st are refused.
+        let (reg4096, exec4096) = run_evictions(4096);
+        assert_eq!(reg4096.expired.lock().unwrap().len(), 4096);
+        for idx in [1usize, 4096usize] {
+            let key = format!("exp:target:real-{idx}");
+            assert_eq!(
+                reg4096.begin(&key, "d").unwrap_err().code,
+                "request_expired"
+            );
+            assert_eq!(exec4096.get(&key), Some(&1));
+        }
+
+        // At 4097 evicted ids: 4096-capacity expired set overflows. id-4097 is NOT
+        // in `expired` and IS removed from `records`, so begin admits a second execution.
+        let (reg4097, mut exec4097) = run_evictions(4097);
+        assert_eq!(reg4097.expired.lock().unwrap().len(), 4096);
+        let overflow_key = "exp:target:real-4097";
+        assert!(!reg4097.expired.lock().unwrap().contains(overflow_key));
+        assert!(reg4097.records.lock().unwrap().get(overflow_key).is_none());
+        // Retained neighbours before overflow probe are unaffected.
+        for idx in [4098usize, 4101usize] {
+            let key = format!("exp:target:real-{idx}");
+            assert!(reg4097.begin(&key, "d").unwrap().is_some());
+            assert_eq!(exec4097.get(&key), Some(&1));
+        }
+        if reg4097.begin(overflow_key, "d").unwrap().is_none() {
+            *exec4097.get_mut(overflow_key).unwrap() += 1;
+        }
+        assert_eq!(
+            exec4097.get(overflow_key),
+            Some(&2),
+            "D-REG-1 confirmed: 4097th evicted request id silently re-executes (1 -> 2); R10 contract expects request_expired and count 1"
+        );
+        // Neighbouring remembered ids (4096 and 4098) stay refused without new execution.
+        for idx in [4095usize, 4096usize] {
+            let key = format!("exp:target:real-{idx}");
+            assert_eq!(
+                reg4097.begin(&key, "d").unwrap_err().code,
+                "request_expired"
+            );
+            assert_eq!(exec4097.get(&key), Some(&1));
+        }
+    }
+
+    #[test]
+    fn registry_ttl_creation_basis_and_in_progress_protection() {
+        // Default production TTL constant is 30 minutes.
+        assert_eq!(ITERATION_RECORD_TTL, Duration::from_secs(1800));
+
+        // TTL boundary before expiry vs at/after expiry, retry refuses replay.
+        let ttl = Duration::from_millis(90);
+        let registry = CockpitRegistry::with_limits(ttl, 16);
+        registry.begin("t:before", "d").unwrap();
+        registry.complete("t:before", "d", json!({"ok": true}));
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(
+            registry.lookup_result("t:before").unwrap().is_some(),
+            "before TTL still present"
+        );
+        std::thread::sleep(Duration::from_millis(70));
+        assert_eq!(
+            registry.lookup_result("t:before").unwrap_err().code,
+            "request_expired"
+        );
+
+        // Characterization: TTL is measured from record.created (begin), not
+        // completion time (prune_locked uses record.created.elapsed()).
+        let ttl2 = Duration::from_millis(60);
+        let reg2 = CockpitRegistry::with_limits(ttl2, 16);
+        reg2.begin("t:created-basis", "d").unwrap();
+        std::thread::sleep(Duration::from_millis(45));
+        reg2.complete("t:created-basis", "d", json!({"ok": true}));
+        std::thread::sleep(Duration::from_millis(25));
+        assert_eq!(
+            reg2.lookup_result("t:created-basis").unwrap_err().code,
+            "request_expired",
+            "record completed 25ms ago is expired because creation was 70ms ago (TTL 60ms)"
+        );
+
+        // In-progress record whose age exceeds TTL is pruned into expired set and
+        // refused (never admitted a second time), and late complete is dropped.
+        let ttl3 = Duration::from_millis(30);
+        let reg3 = CockpitRegistry::with_limits(ttl3, 16);
+        reg3.begin("t:inflight", "d").unwrap();
+        std::thread::sleep(Duration::from_millis(45));
+        assert_eq!(
+            reg3.begin("t:inflight", "d").unwrap_err().code,
+            "request_expired"
+        );
+        reg3.complete("t:inflight", "d", json!({"late": true}));
+        assert_eq!(
+            reg3.lookup_result("t:inflight").unwrap_err().code,
+            "request_expired"
+        );
+    }
 }

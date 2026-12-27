@@ -110,7 +110,11 @@ pub fn copy_tree(source: &Path, dest: &Path) -> Result<(), String> {
         .status()
         .map_err(|e| e.to_string())?;
     if !status.success() {
-        return Err(format!("cp -R failed for {} -> {}", source.display(), dest.display()));
+        return Err(format!(
+            "cp -R failed for {} -> {}",
+            source.display(),
+            dest.display()
+        ));
     }
     Ok(())
 }
@@ -164,7 +168,10 @@ impl ForgeLab {
                 "XDG_CONFIG_HOME".into(),
                 self.config_home.to_string_lossy().into_owned(),
             ),
-            ("NVIM_PILOT_FORGE_DIR".into(), self.forge_dir.to_string_lossy().into_owned()),
+            (
+                "NVIM_PILOT_FORGE_DIR".into(),
+                self.forge_dir.to_string_lossy().into_owned(),
+            ),
             ("NVIM_PILOT_FORGE_TIMEOUT_MS".into(), "240000".into()),
         ]
     }
@@ -267,7 +274,15 @@ impl ForgeLab {
             .await?;
         assert_eq!(sync["data"]["state"], json!("synced"), "{sync}");
         let tests = self
-            .run_pilot_ok(&["test".into(), "--suite".into(), "all".into(), "--json".into()], &project)
+            .run_pilot_ok(
+                &[
+                    "test".into(),
+                    "--suite".into(),
+                    "all".into(),
+                    "--json".into(),
+                ],
+                &project,
+            )
             .await?;
         assert_eq!(tests["data"]["state"], json!("passed"), "{tests}");
         Ok(project)
@@ -293,7 +308,10 @@ pub fn project_namespace(project: &Path, project_name: &str) -> Result<String, S
     )
     .map_err(|e| e.to_string())?;
     if meta["names"]["namespace"] != json!(ns) {
-        return Err(format!("namespace mismatch meta={} expected={ns}", meta["names"]["namespace"]));
+        return Err(format!(
+            "namespace mismatch meta={} expected={ns}",
+            meta["names"]["namespace"]
+        ));
     }
     Ok(ns)
 }
@@ -301,25 +319,28 @@ pub fn project_namespace(project: &Path, project_name: &str) -> Result<String, S
 pub fn replace_once(path: &Path, search: &str, replacement: &str) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     if !text.contains(search) {
-        return Err(format!("pattern not found in {}: {search:?}", path.display()));
+        return Err(format!(
+            "pattern not found in {}: {search:?}",
+            path.display()
+        ));
     }
     fs::write(path, text.replacen(search, replacement, 1)).map_err(|e| e.to_string())
 }
 
 pub fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     let parent = path.parent().ok_or("path has no parent")?;
-    let temp = parent.join(format!(".{}.swap-{}", path.file_name().unwrap().to_string_lossy(), std::process::id()));
+    let temp = parent.join(format!(
+        ".{}.swap-{}",
+        path.file_name().unwrap().to_string_lossy(),
+        std::process::id()
+    ));
     fs::write(&temp, content).map_err(|e| e.to_string())?;
     fs::rename(&temp, path).map_err(|e| e.to_string())
 }
 
 /// Independent exact business comparison of selected fields (ordered arrays
 /// and exact strings). Returns first diff string or None.
-pub fn first_business_diff(
-    expected: &Value,
-    actual: &Value,
-    fields: &[&str],
-) -> Option<String> {
+pub fn first_business_diff(expected: &Value, actual: &Value, fields: &[&str]) -> Option<String> {
     for field in fields {
         let left = &expected[*field];
         let right = &actual[*field];
@@ -370,9 +391,7 @@ pub fn verify_installed_module(
 ) -> Result<Value, String> {
     let path = resolve_module_in_lua_path(lua_path, module)
         .ok_or_else(|| format!("module {module} not found in lua_path"))?;
-    let canonical_install = install_root
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
+    let canonical_install = install_root.canonicalize().map_err(|e| e.to_string())?;
     let canonical_file = path.canonicalize().map_err(|e| e.to_string())?;
     let path_str = canonical_file.to_string_lossy().into_owned();
     if !canonical_file.starts_with(&canonical_install) {
@@ -411,7 +430,16 @@ pub async fn cold_neovim_lua(
     fs::write(&script_path, script)?;
     let mut command = tokio::process::Command::new(nvim_bin());
     command
-        .args(["--clean", "--headless", "-u", "NONE", "-i", "NONE", "-n", "-l"])
+        .args([
+            "--clean",
+            "--headless",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "-n",
+            "-l",
+        ])
         .arg(&script_path)
         .current_dir(cwd)
         .env("TMPDIR", &lab.root)
@@ -444,6 +472,7 @@ pub struct BuildInstallEvidence {
     pub lua_path: String,
     pub module_reports: Value,
     pub project_name: String,
+    pub dev_module_present_in_src_tree: bool,
 }
 
 /// Commit final source, tag v0.1.0, run Forge build through Pilot CLI and
@@ -516,14 +545,25 @@ pub async fn build_and_install_isolated(
     let tarball_path = fs::read_dir(&dist)?
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.ends_with(".tar.gz")))
+        .find(|p| {
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| n.ends_with(".tar.gz"))
+        })
         .ok_or("tarball missing in dist")?;
     let rock_text = fs::read_to_string(&rockspec_path)?;
     let url_pos = rock_text.find("url = \"").ok_or("rockspec url missing")?;
     let after = url_pos + "url = \"".len();
-    let end_rel = rock_text[after..].find('"').ok_or("rockspec url end missing")?;
+    let end_rel = rock_text[after..]
+        .find('"')
+        .ok_or("rockspec url end missing")?;
     let tarball_uri = format!("file://{}", tarball_path.canonicalize()?.display());
-    let localized = format!("{}{}{}", &rock_text[..after], tarball_uri, &rock_text[after + end_rel..]);
+    let localized = format!(
+        "{}{}{}",
+        &rock_text[..after],
+        tarball_uri,
+        &rock_text[after + end_rel..]
+    );
     let install_work = lab.root.join("install-work");
     fs::create_dir_all(&install_work)?;
     let local_rockspec = install_work.join("localized.rockspec");
@@ -575,15 +615,23 @@ pub async fn build_and_install_isolated(
             in_modules = t == "[build.modules]";
             continue;
         }
-        if in_modules && t.starts_with('"') {
-            if let Some((lhs, rhs)) = t.split_once('=') {
-                let key = lhs.trim().trim_matches('"').to_string();
-                let val = rhs.trim().trim_matches('"').trim_end_matches(',').to_string();
-                declared.push((key, project.join(val)));
-            }
+        if in_modules
+            && t.starts_with('"')
+            && let Some((lhs, rhs)) = t.split_once('=')
+        {
+            let key = lhs.trim().trim_matches('"').to_string();
+            let val = rhs
+                .trim()
+                .trim_matches('"')
+                .trim_end_matches(',')
+                .to_string();
+            declared.push((key, project.join(val)));
         }
     }
-    assert!(declared.len() >= 3, "expected >=3 declared modules: {declared:?}");
+    assert!(
+        declared.len() >= 3,
+        "expected >=3 declared modules: {declared:?}"
+    );
 
     let mut module_reports = Vec::new();
     for (module, source_file) in &declared {
@@ -592,6 +640,8 @@ pub async fn build_and_install_isolated(
             .map_err(|e| format!("declared module attribution failed for {module}: {e}"))?;
         module_reports.push(report);
     }
+    let dev_module_present =
+        resolve_module_in_lua_path(&lua_path, &format!("{namespace}.managed")).is_some();
     // Undeclared managed module is allowed to be absent (AE6).
     assert!(
         !install_tree
@@ -622,7 +672,11 @@ io.write(vim.json.encode({{ name = status.name, version = status.version, enable
     let verify_cwd = lab.root.join("cold-install-verify");
     fs::create_dir_all(&verify_cwd)?;
     let neovim_result = cold_neovim_lua(lab, &verify_cwd, &check_code, &[]).await?;
-    assert_eq!(neovim_result["name"], json!(expected_name), "{neovim_result}");
+    assert_eq!(
+        neovim_result["name"],
+        json!(expected_name),
+        "{neovim_result}"
+    );
 
     Ok(BuildInstallEvidence {
         stages,
@@ -630,6 +684,7 @@ io.write(vim.json.encode({{ name = status.name, version = status.version, enable
         lua_path,
         module_reports: Value::Array(module_reports),
         project_name: expected_name,
+        dev_module_present_in_src_tree: dev_module_present,
     })
 }
 
@@ -658,6 +713,80 @@ pub fn target_status_field<'a>(status: &'a Value, target: &str, field: &str) -> 
     &status["status"]["targets"][target][field]
 }
 
+pub fn find_rpc_sockets(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == ".git" || name == ".lux" || name == "node_modules" {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                walk(&path, out);
+            } else if name == "rpc.sock" {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, &mut out);
+    out.sort();
+    out
+}
+
+/// Independent external RPC observation into an experiment Neovim instance.
+pub async fn external_rpc_eval(
+    lab: &ForgeLab,
+    socket: &Path,
+    lua_code: &str,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let escaped = lua_code.replace('\'', "''");
+    let expr = format!("json_encode(luaeval('{escaped}'))");
+    let output = tokio::process::Command::new(nvim_bin())
+        .args(["--server"])
+        .arg(socket)
+        .args(["--remote-expr", &expr])
+        .env("TMPDIR", &lab.root)
+        .env("XDG_DATA_HOME", &lab.data_home)
+        .env("XDG_CONFIG_HOME", &lab.config_home)
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err(format!(
+            "external rpc eval failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(serde_json::from_str(text.trim())?)
+}
+
+pub async fn unique_rpc_socket(lab: &ForgeLab) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let sockets = find_rpc_sockets(&lab.root);
+    if sockets.len() != 1 {
+        return Err(format!(
+            "expected exactly one rpc.sock under {}, got {sockets:?}",
+            lab.root.display()
+        )
+        .into());
+    }
+    Ok(sockets[0].clone())
+}
+
+pub fn module_identity_lua_expr(module: &str) -> String {
+    format!(
+        "(function() local m = require({mod}); local fn = nil; for _, v in pairs(m) do if type(v) == 'function' then fn = v; break end end; local src = debug.getinfo(fn, 'S').source:gsub('^@', ''); src = vim.fn.fnamemodify(src, ':p'); local f = assert(io.open(src, 'rb')); local data = f:read('*a'); f:close(); return {{ path = src, canonical = vim.fn.resolve(src), sha = vim.fn.sha256(data) }} end)()",
+        mod = lua_string(module)
+    )
+}
+
 pub struct ManagedCli {
     pub child: tokio::process::Child,
     pub stdin: tokio::process::ChildStdin,
@@ -673,13 +802,7 @@ impl ManagedCli {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let mut command = tokio::process::Command::new(pilot_bin());
         command
-            .args([
-                "dev",
-                "--managed",
-                "--json",
-                "--ui-backend",
-                "persistent",
-            ])
+            .args(["dev", "--managed", "--json", "--ui-backend", "persistent"])
             .arg("--project")
             .arg(project);
         command.args(extra_args);
@@ -724,10 +847,14 @@ impl ManagedCli {
         self.read_json().await
     }
 
-    pub async fn close_eof(mut self) -> Result<(std::process::ExitStatus, Vec<Value>), Box<dyn std::error::Error>> {
+    pub async fn close_eof(
+        mut self,
+    ) -> Result<(std::process::ExitStatus, Vec<Value>), Box<dyn std::error::Error>> {
         drop(self.stdin);
         let mut events = Vec::new();
-        while let Ok(Some(line)) = tokio::time::timeout(Duration::from_secs(20), self.lines.next_line()).await? {
+        while let Ok(Some(line)) =
+            tokio::time::timeout(Duration::from_secs(20), self.lines.next_line()).await?
+        {
             if let Ok(v) = serde_json::from_str::<Value>(&line) {
                 events.push(v);
             }
@@ -735,4 +862,104 @@ impl ManagedCli {
         let status = tokio::time::timeout(Duration::from_secs(15), self.child.wait()).await??;
         Ok((status, events))
     }
+}
+
+pub fn record_j_evidence(scenario: &str, variant: &str, payload: &Value) {
+    let dir = repo_root().join("target/adv-j-evidence");
+    if let Err(e) = fs::create_dir_all(&dir) {
+        panic!("cannot create evidence dir: {e}");
+    }
+    let record = json!({
+        "scenario": scenario,
+        "variant": variant,
+        "neovim_version": "0.13.0",
+        "recorded_unix_secs": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+        "data": payload,
+    });
+    let name = format!(
+        "{}-{}.json",
+        sanitize_name(scenario),
+        sanitize_name(variant)
+    );
+    fs::write(
+        dir.join(name),
+        serde_json::to_string_pretty(&record).unwrap(),
+    )
+    .expect("write J evidence");
+}
+
+fn sanitize_name(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Exact replica of cockpit.rs `batch_digest` collection/order/framing rules
+/// for independent test-side attribution checks (KTD4).
+pub fn batch_files_sorted(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if matches!(name.as_str(), ".git" | ".lux" | "node_modules" | "target") {
+                continue;
+            }
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+pub fn batch_digest_replica(root: &Path) -> Result<String, String> {
+    let files = batch_files_sorted(root)?;
+    if files.len() > 5000 {
+        return Err("batch_unavailable: too many files".into());
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    for path in &files {
+        let relative = path.strip_prefix(root).unwrap_or(path);
+        bytes.extend_from_slice(relative.to_string_lossy().as_bytes());
+        bytes.push(0);
+        let data = fs::read(path).map_err(|e| e.to_string())?;
+        if bytes.len() + data.len() > 32 * 1024 * 1024 {
+            return Err("batch_unavailable: byte limit".into());
+        }
+        bytes.extend_from_slice(&data);
+        bytes.push(b'\n');
+    }
+    Ok(nvim_pilot::resources::sha256_hex(&bytes))
+}
+
+/// Prior accumulated byte count for all files before `last_index` in the sorted list.
+pub fn prior_digest_bytes(
+    files: &[PathBuf],
+    root: &Path,
+    last_index: usize,
+) -> Result<usize, String> {
+    let mut total = 0usize;
+    for path in &files[..last_index] {
+        let rel = path.strip_prefix(root).unwrap_or(path);
+        let data = fs::read(path).map_err(|e| e.to_string())?;
+        total += rel.to_string_lossy().len() + 1 + data.len() + 1;
+    }
+    Ok(total)
 }

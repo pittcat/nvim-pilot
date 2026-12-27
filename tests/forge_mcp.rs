@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use common::McpSession;
 use serde_json::{Value, json};
@@ -582,4 +583,438 @@ async fn diagnostics_tool_group_refuses_project_writes_but_allows_read_only() {
     .await;
     assert_eq!(error_type(&response), "tool_group_restricted");
     session.close().await;
+}
+
+use common::cockpit as cpc;
+use common::forge_lab as fl;
+
+fn tomllib_parse_file(path: &std::path::Path) -> Result<Value, String> {
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import sys, tomllib, json; print(json.dumps(tomllib.loads(open(sys.argv[1], 'rb').read().decode('utf-8'))))",
+            &path.to_string_lossy(),
+        ])
+        .output()
+        .expect("run python3 tomllib");
+    if out.status.success() {
+        Ok(serde_json::from_slice(&out.stdout).unwrap())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
+    }
+}
+
+async fn sandbox_plan_raw(
+    session: &mut McpSession,
+    project: &std::path::Path,
+    managed_extra: Value,
+) -> Result<Value, String> {
+    let mut managed = json!({ "target": project });
+    if let (Some(m), Some(e)) = (managed.as_object_mut(), managed_extra.as_object()) {
+        for (k, v) in e {
+            m.insert(k.clone(), v.clone());
+        }
+    }
+    cpc::debug_sandbox(
+        session,
+        json!({
+            "action": "plan", "mode": "custom", "plugin_source": "link",
+            "ui_backend": "persistent", "managed": managed, "confirm_trusted": true,
+            "allow_network": false,
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn j12_managed_config_toml_subset_defaults_overrides_and_parser_divergence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lab = fl::ForgeLab::new()?;
+    let project_name = "joint-j12.nvim";
+    let project = lab
+        .generate_basic(&lab.root.join("host"), project_name, &[])
+        .await?;
+    let ns = fl::project_namespace(&project, project_name).map_err(std::io::Error::other)?;
+    let toml_path = project.join("nvim-pilot.toml");
+    let base_toml = fs::read_to_string(&toml_path)?;
+    let toml_path_str = toml_path.to_string_lossy().into_owned();
+
+    // 1. Unmodified template: tomllib, Pilot plan and create result agree.
+    let parsed = tomllib_parse_file(&toml_path).map_err(std::io::Error::other)?;
+    assert_eq!(parsed["schema_version"], json!(1));
+    assert_eq!(parsed["dev"]["trigger"], json!("agent"));
+    assert_eq!(
+        parsed["targets"][&ns]["entry"],
+        json!(format!("{ns}.managed"))
+    );
+    assert_eq!(
+        parsed["targets"][&ns]["modules"],
+        json!([ns, format!("{ns}.managed")])
+    );
+
+    let mut session = lab.start_mcp(Some(&lab.root)).await?;
+    let plan = sandbox_plan_raw(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        plan["data"]["plan"]["managed"]["entry"],
+        parsed["targets"][&ns]["entry"]
+    );
+    assert_eq!(
+        plan["data"]["plan"]["managed"]["modules"],
+        parsed["targets"][&ns]["modules"]
+    );
+    assert_eq!(plan["data"]["plan"]["managed"]["trigger"], json!("agent"));
+
+    // Agent default: external disk edit without BufWritePost triggers NO auto run.
+    let created = cpc::plan_and_create_managed(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    let id = cpc::experiment_id(&created).map_err(std::io::Error::other)?;
+    let pid = cpc::experiment_pid(&created).map_err(std::io::Error::other)?;
+    let root = cpc::private_root(&created).map_err(std::io::Error::other)?;
+    assert_eq!(created["data"]["managed"]["trigger"], json!("agent"));
+    let run_before_ext = cpc::cockpit_status(&mut session, &id, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"]
+        .clone();
+    let mp = project.join(format!("lua/{ns}/managed.lua"));
+    fs::write(
+        &mp,
+        fs::read_to_string(&mp)?.replace("\"One\"", "\"OneAgentSave\""),
+    )?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(
+        cpc::cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"],
+        run_before_ext,
+        "agent trigger must not reload on external write alone"
+    );
+    cpc::destroy_clean(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert!(!fl::process_alive(pid) && !std::path::Path::new(&root).exists());
+    fs::write(
+        &mp,
+        fs::read_to_string(&mp)?.replace("\"OneAgentSave\"", "\"One\""),
+    )?;
+
+    // Missing trigger field in [dev] defaults to agent.
+    let no_trigger_toml = base_toml.replace("trigger = \"agent\"\n", "");
+    assert_ne!(no_trigger_toml, base_toml);
+    fs::write(&toml_path, &no_trigger_toml)?;
+    assert_eq!(
+        tomllib_parse_file(&toml_path).map_err(std::io::Error::other)?["dev"].get("trigger"),
+        None
+    );
+    let p_no_trig = sandbox_plan_raw(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        p_no_trig["data"]["plan"]["managed"]["trigger"],
+        json!("agent")
+    );
+    fs::write(&toml_path, &base_toml)?;
+
+    // Explicit trigger override via parameter beats TOML ("agent") -> editor real save auto reloads.
+    let override_opts = json!({"managed": {"target": project, "trigger": "editor"}});
+    let editor_created = cpc::plan_and_create_managed(&mut session, &project, override_opts)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        editor_created["data"]["managed"]["trigger"],
+        json!("editor"),
+        "explicit param must override TOML trigger"
+    );
+    let eid = cpc::experiment_id(&editor_created).map_err(std::io::Error::other)?;
+    let st_e = cpc::cockpit_status(&mut session, &eid, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(st_e["targets"][&ns]["watch_enabled"], json!(true));
+    let e_run_before = st_e["targets"][&ns]["last_run_id"].as_u64().unwrap();
+    let save_lua = format!(
+        "return (function() local path = {p}; local b = vim.fn.bufadd(path); vim.fn.bufload(b); local lines = vim.api.nvim_buf_get_lines(b, 0, -1, false); for i, l in ipairs(lines) do if l:find('title = ', 1, true) and not l:find('M.state.title', 1, true) then lines[i] = '  title = \"EditorSaved\",' end end; vim.api.nvim_buf_set_lines(b, 0, -1, false, lines); vim.api.nvim_buf_call(b, function() vim.cmd('silent write') end); pcall(vim.api.nvim_buf_delete, b, {{ force = true }}); return true end)()",
+        p = fl::lua_string(&mp.to_string_lossy())
+    );
+    cpc::lua_eval(&mut session, &eid, &save_lua)
+        .await
+        .map_err(std::io::Error::other)?;
+    let mut saw_auto = false;
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while std::time::Instant::now() < deadline {
+        let st = cpc::cockpit_status(&mut session, &eid, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        let lr = st["targets"][&ns]["last_run_id"].as_u64().unwrap_or(0);
+        if lr > e_run_before {
+            let rv = cpc::cockpit(
+                &mut session,
+                json!({"action":"run","experiment_id":eid,"run_id":lr,"target":ns}),
+            )
+            .await
+            .map_err(std::io::Error::other)?;
+            if rv["result"]["run"]["status"] != json!("running") {
+                assert_eq!(
+                    rv["result"]["run"]["trigger"],
+                    json!("auto"),
+                    "editor BufWritePost save must trigger auto run"
+                );
+                saw_auto = true;
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(
+        saw_auto,
+        "explicit editor override must trigger reload on real save"
+    );
+    cpc::destroy_clean(&mut session, &eid)
+        .await
+        .map_err(std::io::Error::other)?;
+    fs::write(
+        &mp,
+        fs::read_to_string(&mp)?.replace("\"EditorSaved\"", "\"One\""),
+    )?;
+    fs::write(&toml_path, &base_toml)?;
+
+    // Multi-target config: rejected without name; chosen name loads only that target.
+    let multi_toml = format!(
+        "{base_toml}\n[targets.second_t]\nroot = \".\"\nentry = \"{ns}.managed\"\nmodules = [\"{ns}\", \"{ns}.managed\"]\ntests = [\"smoke\"]\n"
+    );
+    assert!(tomllib_parse_file(&toml_path).is_ok());
+    fs::write(&toml_path, &multi_toml)?;
+    assert!(tomllib_parse_file(&toml_path).is_ok());
+    let multi_err = sandbox_plan_raw(&mut session, &project, json!({}))
+        .await
+        .expect_err("multiple targets without name must reject");
+    assert!(multi_err.contains("multiple targets"), "{multi_err}");
+    let second_created = cpc::plan_and_create_managed(
+        &mut session,
+        &project,
+        json!({"managed": {"target": project, "name": "second_t"}}),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let sid = cpc::experiment_id(&second_created).map_err(std::io::Error::other)?;
+    let st_multi = cpc::cockpit_status(&mut session, &sid, None)
+        .await
+        .map_err(std::io::Error::other)?;
+    let keys: Vec<String> = st_multi["targets"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(
+        keys,
+        vec!["second_t".to_string()],
+        "only named target must be loaded: {keys:?}"
+    );
+    cpc::destroy_clean(&mut session, &sid)
+        .await
+        .map_err(std::io::Error::other)?;
+    fs::write(&toml_path, &base_toml)?;
+
+    // Explicit modules replaces (not unions) TOML list; omission of entry or empty rejected.
+    let only_entry = cpc::plan_and_create_managed(
+        &mut session,
+        &project,
+        json!({"managed": {"target": project, "modules": [format!("{ns}.managed")]}}),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let oid = cpc::experiment_id(&only_entry).map_err(std::io::Error::other)?;
+    assert_eq!(
+        only_entry["data"]["managed"]["modules"],
+        json!([format!("{ns}.managed")]),
+        "modules override must replace TOML list"
+    );
+    cpc::destroy_clean(&mut session, &oid)
+        .await
+        .map_err(std::io::Error::other)?;
+
+    // Structured rejection cases: (name, modified TOML, expected plan error substring, tomllib_should_accept)
+    let cases: Vec<(&str, String, &str, bool)> = vec![
+        (
+            "schema_version_2",
+            base_toml.replace("schema_version = 1", "schema_version = 2"),
+            "schema_version 2 is unsupported",
+            true,
+        ),
+        (
+            "modules_missing_entry",
+            base_toml.replace(
+                &format!("modules = [\"{ns}\", \"{ns}.managed\"]"),
+                &format!("modules = [\"{ns}\"]"),
+            ),
+            "must be listed in modules",
+            true,
+        ),
+        (
+            "modules_empty",
+            base_toml.replace(
+                &format!("modules = [\"{ns}\", \"{ns}.managed\"]"),
+                "modules = []",
+            ),
+            "must not be empty",
+            true,
+        ),
+        (
+            "array_table_unsupported",
+            format!("{base_toml}\n[[targets.extra_arr]]\nentry = \"x\"\n"),
+            "array tables are not supported",
+            true,
+        ),
+        (
+            "unknown_section",
+            format!("{base_toml}\n[custom]\nx = 1\n"),
+            "unknown section",
+            true,
+        ),
+        (
+            "duplicate_trigger_key",
+            base_toml.replace(
+                "trigger = \"agent\"",
+                "trigger = \"agent\"\ntrigger = \"editor\"",
+            ),
+            "__ACCEPTS_EDITOR_LAST_WINS__",
+            false,
+        ),
+        (
+            "duplicate_target_section",
+            format!("{base_toml}\n[targets.{ns}]\nentry = \"{ns}.managed\"\n"),
+            "__ACCEPTS_DUPLICATE_SECTION__",
+            false,
+        ),
+        (
+            "multiline_modules_array",
+            base_toml.replace(
+                &format!("modules = [\"{ns}\", \"{ns}.managed\"]"),
+                &format!("modules = [\n  \"{ns}\",\n  \"{ns}.managed\"\n]"),
+            ),
+            "expected an array of strings",
+            true,
+        ),
+        (
+            "root_escape_parent",
+            base_toml.replace("root = \".\"", "root = \"..\""),
+            "escapes",
+            true,
+        ),
+        (
+            "root_absolute",
+            base_toml.replace("root = \".\"", "root = \"/tmp\""),
+            "must be relative",
+            true,
+        ),
+    ];
+
+    let mut case_reports = Vec::new();
+    for (name, content, expect, toml_ok) in cases {
+        fs::write(&toml_path, &content)?;
+        let toml_res = tomllib_parse_file(&toml_path);
+        assert_eq!(
+            toml_res.is_ok(),
+            toml_ok,
+            "tomllib expectation mismatch for {name}: {toml_res:?}"
+        );
+        let tree_before = fl::tree_digest(&project);
+        let plan_res = sandbox_plan_raw(&mut session, &project, json!({})).await;
+        if expect.starts_with("__ACCEPTS_") {
+            assert!(
+                plan_res.is_ok(),
+                "{name}: Pilot parser expected to accept while tomllib rejected: {plan_res:?}"
+            );
+            // Also verify actual resolution via create for duplicate_trigger_key.
+            if name == "duplicate_trigger_key" {
+                let c = cpc::plan_and_create_managed(&mut session, &project, json!({}))
+                    .await
+                    .map_err(std::io::Error::other)?;
+                assert_eq!(
+                    c["data"]["managed"]["trigger"],
+                    json!("editor"),
+                    "Pilot silently takes last duplicate trigger key"
+                );
+                let eid = cpc::experiment_id(&c).map_err(std::io::Error::other)?;
+                cpc::destroy_clean(&mut session, &eid)
+                    .await
+                    .map_err(std::io::Error::other)?;
+            }
+            case_reports.push(json!({
+                "case": name, "tomllib": "rejected", "pilot_parser": "accepted",
+                "pilot_resolved_trigger": if name == "duplicate_trigger_key" { json!("editor") } else { json!(null) },
+                "contract_consistent_with_toml_spec": false,
+            }));
+        } else {
+            assert!(
+                plan_res.is_err(),
+                "{name}: Pilot must reject subset/schema violation: {plan_res:?}"
+            );
+            let err = plan_res.unwrap_err();
+            assert!(
+                err.contains(expect),
+                "{name}: expected error containing {expect:?}, got {err}"
+            );
+            assert_eq!(
+                fl::tree_digest(&project),
+                tree_before,
+                "{name}: rejected plan must not write files"
+            );
+            case_reports.push(json!({
+                "case": name, "tomllib": if toml_ok { "accepted" } else { "rejected" },
+                "pilot_parser": "rejected", "pilot_error_fragment": expect,
+            }));
+        }
+        // Zero experiments left behind by any rejection.
+        assert!(
+            cpc::list_experiments(&mut session)
+                .await
+                .map_err(std::io::Error::other)?
+                .is_empty(),
+            "{name} left experiment"
+        );
+        fs::write(&toml_path, &base_toml)?;
+    }
+
+    // Missing schema_version defaults to 1 (accepted and creatable).
+    let no_schema = base_toml.replace("schema_version = 1\n", "");
+    fs::write(&toml_path, &no_schema)?;
+    let c_no_schema = cpc::plan_and_create_managed(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(c_no_schema["data"]["status"], json!("ready"));
+    let nsid = cpc::experiment_id(&c_no_schema).map_err(std::io::Error::other)?;
+    cpc::destroy_clean(&mut session, &nsid)
+        .await
+        .map_err(std::io::Error::other)?;
+    fs::write(&toml_path, &base_toml)?;
+
+    assert_eq!(
+        fs::read_to_string(&toml_path)?,
+        base_toml,
+        "config must be restored at end"
+    );
+    session.close().await;
+    fl::record_j_evidence(
+        "J12",
+        "config-toml-pilot-vs-tomllib",
+        &json!({
+            "base_fields_agree": true,
+            "agent_default_external_write_no_reload": true,
+            "trigger_omitted_defaults_agent": true,
+            "explicit_trigger_param_overrides_toml_and_editor_save_triggers": true,
+            "modules_param_replaces_not_unions": true,
+            "multi_target_requires_name_and_loads_only_named": true,
+            "duplicate_trigger_accepted_last_wins_by_pilot_but_rejected_by_tomllib": true,
+            "duplicate_section_merged_by_pilot_but_rejected_by_tomllib": true,
+            "multiline_array_valid_toml_accepted_by_tomllib_but_rejected_by_pilot": true,
+            "cases": case_reports,
+            "config_restored_exactly": true,
+            "cleanup_verified_external": true,
+            "toml_path_len": toml_path_str.len(),
+        }),
+    );
+    Ok(())
 }

@@ -3,9 +3,11 @@
 
 mod common;
 
+use std::fs;
 use std::time::Duration;
 
 use common::cockpit::*;
+use common::forge_lab as fl;
 use serde_json::{Value, json};
 
 async fn start_managed(
@@ -1563,4 +1565,802 @@ async fn cp23_revoked_trace_authorization_never_publishes_and_iterate_still_work
     cleanup_experiment(&mut session, &id, pid, &root).await?;
     session.close().await;
     Ok(())
+}
+
+#[tokio::test]
+async fn j6_j7_default_capacity_99_100_101_255_256_257_real_replay_and_side_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let started = std::time::Instant::now();
+    let lab = common::forge_lab::ForgeLab::new()?;
+    let project_name = "joint-cap.nvim";
+    let project = lab
+        .generate_basic(&lab.root.join("host"), project_name, &[])
+        .await?;
+    let ns = common::forge_lab::project_namespace(&project, project_name)
+        .map_err(std::io::Error::other)?;
+    let managed_rel = format!("lua/{ns}/managed.lua");
+    let managed_path = project.join(&managed_rel);
+
+    fl::replace_once(
+        &managed_path,
+        "\nreturn M\n",
+        "\nlocal __orig_setup = M.setup\nM.setup = function(scope, previous_state)\n  _G.__j6_setup_effects = (_G.__j6_setup_effects or 0) + 1\n  return __orig_setup(scope, previous_state)\nend\n\nreturn M\n",
+    )
+    .map_err(std::io::Error::other)?;
+
+    let mut session = lab.start_mcp(Some(&lab.root)).await?;
+    let created = plan_and_create_managed(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    let id = experiment_id(&created).map_err(std::io::Error::other)?;
+    let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
+    let root = private_root(&created).map_err(std::io::Error::other)?;
+
+    let mut prev_effects = read_j6_effects(&mut session, &id).await;
+    assert!(
+        prev_effects >= 1,
+        "initial setup effect must be counted: {prev_effects}"
+    );
+    let mut current_title = project_name.to_string();
+    let mut run_id_1 = 0u64;
+    let mut run_id_100 = 0u64;
+    let mut checkpoints: Vec<Value> = Vec::new();
+
+    for i in 1..=257u64 {
+        let new_title = format!("CapM{i:03}");
+        fl::replace_once(
+            &managed_path,
+            &format!("options.title or \"{current_title}\""),
+            &format!("options.title or \"{new_title}\""),
+        )
+        .map_err(std::io::Error::other)?;
+        current_title = new_title.clone();
+        let req_id = format!("cap-req-{i}");
+        let out = iterate(
+            &mut session,
+            &id,
+            &ns,
+            &req_id,
+            &new_title,
+            None,
+            None,
+            Some(5000),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(out["verdict"], json!("passed"), "iteration {i}: {out}");
+        assert_eq!(out["deduplicated"], json!(false), "iteration {i}");
+        let rid = out["evidence"]["run_id"].as_u64().expect("run id");
+        if i == 1 {
+            run_id_1 = rid;
+        }
+        let effects = read_j6_effects(&mut session, &id).await;
+        assert_eq!(
+            effects,
+            prev_effects + 1,
+            "business setup side effect must advance once at i={i}"
+        );
+        prev_effects = effects;
+
+        let completed = 1 + i;
+        if matches!(completed, 99..=101) {
+            let st = cockpit_status(&mut session, &id, Some(&ns))
+                .await
+                .map_err(std::io::Error::other)?;
+            let count = st["runs"]["count"].as_u64().unwrap();
+            let expected_count = if completed <= 100 { completed } else { 100 };
+            assert_eq!(count, expected_count, "completed={completed}: {st}");
+            assert_eq!(st["targets"][&ns]["last_run_id"], json!(rid));
+            checkpoints.push(json!({
+                "completed_including_initial": completed,
+                "runs_count_reported": count,
+                "last_run_id": rid,
+                "effects": effects,
+            }));
+            if completed == 100 {
+                run_id_100 = rid;
+            }
+            if completed == 101 {
+                assert_eq!(
+                    rid,
+                    run_id_100 + 1,
+                    "new run id must advance by exactly one past capped history"
+                );
+                let r1 = lua_eval(
+                    &mut session,
+                    &id,
+                    "return require('nvim-pilot.cockpit.runs').get(1)",
+                )
+                .await
+                .map_err(std::io::Error::other)?;
+                assert_eq!(
+                    r1["found"],
+                    json!(false),
+                    "Cockpit run 1 must be evicted from 100-record history"
+                );
+                let r_last = lua_eval(
+                    &mut session,
+                    &id,
+                    &format!("return require('nvim-pilot.cockpit.runs').get({rid})"),
+                )
+                .await
+                .map_err(std::io::Error::other)?;
+                assert_eq!(r_last["found"], json!(true));
+
+                // AE8 replay after history reached 100: no new run and no new side effect.
+                let replay = iterate(
+                    &mut session,
+                    &id,
+                    &ns,
+                    "cap-req-100",
+                    "CapM100",
+                    None,
+                    None,
+                    Some(5000),
+                )
+                .await
+                .map_err(std::io::Error::other)?;
+                assert_eq!(replay["deduplicated"], json!(true), "{replay}");
+                assert_eq!(replay["evidence"]["run_id"], json!(rid));
+                let st2 = cockpit_status(&mut session, &id, Some(&ns))
+                    .await
+                    .map_err(std::io::Error::other)?;
+                assert_eq!(st2["runs"]["count"], json!(100));
+                assert_eq!(st2["targets"][&ns]["last_run_id"], json!(rid));
+                assert_eq!(read_j6_effects(&mut session, &id).await, effects);
+            }
+        }
+
+        if i == 255 || i == 256 {
+            let st = cockpit_status(&mut session, &id, Some(&ns))
+                .await
+                .map_err(std::io::Error::other)?;
+            assert_eq!(st["runs"]["count"], json!(100));
+            assert_eq!(st["targets"][&ns]["last_run_id"], json!(rid));
+            // At 255 and 256 unique iterate requests the first request is still retained.
+            let early = iterate(
+                &mut session,
+                &id,
+                &ns,
+                "cap-req-1",
+                "CapM001",
+                None,
+                None,
+                Some(5000),
+            )
+            .await
+            .map_err(std::io::Error::other)?;
+            assert_eq!(
+                early["deduplicated"],
+                json!(true),
+                "i={i} first request must still be retained: {early}"
+            );
+            assert_eq!(early["evidence"]["run_id"], json!(run_id_1));
+            assert_eq!(
+                read_j6_effects(&mut session, &id).await,
+                effects,
+                "replay must not re-execute side effect"
+            );
+        }
+    }
+
+    // At 257 unique requests: first evicted id is explicitly expired and never re-executes.
+    let st_pre_exp = cockpit_status(&mut session, &id, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?;
+    let last_before_exp = st_pre_exp["targets"][&ns]["last_run_id"].clone();
+    let exp_err = iterate(
+        &mut session,
+        &id,
+        &ns,
+        "cap-req-1",
+        "CapM001",
+        None,
+        None,
+        Some(5000),
+    )
+    .await
+    .expect_err("evicted first request must not replay silently");
+    assert!(is_error(&exp_err, "request_expired"), "{exp_err}");
+    let exp_err_again = iterate(
+        &mut session,
+        &id,
+        &ns,
+        "cap-req-1",
+        "CapM001",
+        None,
+        None,
+        Some(5000),
+    )
+    .await
+    .expect_err("retry of expired id must stay expired");
+    assert!(
+        is_error(&exp_err_again, "request_expired"),
+        "{exp_err_again}"
+    );
+    assert_eq!(
+        read_j6_effects(&mut session, &id).await,
+        prev_effects,
+        "expired id must have zero new side effect"
+    );
+    let st_post_exp = cockpit_status(&mut session, &id, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(st_post_exp["targets"][&ns]["last_run_id"], last_before_exp);
+    assert_eq!(st_post_exp["runs"]["count"], json!(100));
+
+    // Latest retained request still replays original record.
+    let latest_replay = iterate(
+        &mut session,
+        &id,
+        &ns,
+        "cap-req-257",
+        "CapM257",
+        None,
+        None,
+        Some(5000),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert_eq!(latest_replay["deduplicated"], json!(true));
+    assert_eq!(read_j6_effects(&mut session, &id).await, prev_effects);
+
+    // Brand new request id still executes once.
+    fl::replace_once(
+        &managed_path,
+        "options.title or \"CapM257\"",
+        "options.title or \"CapMFresh\"",
+    )
+    .map_err(std::io::Error::other)?;
+    let fresh = iterate(
+        &mut session,
+        &id,
+        &ns,
+        "cap-req-fresh-after-evict",
+        "CapMFresh",
+        None,
+        None,
+        Some(5000),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert_eq!(fresh["verdict"], json!("passed"), "{fresh}");
+    assert_eq!(fresh["deduplicated"], json!(false));
+    assert_eq!(read_j6_effects(&mut session, &id).await, prev_effects + 1);
+    assert_eq!(
+        cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?["runs"]["count"],
+        json!(100)
+    );
+
+    let elapsed_secs = started.elapsed().as_secs();
+    assert!(
+        elapsed_secs < 1800,
+        "capacity sample must not rely on 30-minute TTL expiry"
+    );
+
+    destroy_clean(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert!(!process_alive(pid) && !std::path::Path::new(&root).exists());
+    session.close().await;
+
+    fl::record_j_evidence(
+        "J6",
+        "mcp-link-agent-99-100-101-255-256-257",
+        &json!({
+            "checkpoints": checkpoints,
+            "expired_first_request_refused_without_side_effect": true,
+            "latest_replay_deduplicated": true,
+            "fresh_request_executed_once": true,
+            "elapsed_secs": elapsed_secs,
+            "default_ttl_secs": 1800,
+            "cleanup_verified_external": true,
+        }),
+    );
+    fl::record_j_evidence(
+        "J7",
+        "mcp-link-agent-256-retention-and-expired-replay",
+        &json!({
+            "boundary_255_256_retained_and_replayed": true,
+            "boundary_257_oldest_request_expired_explicitly": true,
+            "registry_expired_set_4095_4096_ok_and_4097_overflow_defect": "see unit test known_defect D-REG-1",
+            "elapsed_secs": elapsed_secs,
+            "cleanup_verified_external": true,
+        }),
+    );
+    Ok(())
+}
+
+async fn read_j6_effects(session: &mut common::McpSession, id: &str) -> u64 {
+    lua_eval(session, id, "return { count = _G.__j6_setup_effects or 0 }")
+        .await
+        .ok()
+        .and_then(|v| v.get("count").and_then(|c| c.as_u64()))
+        .unwrap_or(0)
+}
+
+#[tokio::test]
+async fn j10_request_boundaries_precommit_reject_busy_timeout_late_and_dropped_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Variant 1: stale baseline rejected pre-commit; same request_id can be corrected and submitted.
+    {
+        let lab = common::forge_lab::ForgeLab::new()?;
+        let project_name = "j10-stale.nvim";
+        let project = lab
+            .generate_basic(&lab.root.join("host"), project_name, &[])
+            .await?;
+        let ns = common::forge_lab::project_namespace(&project, project_name)
+            .map_err(std::io::Error::other)?;
+        let mut session = lab.start_mcp(Some(&lab.root)).await?;
+        let created = plan_and_create_managed(&mut session, &project, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let id = experiment_id(&created).map_err(std::io::Error::other)?;
+        let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
+        let root = private_root(&created).map_err(std::io::Error::other)?;
+        let base_run = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"]
+            .as_u64()
+            .unwrap();
+
+        let managed = project.join(format!("lua/{ns}/managed.lua"));
+        let src = fs::read_to_string(&managed)?
+            .replace(&format!("\"{project_name}\""), "\"StaleTarget\"");
+        fs::write(&managed, src)?;
+
+        let stale = iterate(
+            &mut session,
+            &id,
+            &ns,
+            "j10-stale-req",
+            "StaleTarget",
+            None,
+            Some(base_run + 99),
+            Some(5000),
+        )
+        .await;
+        assert!(stale.is_err());
+        assert!(is_error(&stale.unwrap_err(), "stale_baseline"));
+        let st_after = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        assert_eq!(
+            st_after["targets"][&ns]["last_run_id"],
+            json!(base_run),
+            "stale baseline must produce zero new runs"
+        );
+
+        // Same request_id after abort is not poisoned; fresh baseline submits once.
+        let corrected = iterate(
+            &mut session,
+            &id,
+            &ns,
+            "j10-stale-req",
+            "StaleTarget",
+            None,
+            Some(base_run),
+            Some(5000),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(corrected["verdict"], json!("passed"), "{corrected}");
+        assert_eq!(corrected["deduplicated"], json!(false));
+
+        destroy_clean(&mut session, &id)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert!(!process_alive(pid) && !std::path::Path::new(&root).exists());
+        session.close().await;
+        common::forge_lab::record_j_evidence(
+            "J10",
+            "stale-baseline-precommit-reject",
+            &json!({
+                "first_error": "stale_baseline",
+                "zero_new_run_on_reject": true,
+                "aborted_id_reusable_with_fresh_baseline": true,
+                "cleanup_verified_external": true,
+            }),
+        );
+    }
+
+    // Variant 2: same target busy (different ID -> target_busy; same ID -> request_in_progress).
+    {
+        let lab = common::forge_lab::ForgeLab::new()?;
+        let project_name = "j10-busy.nvim";
+        let project = lab
+            .generate_basic(&lab.root.join("host"), project_name, &[])
+            .await?;
+        let ns = common::forge_lab::project_namespace(&project, project_name)
+            .map_err(std::io::Error::other)?;
+        let managed = project.join(format!("lua/{ns}/managed.lua"));
+        let mut base_src =
+            fs::read_to_string(&managed)?.replace(&format!("\"{project_name}\""), "\"SlowBusy\"");
+        base_src = base_src.replacen(
+            "  M.state.ready = true",
+            "  if M.state.title == \"SlowBusy\" then vim.wait(800) end\n  M.state.ready = true",
+            1,
+        );
+        fs::write(&managed, base_src)?;
+
+        let mut session = lab.start_mcp(Some(&lab.root)).await?;
+        let created = plan_and_create_managed(&mut session, &project, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let id = experiment_id(&created).map_err(std::io::Error::other)?;
+        let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
+        let root = private_root(&created).map_err(std::io::Error::other)?;
+
+        let slow_args = json!({
+            "action": "iterate", "experiment_id": id, "target": ns,
+            "request_id": "req-inflight-a", "marker": "SlowBusy", "timeout_ms": 5000,
+        });
+        let slow_id = session
+            .send_call("cockpit", slow_args.clone())
+            .await
+            .map_err(std::io::Error::other)?;
+
+        // Deterministic external RPC observation that run is running before competitors.
+        let socket = root_buf_socket(&root);
+        let running_code = format!(
+            "(function() local t = require('nvim-pilot.cockpit').status().targets[{ns_lit}]; local r = t.last_run_id and require('nvim-pilot.cockpit.runs').get(t.last_run_id) or nil; return r ~= nil and r.status == 'running' end)()",
+            ns_lit = common::forge_lab::lua_string(&ns)
+        );
+        let mut saw_running = false;
+        let state_deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < state_deadline {
+            if let Ok(v) = common::forge_lab::external_rpc_eval(&lab, &socket, &running_code).await
+                && v == json!(true)
+            {
+                saw_running = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            saw_running,
+            "slow run must be confirmed running before competitors arrive"
+        );
+
+        // Same request_id while in progress -> request_in_progress.
+        let dup_args = slow_args.clone();
+        let dup_call = session
+            .send_call("cockpit", dup_args)
+            .await
+            .map_err(std::io::Error::other)?;
+        let other_args = json!({
+            "action": "iterate", "experiment_id": id, "target": ns,
+            "request_id": "req-other-during", "marker": "SlowBusy", "timeout_ms": 5000,
+        });
+        let other_call = session
+            .send_call("cockpit", other_args)
+            .await
+            .map_err(std::io::Error::other)?;
+        let comp = session
+            .read_responses(&[dup_call, other_call])
+            .await
+            .map_err(std::io::Error::other)?;
+        let err_texts: Vec<String> = comp
+            .values()
+            .map(|v| {
+                v.get("error")
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "NO_ERROR".into())
+            })
+            .collect();
+        // Outer per-experiment handle.inner.try_lock() (cockpit.rs:1448) preempts both:
+        // both same-ID in-flight and other-ID busy are reported as outer target_busy;
+        // registry-level request_in_progress is not surfaced on concurrent MCP iterate.
+        assert!(
+            err_texts.iter().all(|e| e.contains("target_busy")),
+            "outer experiment lock reports target_busy for both competitors: {err_texts:?}"
+        );
+        assert!(
+            err_texts
+                .iter()
+                .all(|e| e.contains("another operation is already running for this experiment"))
+        );
+        assert!(
+            err_texts.iter().all(|e| e != "NO_ERROR"),
+            "neither competing request may execute concurrently: {err_texts:?}"
+        );
+
+        let first_responses = session
+            .read_responses(&[slow_id])
+            .await
+            .map_err(std::io::Error::other)?;
+        let first_text = first_responses[&slow_id]
+            .pointer("/result/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let first_out: Value = serde_json::from_str(first_text).unwrap_or(Value::Null);
+        assert_eq!(
+            first_out["verdict"],
+            json!("passed"),
+            "original slow iteration must complete independently: {first_out}"
+        );
+        let st_end = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        assert_eq!(st_end["targets"][&ns]["state"], json!("active"));
+
+        destroy_clean(&mut session, &id)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert!(!process_alive(pid) && !std::path::Path::new(&root).exists());
+        session.close().await;
+        common::forge_lab::record_j_evidence(
+            "J10",
+            "target-busy-vs-same-id-in-progress",
+            &json!({
+                "competing_errors": err_texts,
+                "outer_lock_code": "target_busy",
+                "outer_lock_collapses_same_id_and_other_id": true,
+                "registry_request_in_progress_shadowed_by_outer_lock": true,
+                "original_completed_verdict": first_out["verdict"],
+                "cleanup_verified_external": true,
+            }),
+        );
+    }
+
+    // Variant 3: submitted run times out in eval wait; original run finishes later (AE11).
+    {
+        let lab = common::forge_lab::ForgeLab::new()?;
+        let project_name = "j10-timeout.nvim";
+        let project = lab
+            .generate_basic(&lab.root.join("host"), project_name, &[])
+            .await?;
+        let ns = common::forge_lab::project_namespace(&project, project_name)
+            .map_err(std::io::Error::other)?;
+        let managed = project.join(format!("lua/{ns}/managed.lua"));
+        let mut base_src = fs::read_to_string(&managed)?
+            .replace(&format!("\"{project_name}\""), "\"SlowTimeout\"");
+        base_src = base_src.replacen(
+            "  M.state.ready = true",
+            "  if M.state.title == \"SlowTimeout\" then vim.wait(1300) end\n  M.state.ready = true",
+            1,
+        );
+        fs::write(&managed, base_src)?;
+
+        let mut session = lab.start_mcp(Some(&lab.root)).await?;
+        let created = plan_and_create_managed(&mut session, &project, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let id = experiment_id(&created).map_err(std::io::Error::other)?;
+        let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
+        let root = private_root(&created).map_err(std::io::Error::other)?;
+        let base_run = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"]
+            .as_u64()
+            .unwrap();
+
+        let timeout_args = json!({
+            "action": "iterate", "experiment_id": id, "target": ns,
+            "request_id": "j10-slow-timeout", "marker": "SlowTimeout", "timeout_ms": 150,
+        });
+        let first_id = session
+            .send_call("cockpit", timeout_args.clone())
+            .await
+            .map_err(std::io::Error::other)?;
+        let first_map = session
+            .read_responses(&[first_id])
+            .await
+            .map_err(std::io::Error::other)?;
+        let first_val = &first_map[&first_id];
+        let first_out = if let Some(t) = first_val
+            .pointer("/result/content/0/text")
+            .and_then(Value::as_str)
+        {
+            serde_json::from_str::<Value>(t).unwrap_or_else(|_| json!({"parse_raw": t}))
+        } else {
+            first_val.get("error").cloned().unwrap_or(Value::Null)
+        };
+
+        // Wait for original run to finish in Neovim; read-only query via fresh retries.
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        let mut late_run_id = None;
+        let mut late_run = Value::Null;
+        for _ in 0..30 {
+            if let Ok(st) = cockpit_status(&mut session, &id, Some(&ns)).await {
+                let lr = st["targets"][&ns]["last_run_id"].as_u64().unwrap_or(0);
+                if lr > base_run
+                    && let Ok(rv) = cockpit(
+                        &mut session,
+                        json!({"action":"run","experiment_id":id,"run_id":lr,"target":ns}),
+                    )
+                    .await
+                {
+                    let r = &rv["result"]["run"];
+                    if r["status"] != json!("running") {
+                        late_run_id = Some(lr);
+                        late_run = r.clone();
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            late_run_id.is_some(),
+            "original run must complete late in Cockpit and be queryable: first={first_out}"
+        );
+        let late_run_id = late_run_id.unwrap();
+
+        // Replay exact original request -> preserved first observation, no second execution.
+        let replay_map = {
+            let rid = session
+                .send_call("cockpit", timeout_args.clone())
+                .await
+                .map_err(std::io::Error::other)?;
+            session
+                .read_responses(&[rid])
+                .await
+                .map_err(std::io::Error::other)?
+        };
+        let replay_out = replay_map
+            .values()
+            .next()
+            .and_then(|v| v.pointer("/result/content/0/text"))
+            .and_then(Value::as_str)
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .unwrap_or_else(|| replay_map.values().next().cloned().unwrap_or(Value::Null));
+
+        let st_after_replay = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        assert_eq!(
+            st_after_replay["targets"][&ns]["last_run_id"],
+            json!(late_run_id),
+            "replay must not start new run"
+        );
+        assert_eq!(
+            replay_out["deduplicated"],
+            json!(true),
+            "replay returns recorded first outcome: {replay_out}"
+        );
+        assert_eq!(
+            replay_out["verdict"], first_out["verdict"],
+            "first outcome verdict preserved and not overwritten by late ok"
+        );
+
+        destroy_clean(&mut session, &id)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert!(!process_alive(pid) && !std::path::Path::new(&root).exists());
+        session.close().await;
+        common::forge_lab::record_j_evidence(
+            "J10",
+            "submitted-timeout-late-completion-ae11",
+            &json!({
+                "first_observation": first_out,
+                "late_run_record": late_run,
+                "late_run_id": late_run_id,
+                "replay_outcome": replay_out,
+                "first_timeout_preserved_not_overwritten": first_out.get("verdict") == replay_out.get("verdict"),
+                "first_outcome_run_id_was_null": first_out["evidence"]["run_id"].is_null(),
+                "replay_zero_new_run": true,
+                "cleanup_verified_external": true,
+            }),
+        );
+    }
+
+    // Variant 4: completed but response dropped at transport layer (successful outcome).
+    {
+        let lab = common::forge_lab::ForgeLab::new()?;
+        let project_name = "j10-dropped-ok.nvim";
+        let project = lab
+            .generate_basic(&lab.root.join("host"), project_name, &[])
+            .await?;
+        let ns = common::forge_lab::project_namespace(&project, project_name)
+            .map_err(std::io::Error::other)?;
+        let mut session = lab.start_mcp(Some(&lab.root)).await?;
+        let created = plan_and_create_managed(&mut session, &project, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let id = experiment_id(&created).map_err(std::io::Error::other)?;
+        let pid = experiment_pid(&created).map_err(std::io::Error::other)?;
+        let root = private_root(&created).map_err(std::io::Error::other)?;
+        let base_run = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"]
+            .as_u64()
+            .unwrap();
+
+        let managed = project.join(format!("lua/{ns}/managed.lua"));
+        fs::write(
+            &managed,
+            fs::read_to_string(&managed)?
+                .replace(&format!("\"{project_name}\""), "\"DeliveredOk\""),
+        )?;
+        let args = json!({
+            "action": "iterate", "experiment_id": id, "target": ns,
+            "request_id": "j10-dropped-ok", "marker": "DeliveredOk", "timeout_ms": 5000,
+        });
+        let wire_id = session
+            .send_call("cockpit", args.clone())
+            .await
+            .map_err(std::io::Error::other)?;
+        session
+            .drop_response_for(wire_id)
+            .await
+            .map_err(std::io::Error::other)?;
+
+        // Server-side completion evidence preserved independently of caller's lost response.
+        let st = cockpit_status(&mut session, &id, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        let completed_run_id = st["targets"][&ns]["last_run_id"].as_u64().unwrap();
+        assert_eq!(completed_run_id, base_run + 1);
+        let run_q = cockpit(
+            &mut session,
+            json!({"action":"run","experiment_id":id,"run_id":completed_run_id,"target":ns}),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(run_q["result"]["run"]["status"], json!("ok"));
+
+        let replay = iterate(
+            &mut session,
+            &id,
+            &ns,
+            "j10-dropped-ok",
+            "DeliveredOk",
+            None,
+            None,
+            Some(5000),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(replay["deduplicated"], json!(true));
+        assert_eq!(replay["verdict"], json!("passed"));
+        assert_eq!(replay["evidence"]["run_id"], json!(completed_run_id));
+        let conflict = iterate(
+            &mut session,
+            &id,
+            &ns,
+            "j10-dropped-ok",
+            "OtherParam",
+            None,
+            None,
+            Some(5000),
+        )
+        .await;
+        assert!(
+            conflict
+                .as_ref()
+                .err()
+                .is_some_and(|e| is_error(e, "request_conflict"))
+        );
+        assert_eq!(
+            cockpit_status(&mut session, &id, Some(&ns))
+                .await
+                .map_err(std::io::Error::other)?["targets"][&ns]["last_run_id"],
+            json!(completed_run_id)
+        );
+
+        destroy_clean(&mut session, &id)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert!(!process_alive(pid) && !std::path::Path::new(&root).exists());
+        session.close().await;
+        common::forge_lab::record_j_evidence(
+            "J10",
+            "completed-response-dropped",
+            &json!({
+                "server_completed_run_id": completed_run_id,
+                "server_run_status": "ok",
+                "replay_deduplicated_same_record": true,
+                "changed_param_conflict_no_replay": true,
+                "cleanup_verified_external": true,
+            }),
+        );
+    }
+    Ok(())
+}
+
+fn root_buf_socket(root: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(root).join("rpc.sock")
 }

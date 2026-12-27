@@ -5,6 +5,7 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -1352,5 +1353,1017 @@ async fn managed_experiment_lifecycle_leaves_no_process_or_directory_residue()
     let listed = raw_call(&mut session, "debug_sandbox", json!({ "action": "list" })).await?;
     assert_eq!(listed["data"]["experiments"], json!([]));
     session.close_stdin_and_wait().await?;
+    Ok(())
+}
+
+use common::cockpit as cpc;
+use common::forge_lab as fl;
+
+async fn reclaim_owned_orphan_via_new_session(
+    lab: &fl::ForgeLab,
+    child_pid: u32,
+    root: &Path,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    // First observation already captured by caller; recover only confirmed owned child.
+    if process_exists(child_pid) {
+        kill_external(child_pid);
+        assert!(
+            wait_process_gone(child_pid, Duration::from_secs(5)),
+            "owned child pid {child_pid} did not exit after SIGKILL"
+        );
+    }
+    let mut reaper = lab.start_mcp(Some(&lab.root)).await?;
+    let root_name = root
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let listing = raw_call(
+        &mut reaper,
+        "debug_sandbox",
+        json!({"action":"list_orphans"}),
+    )
+    .await?;
+    let orphans = listing["data"]["orphans"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let candidate = orphans
+        .iter()
+        .find(|e| e["directory_name"] == json!(root_name))
+        .cloned();
+    let mut report = json!({"candidate_found": candidate.is_some(), "cleaned": false});
+    if let Some(c) = candidate {
+        assert_eq!(
+            c["reclaimable"],
+            json!(true),
+            "dead owned orphan must be reclaimable: {c}"
+        );
+        let digest = c["cleanup_digest"].as_str().unwrap().to_string();
+        let cid = c["candidate_id"].as_str().unwrap().to_string();
+        let cleaned = raw_call(
+            &mut reaper,
+            "debug_sandbox",
+            json!({
+                "action": "cleanup_orphan", "confirm_cleanup": true,
+                "candidate_id": cid, "cleanup_digest": digest,
+            }),
+        )
+        .await?;
+        assert_eq!(cleaned["data"]["status"], json!("cleaned"), "{cleaned}");
+        assert_eq!(
+            cleaned["data"]["directory_removed"],
+            json!(true),
+            "{cleaned}"
+        );
+        report["cleaned"] = json!(true);
+        report["service_report"] = cleaned["data"].clone();
+    }
+    reaper
+        .close_stdin_and_wait()
+        .await
+        .map_err(std::io::Error::other)?;
+    Ok(report)
+}
+
+#[tokio::test]
+async fn j9_interrupt_modes_two_same_name_projects_reopen_and_neighbor_survival_ae10()
+-> Result<(), Box<dyn std::error::Error>> {
+    for mode in [
+        "explicit_destroy",
+        "cli_eof",
+        "cli_sigint",
+        "mcp_eof",
+        "mcp_sigkill_idle",
+        "mcp_sigkill_inflight",
+    ] {
+        let lab = fl::ForgeLab::new()?;
+        let name = "same-name.nvim";
+        let proj_a = lab.generate_basic(&lab.root.join("pa"), name, &[]).await?;
+        let proj_b = lab.generate_basic(&lab.root.join("pb"), name, &[]).await?;
+        let ns = fl::project_namespace(&proj_a, name).map_err(std::io::Error::other)?;
+        assert_eq!(
+            ns,
+            fl::project_namespace(&proj_b, name).map_err(std::io::Error::other)?
+        );
+        let managed_rel = format!("lua/{ns}/managed.lua");
+        let managed_module = format!("{ns}.managed");
+        let toml_sha_a = fl::sha256_file(&proj_a.join("nvim-pilot.toml"));
+
+        // Marker A and B versions differ on disk.
+        // replace_once may only replace initial table literal; replace both title literals explicitly.
+        let a_text = fs::read_to_string(proj_a.join(&managed_rel))?
+            .replace(&format!("\"{name}\""), "\"MarkAlphaA\"");
+        fs::write(proj_a.join(&managed_rel), a_text)?;
+        let b_text = fs::read_to_string(proj_b.join(&managed_rel))?
+            .replace(&format!("\"{name}\""), "\"MarkBetaB\"");
+        fs::write(proj_b.join(&managed_rel), b_text)?;
+
+        // Neighbor session B (its own MCP server process).
+        let mut sess_b = lab.start_mcp(Some(&lab.root)).await?;
+        let b_server_pid = sess_b.pid().unwrap();
+        let created_b = cpc::plan_and_create_managed(&mut sess_b, &proj_b, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let id_b = cpc::experiment_id(&created_b).map_err(std::io::Error::other)?;
+        let pid_b = cpc::experiment_pid(&created_b).map_err(std::io::Error::other)?;
+        let root_b = cpc::private_root(&created_b).map_err(std::io::Error::other)?;
+        let b_init = cpc::lua_eval(
+            &mut sess_b,
+            &id_b,
+            &format!(
+                "return require({}).snapshot()",
+                fl::lua_string(&managed_module)
+            ),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(b_init["title"], json!("MarkBetaB"), "{b_init}");
+
+        let mut evidence = json!({
+            "mode": mode,
+            "a_title_initial": "MarkAlphaA",
+            "b_title_initial": "MarkBetaB",
+        });
+
+        if mode == "explicit_destroy" {
+            let mut sess_a = lab.start_mcp(Some(&lab.root)).await?;
+            let created_a = cpc::plan_and_create_managed(&mut sess_a, &proj_a, json!({}))
+                .await
+                .map_err(std::io::Error::other)?;
+            let id_a = cpc::experiment_id(&created_a).map_err(std::io::Error::other)?;
+            let pid_a = cpc::experiment_pid(&created_a).map_err(std::io::Error::other)?;
+            let root_a = cpc::private_root(&created_a).map_err(std::io::Error::other)?;
+            let destroyed = cpc::destroy(&mut sess_a, &id_a)
+                .await
+                .map_err(std::io::Error::other)?;
+            evidence["service_cleanup_report"] = destroyed["data"]["cleanup"].clone();
+            assert_eq!(destroyed["data"]["cleanup"]["process_reaped"], json!(true));
+            assert_eq!(
+                destroyed["data"]["cleanup"]["directory_removed"],
+                json!(true)
+            );
+            assert!(!process_exists(pid_a) && !Path::new(&root_a).exists());
+            evidence["external_first_observation"] =
+                json!({"child_alive": false, "dir_exists": false});
+            sess_a
+                .close_stdin_and_wait()
+                .await
+                .map_err(std::io::Error::other)?;
+        } else if mode == "cli_eof" || mode == "cli_sigint" {
+            let mut cli = fl::ManagedCli::start(&lab, &proj_a, &["--source", "link"]).await?;
+            let ready = cli.read_json().await?;
+            assert_eq!(ready["event"], json!("ready"));
+            let sandbox_pid = ready["pid"].as_u64().unwrap() as u32;
+            // Determine private root via sandbox dir whose ownership record references pid or socket.
+            let sockets = fl::find_rpc_sockets(&lab.root);
+            let socket = sockets
+                .iter()
+                .find(|s| {
+                    // Socket parent belongs to sandbox; identify by pid existence check via /proc not needed:
+                    // choose the socket under a dir whose .nvim-pilot-ownership.json names this child pid.
+                    let dir = s.parent().unwrap();
+                    fs::read_to_string(dir.join(".nvim-pilot-ownership.json"))
+                        .ok()
+                        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                        .and_then(|v| v["child"]["pid"].as_u64())
+                        == Some(sandbox_pid as u64)
+                })
+                .cloned()
+                .unwrap_or_else(|| sockets[0].clone());
+            let private_root = socket.parent().unwrap().to_path_buf();
+            assert!(process_exists(sandbox_pid));
+
+            if mode == "cli_sigint" {
+                let cli_pid = cli.pid.unwrap() as i32;
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                let rc = unsafe { libc::kill(cli_pid, libc::SIGINT) };
+                assert_eq!(rc, 0, "kill(SIGINT) must succeed");
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            let (status, events) = cli.close_eof().await?;
+            assert!(status.success(), "CLI exit status after {mode}: {status}");
+            let destroyed_event = events.iter().find(|e| {
+                e.get("event").and_then(Value::as_str) == Some("destroyed")
+                    || e.get("action").and_then(Value::as_str) == Some("destroy")
+            });
+            evidence["service_events_tail"] = Value::Array(events.clone());
+            let child_gone = !process_exists(sandbox_pid);
+            let dir_gone = !private_root.exists();
+            evidence["external_first_observation"] =
+                json!({"child_alive": !child_gone, "dir_exists": !dir_gone});
+            assert!(
+                child_gone && dir_gone,
+                "{mode} must clean child and dir: {events:?}"
+            );
+            if let Some(ev) = destroyed_event {
+                evidence["service_cleanup_report"] = ev["cleanup"].clone();
+            }
+        } else {
+            // MCP A in its own server process.
+            let mut sess_a = lab.start_mcp(Some(&lab.root)).await?;
+            let a_server_pid = sess_a.pid().unwrap();
+            assert_ne!(a_server_pid, b_server_pid);
+            let created_a = cpc::plan_and_create_managed(&mut sess_a, &proj_a, json!({}))
+                .await
+                .map_err(std::io::Error::other)?;
+            let id_a = cpc::experiment_id(&created_a).map_err(std::io::Error::other)?;
+            let pid_a = cpc::experiment_pid(&created_a).map_err(std::io::Error::other)?;
+            let root_a =
+                PathBuf::from(cpc::private_root(&created_a).map_err(std::io::Error::other)?);
+            assert_ne!(pid_a, pid_b);
+
+            if mode == "mcp_eof" {
+                let exit_status = sess_a
+                    .close_stdin_and_wait()
+                    .await
+                    .map_err(std::io::Error::other)?;
+                assert!(
+                    exit_status.success(),
+                    "MCP server clean EOF exit status: {exit_status}"
+                );
+                let child_alive = process_exists(pid_a);
+                let dir_exists = root_a.exists();
+                evidence["server_exit_status_success"] = json!(true);
+                evidence["external_first_observation"] = json!({"child_alive": child_alive, "dir_exists": dir_exists, "list_queryable": false});
+                if child_alive || dir_exists {
+                    evidence["fallback_orphan_reclaim"] =
+                        reclaim_owned_orphan_via_new_session(&lab, pid_a, &root_a).await?;
+                }
+                assert!(!process_exists(pid_a) && !root_a.exists());
+            } else {
+                if mode == "mcp_sigkill_inflight" {
+                    // Edit A to a slow-loading title, save to disk, submit iterate and confirm run in flight via external rpc.sock.
+                    let a_text = fs::read_to_string(proj_a.join(&managed_rel))?
+                        .replace("M.state.ready = true", "M.state.ready = true\n  if M.state.title == \"MarkAlphaPending\" then vim.wait(1200) end");
+                    let a_text = a_text.replace("\"MarkAlphaA\"", "\"MarkAlphaPending\"");
+                    fs::write(proj_a.join(&managed_rel), &a_text)?;
+                    let iter_args = json!({
+                        "action": "iterate", "experiment_id": id_a, "target": ns,
+                        "request_id": "inflight-j9", "marker": "MarkAlphaPending", "timeout_ms": 5000,
+                    });
+                    let inflight_req = sess_a
+                        .send_call("cockpit", iter_args)
+                        .await
+                        .map_err(std::io::Error::other)?;
+                    let _ = inflight_req;
+                    let sock_path = Some(root_a.join("rpc.sock"));
+                    let mut saw_running = false;
+                    let obs_deadline = Instant::now() + Duration::from_secs(3);
+                    while Instant::now() < obs_deadline && !saw_running {
+                        if let Some(sock) = &sock_path {
+                            let code = format!(
+                                "(function() local s = require('nvim-pilot.cockpit').status(); local t = s.targets[{ns_lit}]; local r = t and t.last_run_id and require('nvim-pilot.cockpit.runs').get(t.last_run_id) or nil; return r and r.status or 'none' end)()",
+                                ns_lit = fl::lua_string(&ns)
+                            );
+                            if let Ok(st) = fl::external_rpc_eval(&lab, sock, &code).await
+                                && st == json!("running")
+                            {
+                                saw_running = true;
+                            }
+                        }
+                        if !saw_running {
+                            tokio::time::sleep(Duration::from_millis(30)).await;
+                        }
+                    }
+                    evidence["observed_in_flight_running_run"] = json!(saw_running);
+                    assert!(
+                        saw_running,
+                        "must confirm in-flight run before interrupting host (J10/U8 stage evidence)"
+                    );
+                }
+
+                sess_a.force_kill().await;
+                assert!(
+                    !process_exists(a_server_pid),
+                    "A server must be dead after force_kill"
+                );
+                let child_alive_after_kill = process_exists(pid_a);
+                let dir_exists_after_kill = root_a.exists();
+                evidence["external_first_observation"] = json!({
+                    "child_alive": child_alive_after_kill, "dir_exists": dir_exists_after_kill,
+                    "server_killed_pid": a_server_pid,
+                });
+
+                // B must still respond to its NEXT edit while A's server is dead.
+                let b_mark = if mode == "mcp_sigkill_idle" {
+                    "MarkBetaAfterIdle"
+                } else {
+                    "MarkBetaAfterInflight"
+                };
+                let b_edit = fs::read_to_string(proj_b.join(&managed_rel))?
+                    .replace("\"MarkBetaB\"", &format!("\"{b_mark}\""));
+                fs::write(proj_b.join(&managed_rel), b_edit)?;
+                let b_iter = cpc::iterate(
+                    &mut sess_b,
+                    &id_b,
+                    &ns,
+                    &format!("b-next-{mode}"),
+                    b_mark,
+                    None,
+                    None,
+                    Some(5000),
+                )
+                .await
+                .map_err(std::io::Error::other)?;
+                assert_eq!(
+                    b_iter["verdict"],
+                    json!("passed"),
+                    "B must keep working after A host interrupted: {b_iter}"
+                );
+                assert_eq!(b_iter["probe"]["snapshot"]["title"], json!(b_mark));
+                assert!(process_exists(pid_b) && Path::new(&root_b).exists());
+
+                // Reclaim old A orphan completely BEFORE reopening new A instance.
+                evidence["fallback_orphan_reclaim"] =
+                    reclaim_owned_orphan_via_new_session(&lab, pid_a, &root_a).await?;
+                assert!(
+                    !process_exists(pid_a) && !root_a.exists(),
+                    "old A resources must be reclaimed first"
+                );
+            }
+        }
+
+        // Original A project config untouched and disk source has last saved version.
+        assert_eq!(
+            fl::sha256_file(&proj_a.join("nvim-pilot.toml")),
+            toml_sha_a,
+            "project config must be untouched"
+        );
+        let a_disk_title = fl::cold_neovim_lua(&lab, &proj_a, &format!(
+            "package.path = './lua/?.lua;./lua/?/init.lua;' .. package.path\nlocal s = require({ml}).setup({{}})\nio.write(vim.json.encode({{ title = s.title, sha = vim.fn.sha256(io.open('{mp}', 'rb'):read('*a')) }}))\n",
+            ml = fl::lua_string(&managed_module),
+            mp = proj_a.join(&managed_rel).to_string_lossy().replace('\\', "/"),
+        ), &[]).await?;
+        let expected_a_disk_title = if mode == "mcp_sigkill_inflight" {
+            "MarkAlphaPending"
+        } else {
+            "MarkAlphaA"
+        };
+        assert_eq!(
+            a_disk_title["title"],
+            json!(expected_a_disk_title),
+            "A disk source integrity: {a_disk_title}"
+        );
+
+        // Reopen A on a fresh session -> reads A's last saved disk source, not B's experiment.
+        let mut reopen = lab.start_mcp(Some(&lab.root)).await?;
+        let reopened = cpc::plan_and_create_managed(&mut reopen, &proj_a, json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+        let reid = cpc::experiment_id(&reopened).map_err(std::io::Error::other)?;
+        let rpid = cpc::experiment_pid(&reopened).map_err(std::io::Error::other)?;
+        let rroot = cpc::private_root(&reopened).map_err(std::io::Error::other)?;
+        let re_snap = cpc::lua_eval(
+            &mut reopen,
+            &reid,
+            &format!(
+                "return require({}).snapshot()",
+                fl::lua_string(&managed_module)
+            ),
+        )
+        .await
+        .map_err(std::io::Error::other)?;
+        assert_eq!(
+            re_snap["title"],
+            json!(expected_a_disk_title),
+            "reopened A reads A saved disk title: {re_snap}"
+        );
+        assert_ne!(Path::new(&rroot), Path::new(&root_b));
+        // B still unaffected by reopening A.
+        assert!(process_exists(pid_b) && Path::new(&root_b).exists());
+        cpc::destroy_clean(&mut reopen, &reid)
+            .await
+            .map_err(std::io::Error::other)?;
+        assert!(!process_exists(rpid) && !Path::new(&rroot).exists());
+        reopen.close().await;
+
+        // Clean B at end.
+        cpc::destroy_clean(&mut sess_b, &id_b)
+            .await
+            .map_err(std::io::Error::other)?;
+        sess_b.close().await;
+        assert!(
+            fl::sandbox_dirs_under(&lab.root).is_empty(),
+            "mode {mode} left sandbox dirs"
+        );
+        evidence["neighbor_b_survived_and_cleaned"] = json!(true);
+        evidence["reopened_a_disk_title"] = re_snap["title"].clone();
+        evidence["final_cleanup_external_verified"] = json!(true);
+        fl::record_j_evidence("J9", mode, &evidence);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn managed_long_tmpdir_socket_length_startup_and_cleanup_probe()
+-> Result<(), Box<dyn std::error::Error>> {
+    // One fixed generated project and candidate; only TMPDIR path length changes.
+    let proj_lab = fl::ForgeLab::new()?;
+    let project = proj_lab
+        .generate_basic(&proj_lab.root.join("host"), "long-probe.nvim", &[])
+        .await?;
+    let forge_env = fl::repo_root().join("forge").to_string_lossy().into_owned();
+
+    let mut records = Vec::new();
+    for target_tmp_len in [42usize, 61usize, 62usize, 78usize] {
+        let base = PathBuf::from("/tmp").canonicalize()?;
+        let prefix = format!("ltp-{}-", std::process::id());
+        let need = target_tmp_len.saturating_sub(base.join(&prefix).to_string_lossy().len() + 6);
+        let tmp_dir = base.join(format!("{prefix}{}{}", "x".repeat(need), "y".repeat(6)));
+        fs::create_dir_all(&tmp_dir)?;
+        let tmp_canon = tmp_dir.canonicalize()?;
+        let tmp_str = tmp_canon.to_string_lossy().into_owned();
+        let xdg_dir = tmp_canon.join("xdg");
+        fs::create_dir_all(&xdg_dir)?;
+
+        let started = Instant::now();
+        let mut session = McpSession::start_with_options(
+            &["--connect", "manual"],
+            &[
+                ("TMPDIR", tmp_str.as_str()),
+                ("XDG_DATA_HOME", xdg_dir.to_string_lossy().as_ref()),
+                ("NVIM_PILOT_FORGE_DIR", forge_env.as_str()),
+            ],
+            None,
+        )
+        .await?;
+        let attempt = cpc::plan_and_create_managed(&mut session, &project, json!({})).await;
+        let mut rec = json!({
+            "target_tmp_len": target_tmp_len,
+            "actual_tmpdir_bytes": tmp_str.len(),
+            "tmpdir": tmp_str,
+        });
+        match attempt {
+            Ok(created) => {
+                let pid = cpc::experiment_pid(&created).map_err(std::io::Error::other)?;
+                let root = cpc::private_root(&created).map_err(std::io::Error::other)?;
+                let sock_path = Path::new(&root).join("rpc.sock");
+                rec["startup_ok"] = json!(true);
+                rec["rpc_sock_path_bytes"] = json!(sock_path.to_string_lossy().len());
+                rec["duration_ms"] = json!(started.elapsed().as_millis() as u64);
+                let destroyed = cpc::destroy_clean(
+                    &mut session,
+                    &cpc::experiment_id(&created).map_err(std::io::Error::other)?,
+                )
+                .await;
+                rec["destroy_ok"] = json!(destroyed.is_ok());
+                rec["external_child_alive_after_destroy"] = json!(process_exists(pid));
+                rec["external_dir_exists_after_destroy"] = json!(Path::new(&root).exists());
+                session
+                    .close_stdin_and_wait()
+                    .await
+                    .map_err(std::io::Error::other)?;
+                fs::remove_dir_all(&tmp_canon)?;
+            }
+            Err(err) => {
+                rec["startup_ok"] = json!(false);
+                rec["startup_error"] = json!(err.chars().take(500).collect::<String>());
+                rec["duration_ms"] = json!(started.elapsed().as_millis() as u64);
+                // First external observation before closing session or fallback cleanup.
+                let procs_before = process_snapshot(&tmp_str)?;
+                let procs_before: Vec<_> = procs_before
+                    .into_iter()
+                    .filter(|p| p.pid != std::process::id())
+                    .collect();
+                let dirs_before = sandbox_dirs(&tmp_canon)?;
+                rec["external_processes_before_session_close"] = json!(procs_before.iter().map(|p| json!({"pid": p.pid, "command_head": p.command.chars().take(120).collect::<String>()})).collect::<Vec<_>>());
+                rec["external_sandbox_dirs_before_session_close"] = json!(dirs_before);
+                session.close().await;
+                rec["server_cleanup_after_observation"] = json!("session.close (kill+reap)");
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let procs_after = process_snapshot(&tmp_str)?;
+                rec["external_processes_after_session_close"] =
+                    json!(procs_after.iter().map(|p| p.pid).collect::<Vec<_>>());
+                // Fallback cleanup only for confirmed processes whose command contains our unique tmp_str and nvim.
+                for p in &procs_after {
+                    if p.pid != std::process::id()
+                        && p.command.contains("nvim")
+                        && p.command.contains(&tmp_str)
+                    {
+                        kill_external(p.pid);
+                    }
+                }
+                for p in &procs_after {
+                    let _ = wait_process_gone(p.pid, Duration::from_secs(3));
+                }
+                rec["remaining_procs_after_fallback"] = json!(
+                    process_snapshot(&tmp_str)?
+                        .into_iter()
+                        .filter(|p| p.pid != std::process::id() && p.command.contains("nvim"))
+                        .count()
+                );
+                fs::remove_dir_all(&tmp_canon)?;
+                rec["fallback_tmpdir_removed"] = json!(!tmp_canon.exists());
+            }
+        }
+        records.push(rec.clone());
+        fl::record_j_evidence(
+            "J9-risk",
+            "long-tmpdir-socket-length",
+            &Value::Array(records.clone()),
+        );
+        assert!(
+            !tmp_canon.exists(),
+            "probe TMPDIR must be removed at end: {}",
+            tmp_canon.display()
+        );
+    }
+    fl::record_j_evidence(
+        "J9-risk",
+        "long-tmpdir-socket-length",
+        &Value::Array(records),
+    );
+    Ok(())
+}
+
+fn j14_save_buffer_lua(path: &Path, content: &str) -> String {
+    format!(
+        "return (function() local p = {path}; local c = {content}; local b = vim.fn.bufadd(p); vim.fn.bufload(b); local lines = vim.split(c, '\\n', {{ plain = true }}); if lines[#lines] == '' then table.remove(lines) end; vim.api.nvim_buf_set_lines(b, 0, -1, false, lines); vim.api.nvim_buf_call(b, function() vim.cmd('silent write') end); pcall(vim.api.nvim_buf_delete, b, {{ force = true }}); return true end)()",
+        path = fl::lua_string(&path.to_string_lossy()),
+        content = fl::lua_string(content),
+    )
+}
+
+fn materialize_historical_forge(
+    lab: &fl::ForgeLab,
+) -> Result<(PathBuf, String), Box<dyn std::error::Error>> {
+    let out_dir = lab.root.join("historical-forge-50def55");
+    fs::create_dir_all(&out_dir)?;
+    let tar_path = out_dir.join("src.tar");
+    let commit = "50def55897536a7e086b75779db33c09f2c463e8";
+    let archive = std::process::Command::new("git")
+        .args([
+            "archive",
+            "--format=tar",
+            &format!("--output={}", tar_path.display()),
+            commit,
+            "forge/src/nvim_forge",
+        ])
+        .current_dir(fl::repo_root())
+        .output()?;
+    assert!(
+        archive.status.success(),
+        "git archive failed: {}",
+        String::from_utf8_lossy(&archive.stderr)
+    );
+    let untar = std::process::Command::new("tar")
+        .args([
+            "-xf",
+            &tar_path.to_string_lossy(),
+            "-C",
+            &out_dir.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(untar.status.success(), "tar extract failed");
+    let _ = fs::remove_file(&tar_path);
+    Ok((out_dir.join("forge/src"), commit.to_string()))
+}
+
+async fn make_old_basic_project(
+    lab: &fl::ForgeLab,
+    forge_src: &Path,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let out_parent = lab.root.join("old-basic-origin");
+    fs::create_dir_all(&out_parent)?;
+    let py = r#"
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import nvim_forge
+from nvim_forge.config import AppConfig, ToolPaths
+from nvim_forge.workflows.scaffold import run_new
+
+assert Path(nvim_forge.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve()), f"not historical module: {nvim_forge.__file__}"
+parent = Path(sys.argv[2])
+cfg = AppConfig(cwd=parent, tools=ToolPaths(nvim=sys.argv[3], git="git"))
+res = run_new(cfg, name="old-basic.nvim", template="basic", path=parent, no_mcp=True)
+proj = parent / "old-basic.nvim"
+meta = json.loads((proj / ".nvim-forge.json").read_text())
+assert "variant" not in meta, f"expected pre-managed metadata without variant: {meta}"
+assert not (proj / "nvim-pilot.toml").exists()
+assert not (proj / "lua" / "old_basic" / "managed.lua").exists()
+print(json.dumps({"ok": bool(res.ok), "generator": meta["generator"], "module_file": nvim_forge.__file__}))
+"#;
+    let venv_py = fl::repo_root().join("forge/.venv/bin/python");
+    let out = tokio::process::Command::new(&venv_py)
+        .args([
+            "-c",
+            py,
+            &forge_src.to_string_lossy(),
+            &out_parent.to_string_lossy(),
+            &fl::nvim_bin(),
+        ])
+        .env("PYTHONPATH", forge_src)
+        .env("HOME", &lab.config_home)
+        .env("XDG_DATA_HOME", &lab.data_home)
+        .env("XDG_CONFIG_HOME", &lab.config_home)
+        .env("XDG_CACHE_HOME", &lab.cache_home)
+        .env("TMPDIR", &lab.root)
+        .output()
+        .await?;
+    assert!(
+        out.status.success(),
+        "historical new failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let info: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(info["ok"], json!(true));
+    Ok(out_parent.join("old-basic.nvim"))
+}
+
+#[tokio::test]
+async fn j14_historical_basic_upgrade_user_bytes_native_cold_and_ae13_combined()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lab = fl::ForgeLab::new()?;
+    let (forge_src, commit_sha) = materialize_historical_forge(&lab)?;
+    let origin = make_old_basic_project(&lab, &forge_src).await?;
+    let origin_sha = fl::sha256_file(&origin.join(".nvim-forge.json"));
+    let origin_tree = fl::tree_digest(&origin);
+
+    // Fixed old-version copy (KTD3 upgrade exception).
+    let upgrade_root = lab.root.join("upgrade-work");
+    fs::create_dir_all(&upgrade_root)?;
+    fl::copy_tree(&origin, &upgrade_root.join("old-basic.nvim")).map_err(std::io::Error::other)?;
+    let project = upgrade_root.join("old-basic.nvim");
+    let ns = fl::project_namespace(&project, "old-basic.nvim").map_err(std::io::Error::other)?;
+    assert_eq!(fl::tree_digest(&project), origin_tree);
+
+    // User custom config with non-default trigger + user entry/README edits + old metadata.
+    let user_toml = format!(
+        "# user custom pre-upgrade config (must survive byte-for-byte)\nschema_version = 1\n\n[dev]\ntrigger = \"editor\"\n\n[targets.{ns}]\nroot = \".\"\nentry = \"{ns}.managed\"\nmodules = [\"{ns}\", \"{ns}.managed\"]\ntests = [\"smoke\"]\n"
+    );
+    let toml_path = project.join("nvim-pilot.toml");
+    fs::write(&toml_path, &user_toml)?;
+    let init_path = project.join(format!("lua/{ns}/init.lua"));
+    fs::write(
+        &init_path,
+        format!(
+            "{}\n-- user edited init.lua\n",
+            fs::read_to_string(&init_path)?
+        ),
+    )?;
+    let readme_path = project.join("README.md");
+    fs::write(
+        &readme_path,
+        format!(
+            "{}\nUser README custom line.\n",
+            fs::read_to_string(&readme_path)?
+        ),
+    )?;
+    let toml_before = fs::read(&toml_path)?;
+    let init_before = fs::read(&init_path)?;
+    let readme_before = fs::read(&readme_path)?;
+
+    // Preview leaves directory byte-identical.
+    let before_preview = fl::tree_digest(&project);
+    let preview = lab
+        .run_pilot_ok(
+            &[
+                "init".into(),
+                "--path".into(),
+                project.to_string_lossy().into_owned(),
+                "--template".into(),
+                "basic".into(),
+                "--managed".into(),
+                "--no-mcp".into(),
+                "--dry-run".into(),
+                "--json".into(),
+            ],
+            &project,
+        )
+        .await?;
+    assert_eq!(preview["data"]["dry_run"], json!(true), "{preview}");
+    assert_eq!(
+        fl::tree_digest(&project),
+        before_preview,
+        "preview must not modify files"
+    );
+
+    // Apply: user config/init/README preserved byte-for-byte, metadata upgraded, migration diff reported.
+    let applied = lab
+        .run_pilot_ok(
+            &[
+                "init".into(),
+                "--path".into(),
+                project.to_string_lossy().into_owned(),
+                "--template".into(),
+                "basic".into(),
+                "--managed".into(),
+                "--no-mcp".into(),
+                "--json".into(),
+            ],
+            &project,
+        )
+        .await?;
+    assert_eq!(applied["status"], json!("ok"), "{applied}");
+    assert_eq!(
+        fs::read(&toml_path)?,
+        toml_before,
+        "user config bytes must be preserved verbatim"
+    );
+    assert_eq!(
+        fs::read(&init_path)?,
+        init_before,
+        "user init.lua preserved"
+    );
+    assert_eq!(
+        fs::read(&readme_path)?,
+        readme_before,
+        "user README preserved"
+    );
+    let meta_after: Value =
+        serde_json::from_str(&fs::read_to_string(project.join(".nvim-forge.json"))?)?;
+    assert_eq!(meta_after["variant"], json!("managed"));
+    assert_eq!(meta_after["names"]["namespace"], json!(ns));
+    let mig = applied["data"]["migration_differences"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        mig.iter().any(|d| d["path"] == json!("README.md")),
+        "README difference must be reported as migration difference: {mig:?}"
+    );
+
+    // Second init produces zero diff.
+    let after_first = fl::tree_digest(&project);
+    let again = lab
+        .run_pilot_ok(
+            &[
+                "init".into(),
+                "--path".into(),
+                project.to_string_lossy().into_owned(),
+                "--template".into(),
+                "basic".into(),
+                "--managed".into(),
+                "--no-mcp".into(),
+                "--json".into(),
+            ],
+            &project,
+        )
+        .await?;
+    assert_eq!(again["status"], json!("ok"));
+    assert_eq!(
+        fl::tree_digest(&project),
+        after_first,
+        "second init must be idempotent"
+    );
+
+    // Native tests on upgraded project pass after seeded Lux sync.
+    lab.seed_lux(&project)?;
+    lab.run_pilot_ok(&["sync".into(), "--json".into()], &project)
+        .await?;
+    let test_res = lab
+        .run_pilot_ok(
+            &[
+                "test".into(),
+                "--suite".into(),
+                "all".into(),
+                "--json".into(),
+            ],
+            &project,
+        )
+        .await?;
+    assert_eq!(test_res["data"]["state"], json!("passed"), "{test_res}");
+
+    let managed_rel = format!("lua/{ns}/managed.lua");
+    let managed_module = format!("{ns}.managed");
+    let managed_path = project.join(&managed_rel);
+    let mut session = lab.start_mcp(Some(&lab.root)).await?;
+
+    // Clean baseline: trigger = editor from preserved user TOML; one save -> one auto run.
+    let clean_created = cpc::plan_and_create_managed(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        clean_created["data"]["managed"]["trigger"],
+        json!("editor"),
+        "{clean_created}"
+    );
+    let cid = cpc::experiment_id(&clean_created).map_err(std::io::Error::other)?;
+    let st_clean0 = cpc::cockpit_status(&mut session, &cid, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?;
+    let run0 = st_clean0["targets"][&ns]["last_run_id"].as_u64().unwrap();
+    assert_eq!(st_clean0["targets"][&ns]["watch_enabled"], json!(true));
+
+    let orig_managed = fs::read_to_string(&managed_path)?;
+    let clean_save_text = orig_managed.replace("\"old-basic.nvim\"", "\"UserCleanTitle\"");
+    assert_ne!(
+        clean_save_text, orig_managed,
+        "template title literal found for replacement"
+    );
+    cpc::lua_eval(
+        &mut session,
+        &cid,
+        &j14_save_buffer_lua(&managed_path, &clean_save_text),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let mut clean_auto = Value::Null;
+    for _ in 0..60 {
+        let st = cpc::cockpit_status(&mut session, &cid, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        let lr = st["targets"][&ns]["last_run_id"].as_u64().unwrap_or(0);
+        if lr > run0 {
+            let rv = cpc::cockpit(
+                &mut session,
+                json!({"action":"run","experiment_id":cid,"run_id":lr,"target":ns}),
+            )
+            .await
+            .map_err(std::io::Error::other)?;
+            if rv["result"]["run"]["status"] != json!("running") {
+                clean_auto = rv["result"]["run"].clone();
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!(
+        clean_auto["status"],
+        json!("ok"),
+        "clean auto run must pass: {clean_auto}"
+    );
+    assert_eq!(clean_auto["trigger"], json!("auto"), "{clean_auto}");
+    assert_eq!(
+        clean_auto["run_id"],
+        json!(run0 + 1),
+        "one save must trigger exactly one run"
+    );
+    let clean_snap = cpc::lua_eval(
+        &mut session,
+        &cid,
+        &format!(
+            "return require({}).snapshot()",
+            fl::lua_string(&managed_module)
+        ),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert_eq!(clean_snap["title"], json!("UserCleanTitle"), "{clean_snap}");
+    let clean_loaded = cpc::lua_eval(
+        &mut session,
+        &cid,
+        &format!("return {}", fl::module_identity_lua_expr(&managed_module)),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert_eq!(
+        clean_loaded["canonical"],
+        json!(managed_path.canonicalize()?.to_string_lossy())
+    );
+    let clean_cockpit_src = cpc::lua_eval(&mut session, &cid, "return (function() local s = debug.getinfo(require('nvim-pilot.cockpit').setup, 'S').source:gsub('^@',''); local f = io.open(s,'rb'); local b = f:read('*a'); f:close(); return { path = s, sha = vim.fn.sha256(b) } end)()").await.map_err(std::io::Error::other)?;
+    cpc::destroy_clean(&mut session, &cid)
+        .await
+        .map_err(std::io::Error::other)?;
+
+    // J15 interference on the upgraded J14 project: same-name plugin in plugin_dirs.
+    let decoy = lab.root.join("decoy-same-name-plugin");
+    fs::create_dir_all(decoy.join(format!("lua/{ns}")))?;
+    fs::write(
+        decoy.join(format!("lua/{ns}/init.lua")),
+        "-- DECOY same-name plugin\nlocal M = {}\nfunction M.setup() end\nreturn M\n",
+    )?;
+    let tree_before_interference = fl::tree_digest(&project);
+    let interference =
+        cpc::plan_and_create_managed(&mut session, &project, json!({"plugin_dirs": [decoy]})).await;
+    assert!(
+        interference.is_err(),
+        "same-name plugin shadowing declared module must not silently pass managed start"
+    );
+    let interference_err = interference.unwrap_err();
+    assert!(
+        cpc::list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty(),
+        "rejected create must leave zero experiments"
+    );
+    assert!(
+        fl::sandbox_dirs_under(&lab.root).is_empty(),
+        "rejected create must leave zero sandbox dirs"
+    );
+    assert_eq!(
+        fl::tree_digest(&project),
+        tree_before_interference,
+        "rejected interference must not write user project"
+    );
+    assert_eq!(
+        fs::read(&toml_path)?,
+        toml_before,
+        "user config bytes still intact after interference"
+    );
+
+    // Restore clean baseline (remove plugin_dirs interference) -> same project starts again with same trigger count and load source.
+    let restored = cpc::plan_and_create_managed(&mut session, &project, json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(restored["data"]["managed"]["trigger"], json!("editor"));
+    let rid = cpc::experiment_id(&restored).map_err(std::io::Error::other)?;
+    let st_r0 = cpc::cockpit_status(&mut session, &rid, Some(&ns))
+        .await
+        .map_err(std::io::Error::other)?;
+    let r_run0 = st_r0["targets"][&ns]["last_run_id"].as_u64().unwrap();
+    let restored_save = orig_managed.replace("\"old-basic.nvim\"", "\"UserRestoredTitle\"");
+    cpc::lua_eval(
+        &mut session,
+        &rid,
+        &j14_save_buffer_lua(&managed_path, &restored_save),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let mut restored_auto = Value::Null;
+    for _ in 0..60 {
+        let st = cpc::cockpit_status(&mut session, &rid, Some(&ns))
+            .await
+            .map_err(std::io::Error::other)?;
+        let lr = st["targets"][&ns]["last_run_id"].as_u64().unwrap_or(0);
+        if lr > r_run0 {
+            let rv = cpc::cockpit(
+                &mut session,
+                json!({"action":"run","experiment_id":rid,"run_id":lr,"target":ns}),
+            )
+            .await
+            .map_err(std::io::Error::other)?;
+            if rv["result"]["run"]["status"] != json!("running") {
+                restored_auto = rv["result"]["run"].clone();
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!(restored_auto["status"], json!("ok"), "{restored_auto}");
+    assert_eq!(restored_auto["trigger"], json!("auto"));
+    assert_eq!(
+        restored_auto["run_id"],
+        json!(r_run0 + 1),
+        "restored sample must have same one-save-one-run trigger count as clean baseline"
+    );
+    let restored_loaded = cpc::lua_eval(
+        &mut session,
+        &rid,
+        &format!("return {}", fl::module_identity_lua_expr(&managed_module)),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert_eq!(
+        restored_loaded["canonical"], clean_loaded["canonical"],
+        "loaded entry path must match clean baseline"
+    );
+    assert_ne!(
+        restored_loaded["sha"], clean_loaded["sha"],
+        "new title edit sha differs, both point to project managed.lua"
+    );
+    assert_eq!(
+        restored_loaded["sha"],
+        json!(fl::sha256_file(&managed_path))
+    );
+
+    cpc::destroy_clean(&mut session, &rid)
+        .await
+        .map_err(std::io::Error::other)?;
+    session.close().await;
+    assert!(fl::sandbox_dirs_under(&lab.root).is_empty());
+    assert_eq!(
+        fl::sha256_file(&origin.join(".nvim-forge.json")),
+        origin_sha,
+        "origin old sample untouched"
+    );
+
+    fl::record_j_evidence(
+        "J14",
+        "old-basic-50def55-upgrade",
+        &json!({
+            "source_commit": commit_sha,
+            "origin_module_loaded_from_extracted_src": true,
+            "origin_had_no_variant_or_managed_toml": true,
+            "preview_zero_diff": true,
+            "user_toml_preserved_bytes": true,
+            "user_init_preserved_bytes": true,
+            "user_readme_preserved_and_listed_migration_difference": true,
+            "second_init_idempotent": true,
+            "native_test_all_passed": true,
+            "custom_editor_trigger_used": true,
+            "clean_auto_trigger_delta": 1,
+            "loaded_cockpit_path": clean_cockpit_src["path"],
+            "cleanup_verified_external": true,
+        }),
+    );
+    fl::record_j_evidence(
+        "J14-J15",
+        "upgraded-project-same-name-interference-joint",
+        &json!({
+            "interference_rejected": true,
+            "interference_error": interference_err.chars().take(400).collect::<String>(),
+            "zero_experiment_or_sandbox_dir_left_after_rejection": true,
+            "user_config_bytes_unchanged": true,
+            "restored_starts_with_same_trigger_count": true,
+            "clean_loaded_path": clean_loaded["canonical"],
+            "restored_loaded_path": restored_loaded["canonical"],
+            "loaded_paths_identical_across_clean_and_restored": true,
+            "cleanup_verified_external": true,
+        }),
+    );
     Ok(())
 }

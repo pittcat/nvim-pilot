@@ -374,3 +374,461 @@ fn installed_resources_let_a_copied_binary_run_forge_outside_the_repo() {
     assert_eq!(parsed["schema_version"], "nvim-forge/v1");
     assert_eq!(parsed["command"], "templates");
 }
+
+use serde_json::json;
+
+mod common;
+use common::cockpit as cpc;
+use common::forge_lab as fl;
+
+async fn plan_managed_raw(
+    session: &mut common::McpSession,
+    project: &Path,
+) -> Result<Value, String> {
+    cpc::debug_sandbox(
+        session,
+        serde_json::json!({
+            "action": "plan", "mode": "custom", "plugin_source": "link",
+            "ui_backend": "persistent",
+            "managed": { "target": project }, "confirm_trusted": true,
+            "allow_network": false,
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn j15_fresh_installed_bundle_missing_rx_preflight_block_and_pointer_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lab = fl::ForgeLab::new()?;
+    let project = lab
+        .generate_basic(&lab.root.join("host"), "j15-res.nvim", &[])
+        .await?;
+    let ns = fl::project_namespace(&project, "j15-res.nvim").map_err(std::io::Error::other)?;
+
+    let pack_dir = lab.root.join("packed-bundle");
+    let packed = pack(&pack_dir, &lab.data_home);
+    assert_eq!(packed["status"], json!("ok"), "{packed}");
+    let installed = run_ok(
+        &[
+            "resources".into(),
+            "install".into(),
+            "--from".into(),
+            pack_dir.to_string_lossy().into_owned(),
+            "--json".into(),
+        ],
+        &lab.data_home,
+    );
+    assert_eq!(installed["status"], json!("ok"), "{installed}");
+    let base = resources_base(&lab.data_home);
+    let bundle_root = base.join(version());
+    assert!(
+        bundle_root
+            .join("lua/nvim-pilot/cockpit/init.lua")
+            .is_file()
+    );
+    assert!(base.join(CURRENT_FILE).is_file());
+    let bundle_has_lux = bundle_root.join(".lux/5.1").exists();
+
+    let mut session = lab.start_mcp(Some(&lab.root)).await?;
+    let plan_installed = plan_managed_raw(&mut session, &project)
+        .await
+        .map_err(std::io::Error::other)?;
+    let pm = &plan_installed["data"]["plan"]["managed"];
+    assert_eq!(
+        pm["resource"]["kind"],
+        json!("installed"),
+        "installed bundle selected over checkout: {pm}"
+    );
+    assert_eq!(
+        pm["preflight_ok"],
+        json!(false),
+        "fresh installed bundle lacks bundled/synced rxlua: {pm}"
+    );
+    let preflight_errors: Vec<String> = pm["preflight_errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap_or("").to_string())
+        .collect();
+    assert!(
+        preflight_errors.iter().any(|e| e.contains("rxlua")),
+        "{preflight_errors:?}"
+    );
+
+    // Create must fail preflight without leaving experiment or sandbox dir.
+    let digest = plan_installed["data"]["plan"]["trust_digest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let create_failed = cpc::debug_sandbox(
+        &mut session,
+        serde_json::json!({
+            "action": "create", "mode": "custom", "plugin_source": "link",
+            "ui_backend": "persistent", "managed": { "target": project },
+            "confirm_trusted": true, "trust_digest": digest, "allow_network": false,
+        }),
+    )
+    .await;
+    assert!(
+        create_failed.is_err(),
+        "create must fail preflight on fresh installed bundle: {create_failed:?}"
+    );
+    assert!(
+        cpc::list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty()
+    );
+    assert!(
+        fl::sandbox_dirs_under(&lab.root).is_empty(),
+        "preflight failure must not leave sandbox dirs"
+    );
+
+    // Also check Pilot CLI dev --managed preflight failure reason on stderr.
+    let (cli_ok, _, raw) = lab
+        .run_pilot(
+            &[
+                "dev".into(),
+                "--managed".into(),
+                "--project".into(),
+                project.to_string_lossy().into_owned(),
+                "--json".into(),
+            ],
+            &project,
+        )
+        .await?;
+    assert!(
+        !cli_ok,
+        "CLI dev --managed must also fail preflight on fresh installed bundle"
+    );
+    assert!(
+        raw.contains("managed dev preflight failed") && raw.contains("rxlua"),
+        "{raw}"
+    );
+
+    // Remove pointer -> falls back to compliant source checkout and starts, loading rx & Cockpit from checkout.
+    let pointer_path = base.join(CURRENT_FILE);
+    let pointer_backup = base.join("current.json.j15-backup");
+    fs::rename(&pointer_path, &pointer_backup)?;
+    let plan_checkout = plan_managed_raw(&mut session, &project)
+        .await
+        .map_err(std::io::Error::other)?;
+    let pm2 = &plan_checkout["data"]["plan"]["managed"];
+    assert_eq!(
+        pm2["resource"]["kind"],
+        json!("source"),
+        "pointer removal must fall back to source checkout: {pm2}"
+    );
+    assert_eq!(pm2["preflight_ok"], json!(true), "{pm2}");
+
+    let created = cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))
+        .await
+        .map_err(std::io::Error::other)?;
+    let id = cpc::experiment_id(&created).map_err(std::io::Error::other)?;
+    let pid = cpc::experiment_pid(&created).map_err(std::io::Error::other)?;
+    let cock_src = cpc::lua_eval(&mut session, &id, "return (function() local s = debug.getinfo(require('nvim-pilot.cockpit').setup, 'S').source:gsub('^@',''); return vim.fn.fnamemodify(s, ':p') end)()").await.map_err(std::io::Error::other)?;
+    let rx_path = cpc::lua_eval(
+        &mut session,
+        &id,
+        "return package.searchpath('rx', package.path)",
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let repo_root = fl::repo_root().canonicalize()?;
+    assert!(
+        cock_src
+            .as_str()
+            .unwrap()
+            .starts_with(repo_root.to_string_lossy().as_ref()),
+        "Cockpit loaded from source checkout: {cock_src}"
+    );
+    assert!(
+        rx_path
+            .as_str()
+            .unwrap()
+            .starts_with(repo_root.to_string_lossy().as_ref())
+            && rx_path.as_str().unwrap().contains(".lux/5.1"),
+        "rx loaded from source checkout .lux: {rx_path}"
+    );
+    cpc::destroy_clean(&mut session, &id)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert!(!fl::process_alive(pid));
+    session.close().await;
+
+    // Restore pointer -> fresh installed bundle blocks again deterministically (source dependency proven).
+    fs::rename(&pointer_backup, &pointer_path)?;
+    let mut session2 = lab.start_mcp(Some(&lab.root)).await?;
+    let plan_again = plan_managed_raw(&mut session2, &project)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        plan_again["data"]["plan"]["managed"]["preflight_ok"],
+        json!(false),
+        "restoring pointer re-selects bundle without rx -> same failure"
+    );
+    session2.close().await;
+
+    fl::record_j_evidence(
+        "J15",
+        "fresh-installed-bundle-rx-and-pointer-fallback",
+        &json!({
+            "pack_contains_lux_tree": bundle_has_lux,
+            "fresh_installed_bundle_selected_kind": pm["resource"]["kind"],
+            "fresh_installed_bundle_preflight_ok": false,
+            "preflight_error_contains_rxlua": true,
+            "cli_preflight_error": "managed dev preflight failed: ... rxlua ...",
+            "zero_experiment_or_sandbox_dir_after_preflight_rejection": true,
+            "pointer_removed_fallback_kind": pm2["resource"]["kind"],
+            "fallback_loaded_cockpit_from_checkout": true,
+            "fallback_loaded_rx_from_checkout_lux": true,
+            "pointer_restored_blocks_again": true,
+            "classification": "product defect: pack/install do not include or sync rxlua into bundle .lux; valid-layout bundle without rx preempts working source checkout instead of falling back",
+            "cleanup_verified_external": true,
+            "target_ns": ns,
+        }),
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn j15_resource_version_manifest_corruption_rx_candidates_and_loaded_sources()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lab = fl::ForgeLab::new()?;
+    let project = lab
+        .generate_basic(&lab.root.join("host"), "j15-ver.nvim", &[])
+        .await?;
+    let pack_dir = lab.root.join("packed-ver");
+    pack(&pack_dir, &lab.data_home);
+    run_ok(
+        &[
+            "resources".into(),
+            "install".into(),
+            "--from".into(),
+            pack_dir.to_string_lossy().into_owned(),
+            "--json".into(),
+        ],
+        &lab.data_home,
+    );
+    let base = resources_base(&lab.data_home);
+    let bundle_root = base.join(version());
+    let manifest_path = bundle_root.join(MANIFEST_FILE);
+    let orig_manifest_bytes = fs::read(&manifest_path)?;
+
+    let mut session = lab.start_mcp(Some(&lab.root)).await?;
+
+    // (A) Installed bundle manifest version mismatch -> hard rejection (no fallback to checkout).
+    let mut m: Value = serde_json::from_slice(&orig_manifest_bytes)?;
+    m["version"] = json!("9.9.9-mismatch");
+    fs::write(&manifest_path, serde_json::to_vec_pretty(&m)?)?;
+    let ver_err = plan_managed_raw(&mut session, &project)
+        .await
+        .expect_err("installed version mismatch must reject");
+    assert!(
+        ver_err
+            .contains("installed resource version 9.9.9-mismatch does not match this nvim-pilot"),
+        "{ver_err}"
+    );
+    assert!(
+        cpc::list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty()
+    );
+    fs::write(&manifest_path, &orig_manifest_bytes)?;
+
+    // (B) Corrupt manifest JSON -> rejected by bundle_identity (invalid_manifest), no silent fallback.
+    fs::write(&manifest_path, b"{not valid json")?;
+    let corrupt_err = plan_managed_raw(&mut session, &project)
+        .await
+        .expect_err("corrupt manifest must reject");
+    assert!(
+        corrupt_err.contains("manifest")
+            || corrupt_err.contains("identify managed runtime resources"),
+        "{corrupt_err}"
+    );
+    assert!(
+        cpc::list_experiments(&mut session)
+            .await
+            .map_err(std::io::Error::other)?
+            .is_empty()
+    );
+    fs::write(&manifest_path, &orig_manifest_bytes)?;
+
+    // (C) Supply rxlua inside private installed bundle .lux -> installed bundle becomes runnable and actually loads from bundle.
+    let repo_lux = fl::repo_root().join(".lux/5.1");
+    let real_rx_entry = fs::read_dir(&repo_lux)?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .contains("rxlua@")
+        })
+        .expect("repo .lux has rxlua dir");
+    let real_rx_name = real_rx_entry
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let bundle_lux_dir = bundle_root.join(".lux/5.1");
+    fs::create_dir_all(&bundle_lux_dir)?;
+    fl::copy_tree(&real_rx_entry, &bundle_lux_dir.join(&real_rx_name))
+        .map_err(std::io::Error::other)?;
+
+    let created_bundle =
+        cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+    assert_eq!(
+        created_bundle["data"]["managed"]["resource"]["kind"],
+        json!("installed")
+    );
+    let bid = cpc::experiment_id(&created_bundle).map_err(std::io::Error::other)?;
+    let cock_src_bundle = cpc::lua_eval(&mut session, &bid, "return (function() local s = debug.getinfo(require('nvim-pilot.cockpit').setup, 'S').source:gsub('^@',''); return vim.fn.fnamemodify(s, ':p') end)()").await.map_err(std::io::Error::other)?;
+    let rx_path_bundle = cpc::lua_eval(
+        &mut session,
+        &bid,
+        "return package.searchpath('rx', package.path)",
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let cock_bundle_canon = PathBuf::from(cock_src_bundle.as_str().unwrap()).canonicalize()?;
+    assert!(
+        cock_bundle_canon.starts_with(bundle_root.canonicalize()?),
+        "Cockpit must load from installed bundle: {cock_src_bundle}"
+    );
+    let rx_bundle_canon = PathBuf::from(rx_path_bundle.as_str().unwrap()).canonicalize()?;
+    assert!(
+        rx_bundle_canon.starts_with(bundle_root.canonicalize()?),
+        "rx must load from bundle .lux: {rx_path_bundle}"
+    );
+    cpc::destroy_clean(
+        &mut session,
+        &cpc::experiment_id(&created_bundle).map_err(std::io::Error::other)?,
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+
+    // (C2) Bundle layout corruption (missing cockpit init.lua) with pointer active -> falls back to source checkout.
+    let cockpit_init_in_bundle = bundle_root.join("lua/nvim-pilot/cockpit/init.lua");
+    let cockpit_init_backup = lab.root.join("cockpit-init-layout-backup.lua");
+    fs::rename(&cockpit_init_in_bundle, &cockpit_init_backup)?;
+    let plan_layout_broken = plan_managed_raw(&mut session, &project)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(
+        plan_layout_broken["data"]["plan"]["managed"]["resource"]["kind"],
+        json!("source"),
+        "layout-corrupt installed bundle must fall back to source checkout"
+    );
+    assert_eq!(
+        plan_layout_broken["data"]["plan"]["managed"]["preflight_ok"],
+        json!(true)
+    );
+    fs::rename(&cockpit_init_backup, &cockpit_init_in_bundle)?;
+    assert!(cockpit_init_in_bundle.is_file(), "layout file restored");
+
+    // (D) Add a second rx candidate dir that sorts FIRST alphabetically with version-looking name 0.0.1:
+    // find_rx_lua_source sorts directory paths lexicographically and never checks rx version.
+    let fake_rx_name = "0000-zfake-rxlua@0.0.1".to_string();
+    let fake_rx_root = bundle_lux_dir.join(&fake_rx_name);
+    fl::copy_tree(&real_rx_entry, &fake_rx_root).map_err(std::io::Error::other)?;
+    let fake_rx_lua = fake_rx_root.join("src/rx.lua");
+    fs::write(
+        &fake_rx_lua,
+        format!(
+            "{}\n-- j15 candidate marker 0.0.1\n",
+            fs::read_to_string(&fake_rx_lua)?
+        ),
+    )?;
+    let fake_sha = fl::sha256_file(&fake_rx_lua);
+
+    // Assert expected candidate by independent lexicographic sort of all candidate src/rx.lua files.
+    let mut candidates: Vec<PathBuf> = fs::read_dir(&bundle_lux_dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .contains("rxlua@")
+                && p.join("src/rx.lua").is_file()
+        })
+        .collect();
+    candidates.sort();
+    assert_eq!(
+        candidates.first().unwrap(),
+        &fake_rx_root,
+        "fake candidate must sort first"
+    );
+
+    let created_two_rx =
+        cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+    let tid = cpc::experiment_id(&created_two_rx).map_err(std::io::Error::other)?;
+    let rx_selected = cpc::lua_eval(
+        &mut session,
+        &tid,
+        "return package.searchpath('rx', package.path)",
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let rx_selected_canon = PathBuf::from(rx_selected.as_str().unwrap()).canonicalize()?;
+    assert_eq!(
+        rx_selected_canon,
+        fake_rx_lua.canonicalize()?,
+        "lexicographically first candidate must be loaded"
+    );
+    let loaded_rx_sha = cpc::lua_eval(&mut session, &tid, &format!("return (function() local p = {}; local f = io.open(p, 'rb'); local b = f:read('*a'); f:close(); return vim.fn.sha256(b) end)()", fl::lua_string(&fake_rx_lua.canonicalize()?.to_string_lossy()))).await.map_err(std::io::Error::other)?;
+    assert_eq!(loaded_rx_sha, json!(fake_sha));
+    cpc::destroy_clean(&mut session, &tid)
+        .await
+        .map_err(std::io::Error::other)?;
+
+    // Remove the extra 0.0.1 candidate -> returns to real locked candidate (no leftover interference).
+    fs::remove_dir_all(&fake_rx_root)?;
+    let created_clean_rx =
+        cpc::plan_and_create_managed(&mut session, &project, serde_json::json!({}))
+            .await
+            .map_err(std::io::Error::other)?;
+    let cid = cpc::experiment_id(&created_clean_rx).map_err(std::io::Error::other)?;
+    let rx_restored = cpc::lua_eval(
+        &mut session,
+        &cid,
+        "return package.searchpath('rx', package.path)",
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    assert!(
+        rx_restored.as_str().unwrap().contains(&real_rx_name),
+        "removing extra candidate restores original rx source: {rx_restored}"
+    );
+    cpc::destroy_clean(&mut session, &cid)
+        .await
+        .map_err(std::io::Error::other)?;
+    session.close().await;
+
+    assert!(fl::sandbox_dirs_under(&lab.root).is_empty());
+    fl::record_j_evidence(
+        "J15",
+        "resource-version-corruption-and-rx-selection",
+        &json!({
+            "version_mismatch_rejected_without_fallback": true,
+            "version_mismatch_error_fragment": "installed resource version 9.9.9-mismatch does not match this nvim-pilot",
+            "corrupt_manifest_rejected_without_fallback": true,
+            "with_bundled_rx_installed_bundle_loads_cockpit_and_rx_from_bundle": true,
+            "multiple_rx_candidates_selected_by_lexicographic_dir_sort": true,
+            "selected_rx_dir": fake_rx_name,
+            "selected_rx_file_sha_matches_marker_copy": true,
+            "rx_version_constraint_not_checked_behavior_recorded_only": true,
+            "removing_extra_candidate_restores_original_rx": true,
+            "layout_corruption_fallback_to_source_checkout_verified": true,
+            "cleanup_verified_external": true,
+        }),
+    );
+    Ok(())
+}

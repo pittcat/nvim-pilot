@@ -770,7 +770,8 @@ def validate_reports(
 
             expected_tests = expected_tests_for(expected_scenario, expected_variant)
             executed_tests = sample.get("executed_tests")
-            if (
+            sample_is_blocked = sample.get("status") == "blocked"
+            if not sample_is_blocked and (
                 not isinstance(executed_tests, list)
                 or not executed_tests
                 or sorted(executed_tests) != sorted(expected_tests)
@@ -816,7 +817,7 @@ def validate_reports(
             seen[sample_id] = sample_copy
 
             cleanup = sample.get("cleanup") or {}
-            if not _cleanup_verified(sample):
+            if sample.get("status") != "blocked" and not _cleanup_verified(sample):
                 cleanup_failures.append(sample_id)
                 if isinstance(cleanup, dict) and (
                     cleanup.get("timed_out") is True

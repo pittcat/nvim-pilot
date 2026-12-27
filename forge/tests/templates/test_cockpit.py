@@ -331,7 +331,15 @@ def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow
             shutil.rmtree(morph)
             assert smoke.returncode == 0, smoke.stdout + smoke.stderr
             assert "smoke: ok" in smoke.stdout + smoke.stderr
-            detail = f"native smoke with morph.nvim v0.2.4@{sha[:12]}"
+            agents_text = (project / "AGENTS.md").read_text(encoding="utf-8")
+            assert "verify_install: skipped" in agents_text
+            assert "luarocks_publishable: false" in agents_text
+            lux_text = (project / "lux.toml").read_text(encoding="utf-8")
+            assert 'git = "github:jrop/morph.nvim"' in lux_text
+            detail = (
+                f"native smoke with morph.nvim v0.2.4@{sha[:12]}; "
+                "Git-only boundary: verify_install skipped, luarocks_publishable false"
+            )
         else:
             smoke = _run_nvim_smoke(project, dict(config.env))
             assert smoke.returncode == 0, smoke.stdout + smoke.stderr
@@ -365,9 +373,49 @@ def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow
             assert '"type":"chunk"' in mock.stdout and '"type":"done"' in mock.stdout
             detail += " + mock agent stream"
         elif template_id == "rpc":
-            client_text = (project / "lua" / f"{template_id}_demo" / "client.lua").read_text()
-            assert "cancel" in client_text.lower()
-            detail += " + rpc cancel surface"
+            ns = f"{template_id}_demo"
+            cancel_script = f"""local client_mod = require('{ns}.client')
+local client = client_mod.new({{
+  argv = {{ vim.v.progpath, '--headless', '-u', 'NONE', '-l', 'scripts/mock_rpc_server.lua' }},
+  timeout_ms = 2000,
+}})
+local done, cerr = false, nil
+local id = client:request('slow', {{ ms = 400 }}, {{
+  timeout_ms = 2000,
+  callback = function(e)
+    cerr = e
+    done = true
+  end,
+}})
+vim.wait(25, function() return false end)
+assert(client:cancel(id, 'test cancel') == true)
+assert(vim.wait(800, function() return done end, 10) == true)
+assert(cerr ~= nil and cerr.code == client_mod.ERRORS.CANCELLED, vim.inspect(cerr))
+client:shutdown()
+vim.wait(1500, function() return client:is_exited() end, 10)
+io.stdout:write('RPC_CANCEL_OK\\n')
+"""
+            cancel_file = project / "rpc_cancel_check.lua"
+            cancel_file.write_text(cancel_script, encoding="utf-8")
+            rc = subprocess.run(
+                [
+                    _require("nvim"),
+                    "--headless",
+                    "-u",
+                    str(project / "tests" / "minimal_init.lua"),
+                    "-l",
+                    str(cancel_file),
+                ],
+                cwd=project,
+                env=config.env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            cancel_file.unlink()
+            assert rc.returncode == 0 and "RPC_CANCEL_OK" in rc.stdout, rc.stdout + rc.stderr
+            detail += " + rpc slow request cancel callback CANCELLED"
 
         capability_rows.append(
             {

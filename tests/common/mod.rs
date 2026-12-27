@@ -268,6 +268,28 @@ impl McpSession {
         }
     }
 
+    /// Read responses until the response with `id` arrives and discard its body
+    /// (transport-level response loss simulation after server delivery).
+    pub async fn drop_response_for(&mut self, id: u64) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(format!("timeout dropping response for id {id}"));
+            }
+            let line = tokio::time::timeout(remaining, self.lines.next_line())
+                .await
+                .map_err(|_| format!("timeout dropping response for id {id}"))?
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "server closed while dropping response".to_string())?;
+            let value: serde_json::Value =
+                serde_json::from_str(&line).map_err(|e| e.to_string())?;
+            if value.get("id").and_then(|v| v.as_u64()) == Some(id) {
+                return Ok(());
+            }
+        }
+    }
+
     pub async fn call_raw(
         &mut self,
         name: &str,
