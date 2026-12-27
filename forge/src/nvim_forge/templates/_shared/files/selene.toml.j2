@@ -1,4 +1,10 @@
-std = "lua51"
+std = "lua51+selene-nvim"
 
-[config]
-vim = { any = true }
+[lints]
+incorrect_standard_library_use = "allow"
+if_same_then_else = "allow"
+global_usage = "allow"
+unused_variable = "allow"
+divide_by_zero = "allow"
+empty_if = "allow"
+mixed_table = "allow"

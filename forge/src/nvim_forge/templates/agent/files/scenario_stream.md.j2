@@ -84,6 +84,14 @@ session cleanly.
   expected and actual values, the condition and the timeout used.
 - Never convert a timeout or an unobserved step into a pass.
 
+## Chaos criteria
+
+This scenario is the normal baseline (`AGENT-BASE-1`). Cross-session
+contamination, late chunks, duplicate completion events, barrier use and
+subscription/resource checks live in `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json`; use `tests/support/barrier_transport.lua` for
+deterministic event ordering and keep real keys/screen evidence separate.
+
 ## Exit and cleanup
 
 1. Close the UI with the real key `q` when it is open, then exit Neovim

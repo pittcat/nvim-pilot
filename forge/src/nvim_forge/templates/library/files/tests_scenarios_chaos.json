@@ -1,0 +1,109 @@
+{
+  "schema_version": "1",
+  "template": "library",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "LIB-BASE-1",
+    "description": "Pure Lua API deterministic outputs and standalone Lua spec pass",
+    "cases": [
+      {
+        "file": "tests/unit/test_library.lua",
+        "name": "exports deterministic API"
+      },
+      {
+        "file": "tests/unit/test_library.lua",
+        "name": "normalize_text handles options deterministically"
+      }
+    ],
+    "evidence": "tests/unit/test_library.lua + tests/pure_lua_spec.lua"
+  },
+  "layers": {
+    "UI": {
+      "status": "not_applicable",
+      "basis": "pure Lua library template has no UI or editor surface"
+    },
+    "交互": {
+      "status": "not_applicable",
+      "basis": "library template has no editor entry point, user command or key interaction"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "LIB-STATE-1",
+      "criteria": "重复运算结果一致，输入表不变",
+      "assertions": [
+        "normalize_text/clamp repeated calls return identical values",
+        "chunk preserves input array and returned chunks are independent",
+        "empty input, non-finite numbers and five-item split-rejoin preserve the tail"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "normalize_text handles options deterministically"
+        },
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "clamp validates boundaries"
+        },
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "normalize_text handles empty and boundary whitespace deterministically"
+        },
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "chunk returns independent tables, preserves tail and validates input"
+        }
+      ],
+      "evidence": "tests/unit/test_library.lua + tests/pure_lua_spec.lua"
+    },
+    "协议": {
+      "status": "not_applicable",
+      "basis": "library template has no transport channel, framing or request protocol"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "LIB-LIFE-1",
+      "criteria": "重新加载模块后同输入同输出",
+      "assertions": [
+        "after clearing package.loaded, require returns identical normalize/chunk/clamp results"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "reloading the module gives identical outputs for identical inputs"
+        }
+      ],
+      "evidence": "tests/unit/test_library.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "LIB-RES-1",
+      "criteria": "多轮分块后不长期持有已释放输入",
+      "assertions": [
+        "weak reference table reports released input tables are collectable after multiple chunk rounds"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "chunk does not retain released input tables across rounds"
+        }
+      ],
+      "evidence": "tests/unit/test_library.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "LIB-ENV-1",
+      "criteria": "无 vim 全局的 Lua 5.1/LuaJIT 仍可运行",
+      "assertions": [
+        "module runs clamp/normalize/chunk in a headless Neovim process with vim global set to nil",
+        "standalone pure Lua spec runs without using the vim global"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_library.lua",
+          "name": "module runs without a vim global in a standalone Lua process"
+        }
+      ],
+      "evidence": "tests/unit/test_library.lua + tests/pure_lua_spec.lua"
+    }
+  }
+}

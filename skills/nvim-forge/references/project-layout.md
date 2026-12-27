@@ -12,7 +12,7 @@ project/
   lua/<namespace>/...          # plugin/library implementation
   plugin/<namespace>.lua       # lightweight entry (not for library)
   tests/unit|integration|ui/   # mini.test suites; tests/smoke.lua; tests/minimal_init.lua
-  tests/scenarios/*.md         # tui: panel.md; agent: stream.md (repeatable terminal scenarios)
+  tests/scenarios/*.md         # all six: chaos.md; tui: + panel.md; agent: + stream.md
   scripts/test.lua             # native mini.test runner + JSON report
   scripts/dev.lua              # isolated dev launcher
   doc/<namespace>.txt          # Neovim help
@@ -40,9 +40,9 @@ project/
   client skill/trust directories. See `references/composition.md` §4.
 - Every template's `.agents/rules/testing.md` and `.agents/rules/debugging.md`
   explain native tests, isolated reproduction and when to replay a project
-  scenario. `tui` links `tests/scenarios/panel.md` (and ships chaos criteria
-  files) and `agent` links `tests/scenarios/stream.md`; other templates have no
-  `tests/scenarios/` directory. Interactive checks and MCP are optional; neither
+  scenario. All six link `tests/scenarios/chaos.md`/`chaos.json` and also
+  `panel.md` (`tui`) or `stream.md` (`agent`). Interactive checks and MCP are
+  optional; neither
   adds a package to `lux.toml` or plugin runtime code, and no optional tool is
   required for native workflows.
 - Generated scenario files are Markdown for humans and agents, not native test

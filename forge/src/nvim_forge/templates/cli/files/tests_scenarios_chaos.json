@@ -1,0 +1,156 @@
+{
+  "schema_version": "1",
+  "template": "cli",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "CLI-BASE-1",
+    "description": "Demo query roundtrip passes and process exits",
+    "cases": [
+      {
+        "file": "tests/integration/test_cli.lua",
+        "name": "AE1: spaces, quotes, shell metacharacters and Chinese roundtrip without shell execution"
+      }
+    ],
+    "evidence": "tests/integration/test_cli.lua + tests/smoke.lua + scripts/mock_cli.lua"
+  },
+  "layers": {
+    "UI": {
+      "status": "applicable",
+      "scenario_id": "CLI-UI-1",
+      "criteria": "成功与错误提示符合本次结果",
+      "assertions": [
+        "success notification equals result text at INFO level",
+        "error notification is WARN, includes project prefix and does not leak raw bad stdout"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "notifications match success result and error state"
+        }
+      ],
+      "evidence": "tests/integration/test_cli.lua"
+    },
+    "交互": {
+      "status": "applicable",
+      "scenario_id": "CLI-INT-1",
+      "criteria": "启动、用 ! 取消、再启动能完成",
+      "assertions": [
+        "command starts child, bang cancels with OS-level pid exit, next command succeeds"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "command bang cancels a running command and the next run completes"
+        }
+      ],
+      "evidence": "tests/integration/test_cli.lua"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "CLI-STATE-1",
+      "criteria": "旧任务结束不覆盖新结果",
+      "assertions": [
+        "late old callbacks after teardown/restart cannot overwrite new result or status",
+        "teardown/reload keeps new command result unchanged"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "late old callbacks after teardown and restart cannot overwrite new result"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "AE3: teardown and module reload leave new command results unchanged"
+        }
+      ],
+      "evidence": "tests/unit/test_runner.lua + tests/integration/test_cli.lua"
+    },
+    "协议": {
+      "status": "applicable",
+      "scenario_id": "CLI-PROTO-1",
+      "criteria": "参数保持单项，坏 JSON 与错误字段类型被拒绝",
+      "assertions": [
+        "argv entries stay separate single items including spaces and metacharacters",
+        "bad JSON and wrong text field classify as invalid_output, later normal request succeeds"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "argv is passed directly without shell joining and busy rejects overlap"
+        },
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "invalid output variants map to invalid_output and stderr on success is noted"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "exit code, signal, empty, bad JSON and wrong field classify distinctly"
+        }
+      ],
+      "evidence": "tests/unit/test_runner.lua + tests/integration/test_cli.lua"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "CLI-LIFE-1",
+      "criteria": "运行中 teardown 后可再次运行",
+      "assertions": [
+        "active child is reaped on teardown/reconfigure and new run succeeds"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "AE3: teardown and module reload leave new command results unchanged"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "command bang cancels a running command and the next run completes"
+        }
+      ],
+      "evidence": "tests/integration/test_cli.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "CLI-RES-1",
+      "criteria": "取消和退出后直接子进程与计时器释放",
+      "assertions": [
+        "completed/cancelled/spawn-failed tasks clear timers and active slot",
+        "cancel/timeout reaps OS-level direct child pid; VimLeavePre also cleans child"
+      ],
+      "cases": [
+        {
+          "file": "tests/unit/test_runner.lua",
+          "name": "completed, cancelled and spawn-failed tasks release timers and active slot"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "real timeout, manual cancel and busy behavior clean up direct child processes"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "VimLeavePre on editor exit kills direct child process"
+        }
+      ],
+      "evidence": "tests/unit/test_runner.lua + tests/integration/test_cli.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "CLI-ENV-1",
+      "criteria": "可执行文件缺失后恢复配置可重试",
+      "assertions": [
+        "missing executable reports spawn_error without fallback",
+        "restored valid configuration succeeds on retry"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "missing executable error recovers after restoring configuration"
+        },
+        {
+          "file": "tests/integration/test_cli.lua",
+          "name": "AE2: missing executable fails health check and start without demo fallback"
+        }
+      ],
+      "evidence": "tests/integration/test_cli.lua"
+    }
+  }
+}

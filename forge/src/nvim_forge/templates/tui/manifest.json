@@ -81,6 +81,11 @@
       "role": "config"
     },
     {
+      "source": "shared/files/selene_std.yml.j2",
+      "output": "selene-nvim.yml",
+      "role": "config"
+    },
+    {
       "source": "files/readme.md.j2",
       "output": "README.md",
       "role": "engineering"

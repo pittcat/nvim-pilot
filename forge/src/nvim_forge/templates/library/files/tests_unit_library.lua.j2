@@ -118,12 +118,11 @@ end
 T["module runs without a vim global in a standalone Lua process"] = function()
   local root = vim.fn.getcwd()
   local script_path = vim.fn.tempname() .. ".lua"
+  local module_path = root .. "/lua/" .. namespace .. "/init.lua"
   local script = table.concat({
+    "local module_path = " .. string.format("%q", module_path),
     "vim = nil",
-    "package.path = "
-      .. string.format("%q", root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;")
-      .. " .. package.path",
-    "local lib = require(" .. string.format("%q", namespace) .. ")",
+    "local lib = assert(loadfile(module_path))()",
     "assert(lib.clamp(9, 0, 5) == 5)",
     "assert(lib.normalize_text('  A   B  ', { collapse_whitespace = true, lower = true }) == 'a b')",
     "local joined = {}",

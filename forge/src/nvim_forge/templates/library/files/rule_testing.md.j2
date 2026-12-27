@@ -35,6 +35,16 @@ Exit codes from `scripts/test.lua`: `0` pass, `1` failure/empty, `2` bad args,
   Lua 5.1 runtime and Neovim LuaJIT.
 - Smoke: module loads via runtimepath and basic API behavior.
 
+## Chaos criteria and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer links scenario ID, assertions,
+  collected cases and evidence; UI/交互/协议 are `not_applicable` with basis).
+- Normal baseline and test data: `tests/pure_lua_spec.lua`,
+  `tests/unit/test_library.lua`, `tests/smoke.lua`. Core assertions run in a
+  standalone Lua 5.1/LuaJIT process without a `vim` global; Neovim host cases
+  stay in mini.test. No network or optional tool is required.
+
 ## Rules
 
 - Tests must assert real observable results (return values and error

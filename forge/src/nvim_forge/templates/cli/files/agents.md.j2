@@ -27,6 +27,8 @@ idempotent teardown on reconfigure/unload. It targets Neovim >= {{ min_nvim }}
 | `scripts/mock_cli.lua` | Deterministic one-shot example CLI (template marker file) |
 | `tests/unit/test_runner.lua` | Unit tests with injected fake `vim.system` and real timers |
 | `tests/integration/test_cli.lua` | Real subprocess integration, cleanup and OS-level exit tests |
+| `tests/scenarios/chaos.md` | Seven-layer chaos criteria, expected results and observation rules |
+| `tests/scenarios/chaos.json` | Machine-readable seven-layer matrix linking scenario IDs, assertions and native cases |
 | `scripts/test.lua` | mini.test runner with JSON report |
 | `doc/{{ namespace }}.txt` | Neovim help |
 | `lux.toml`, `lux.lock` | Lux manifest/lockfile |

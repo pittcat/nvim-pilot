@@ -75,6 +75,11 @@
       "role": "config"
     },
     {
+      "source": "shared/files/selene_std.yml.j2",
+      "output": "selene-nvim.yml",
+      "role": "config"
+    },
+    {
       "source": "files/readme.md.j2",
       "output": "README.md",
       "role": "engineering"
@@ -202,6 +207,16 @@
     {
       "source": "shared/files/scripts_verify_managers.lua.j2",
       "output": "scripts/verify/managers.lua",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_scenarios_chaos.md.j2",
+      "output": "tests/scenarios/chaos.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_scenarios_chaos.json",
+      "output": "tests/scenarios/chaos.json",
       "role": "engineering"
     },
     {

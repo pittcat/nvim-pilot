@@ -1,0 +1,133 @@
+{
+  "schema_version": "1",
+  "template": "basic",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "BASIC-BASE-1",
+    "description": "Command notification shows project name and configured prefix once",
+    "cases": [
+      {
+        "file": "tests/integration/test_plugin.lua",
+        "name": "command lazily requires the module and notifies status"
+      }
+    ],
+    "evidence": "tests/integration/test_plugin.lua + tests/smoke.lua"
+  },
+  "layers": {
+    "UI": {
+      "status": "applicable",
+      "scenario_id": "BASIC-UI-1",
+      "criteria": "通知显示最新 prefix",
+      "assertions": [
+        "valid setup then invalid options leaves notification prefix at latest valid value",
+        "command notification is sent once per command call"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "valid setup then invalid options keeps config and notification prefix"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua"
+    },
+    "交互": {
+      "status": "applicable",
+      "scenario_id": "BASIC-INT-1",
+      "criteria": "连续执行命令，每次只通知一次",
+      "assertions": [
+        "three consecutive commands plus two reloaded commands each notify exactly once"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "consecutive commands notify once each and reload keeps one command"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "BASIC-STATE-1",
+      "criteria": "修改 status 副本不改变实际配置",
+      "assertions": [
+        "mutating returned status().config leaves actual config unchanged"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "status configuration copy cannot mutate the actual config"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua"
+    },
+    "协议": {
+      "status": "not_applicable",
+      "basis": "basic template has no transport channel; commands and status are synchronous in-process state"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "BASIC-LIFE-1",
+      "criteria": "首次隐式初始化、重复 setup、重载后命令仍可用",
+      "assertions": [
+        "command lazily initializes module on first use",
+        "repeated setup validates and remains idempotent",
+        "module cache clear and plugin entry reload keep one working command"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "command lazily requires the module and notifies status"
+        },
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "setup validates options and is idempotent"
+        },
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "consecutive commands notify once each and reload keeps one command"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "BASIC-RES-1",
+      "criteria": "重载不累积命令或监听",
+      "assertions": [
+        "reload keeps exactly one command registration",
+        "autocommand count before and after reload is equal"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "consecutive commands notify once each and reload keeps one command"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "BASIC-ENV-1",
+      "criteria": "未知字段和错误类型不破坏旧配置",
+      "assertions": [
+        "wrong value type and unknown field leave previous prefix and enabled value intact",
+        "unit validation rejects unknown options and wrong types"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_plugin.lua",
+          "name": "valid setup then invalid options keeps config and notification prefix"
+        },
+        {
+          "file": "tests/unit/test_config.lua",
+          "name": "rejects unknown options"
+        },
+        {
+          "file": "tests/unit/test_config.lua",
+          "name": "rejects wrong value types"
+        }
+      ],
+      "evidence": "tests/integration/test_plugin.lua + tests/unit/test_config.lua"
+    }
+  }
+}

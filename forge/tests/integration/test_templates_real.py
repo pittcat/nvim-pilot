@@ -175,40 +175,45 @@ def _verify_contract(
     assert "tests/scenarios/" not in (project / "scripts" / "test.lua").read_text(encoding="utf-8")
     scenario_dir = project / "tests" / "scenarios"
     expected_scenarios: dict[str, list[str]] = {
+        "basic": ["chaos.json", "chaos.md"],
+        "library": ["chaos.json", "chaos.md"],
+        "cli": ["chaos.json", "chaos.md"],
+        "rpc": ["chaos.json", "chaos.md"],
         "tui": ["chaos.json", "chaos.md", "panel.md"],
-        "agent": ["stream.md"],
+        "agent": ["chaos.json", "chaos.md", "stream.md"],
     }
-    expected_names = expected_scenarios.get(template_id)
-    if expected_names is None:
-        assert not scenario_dir.exists()
-        assert "tests/scenarios/" not in agents
-    else:
-        assert sorted(path.name for path in scenario_dir.iterdir()) == expected_names
-        normal_name = "panel.md" if template_id == "tui" else "stream.md"
-        normal_file = scenario_dir / normal_name
-        assert normal_file.is_file()
+    expected_names = expected_scenarios[template_id]
+    assert sorted(path.name for path in scenario_dir.iterdir()) == expected_names
+    assert "tests/scenarios/chaos.md" in agents
+    chaos_md = (scenario_dir / "chaos.md").read_text(encoding="utf-8")
+    assert names.namespace in chaos_md
+    if manifest.features.get("plugin_entry", True):
+        assert names.command_name in chaos_md
+    criteria = json.loads((scenario_dir / "chaos.json").read_text(encoding="utf-8"))
+    assert criteria["template"] == template_id
+    assert set(criteria["layers"]) == {
+        "UI",
+        "交互",
+        "状态",
+        "协议",
+        "生命周期",
+        "资源",
+        "环境",
+    }
+    if template_id == "tui":
+        normal_file = scenario_dir / "panel.md"
         scenario_text = normal_file.read_text(encoding="utf-8")
         assert names.command_name in scenario_text
         assert names.namespace in scenario_text
-        assert f"tests/scenarios/{normal_name}" in agents
-        if template_id == "tui":
-            assert "tests/scenarios/panel.md" in agents
-            chaos_md = (scenario_dir / "chaos.md").read_text(encoding="utf-8")
-            assert names.namespace in chaos_md
-            assert names.command_name in chaos_md
-            criteria = json.loads((scenario_dir / "chaos.json").read_text(encoding="utf-8"))
-            assert criteria["template"] == "tui"
-            assert set(criteria["layers"]) == {
-                "UI",
-                "交互",
-                "状态",
-                "协议",
-                "生命周期",
-                "资源",
-                "环境",
-            }
-            assert criteria["layers"]["协议"]["status"] == "not_applicable"
-            assert valid_chaos_project(template_id, project) == []
+        assert "tests/scenarios/panel.md" in agents
+        assert criteria["layers"]["协议"]["status"] == "not_applicable"
+    elif template_id == "agent":
+        normal_file = scenario_dir / "stream.md"
+        scenario_text = normal_file.read_text(encoding="utf-8")
+        assert names.command_name in scenario_text
+        assert names.namespace in scenario_text
+        assert "tests/scenarios/stream.md" in agents
+    assert valid_chaos_project(template_id, project) == []
     assert "agent-tty" not in (project / "lux.toml").read_text(encoding="utf-8")
     assert names.namespace in (project / "README.md").read_text(encoding="utf-8")
     doc_file = project / "doc" / f"{names.namespace}.txt"
@@ -382,8 +387,8 @@ def test_library_template_real_sync_tests_rockspec_and_consumer(
     assert tested.ok, tested.message
     assert tested.data is not None
     assert tested.data["state"] == "passed"
-    assert tested.data["counts"]["passed"] == 5
-    assert tested.data["counts"]["total"] == 5
+    assert tested.data["counts"]["passed"] == 9
+    assert tested.data["counts"]["total"] == 9
 
     check = run_check(test_config)
     assert check.exit_code == EXIT_OK, check.message
@@ -595,7 +600,7 @@ def test_agent_template_real_sync_tests_and_consumer(
     tested = run_test(test_config, suite="all")
     assert tested.ok, tested.message
     assert tested.data is not None
-    assert tested.data["counts"]["total"] == 13
+    assert tested.data["counts"]["total"] == 19
     assert tested.data["counts"]["failed"] == 0
     smoke = CommandRunner().run(
         [
@@ -673,7 +678,7 @@ def test_rpc_template_real_sync_tests_and_consumer(
     tested = run_test(test_config, suite="all")
     assert tested.ok, tested.message
     assert tested.data is not None
-    assert tested.data["counts"]["total"] == 18
+    assert tested.data["counts"]["total"] == 24
     assert tested.data["counts"]["failed"] == 0
     smoke = CommandRunner().run(
         [
@@ -968,7 +973,7 @@ def test_baseline_snapshot_raw_stages_use_isolated_subprocess_envs(
     assert tests.ok, tests.stdout + tests.stderr
     assert report.is_file()
     report_data = json.loads(report.read_text(encoding="utf-8"))
-    assert report_data["counts"]["total"] == 11
+    assert report_data["counts"]["total"] == 14
     assert report_data["counts"]["failed"] == 0
     assert report_data["exit_code"] == 0
 
@@ -1057,7 +1062,7 @@ def test_cli_template_real_sync_tests_and_consumer(
     assert tested.ok, tested.message
     assert tested.data is not None
     assert tested.data["counts"]["failed"] == 0
-    assert tested.data["counts"]["passed"] >= 16
+    assert tested.data["counts"]["passed"] == 21
     check = run_check(test_config)
     assert check.exit_code == EXIT_OK, check.message
 

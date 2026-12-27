@@ -32,6 +32,22 @@ nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
 Exit codes: `0` pass, `1` failure/empty cases, `2` bad args, `3` missing
 mini.test.
 
+## Chaos criteria, fixtures and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer links scenario ID, assertions,
+  collected cases and evidence).
+- Explicit event barriers: `tests/support/barrier_transport.lua` lets tests
+  release first chunk, cancel, next session and old-data delivery at a known
+  point; it accepts only predefined local fault modes (`none`,
+  `late_after_cancel`, `duplicate_done`). `scripts/mock_agent_cli.lua` keeps
+  normal control and adds `--fault duplicate-done` / `--fault late-chunk`;
+  unknown modes are rejected. Fault switches exist only in these test assets.
+- Offline cases live in `tests/unit/test_session.lua` and
+  `tests/integration/test_stream_ui.lua`; normal baseline is
+  `tests/scenarios/stream.md`. No network, credentials or optional tool is
+  required.
+
 ## Rules
 
 - Use bounded `vim.wait`/waits with explicit conditions (never fixed sleeps for

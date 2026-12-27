@@ -95,27 +95,35 @@ def test_template_exposes_local_rules_and_expected_scenarios(template_id: str) -
     assert ".agents/rules/interactive-testing.md" not in files
 
     scenario_paths = sorted(path for path in files if path.startswith("tests/scenarios/"))
-    if template_id == "tui":
-        assert scenario_paths == [
+    expected_paths = {
+        "basic": ["tests/scenarios/chaos.json", "tests/scenarios/chaos.md"],
+        "library": ["tests/scenarios/chaos.json", "tests/scenarios/chaos.md"],
+        "cli": ["tests/scenarios/chaos.json", "tests/scenarios/chaos.md"],
+        "rpc": ["tests/scenarios/chaos.json", "tests/scenarios/chaos.md"],
+        "agent": [
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+            "tests/scenarios/stream.md",
+        ],
+        "tui": [
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "tests/scenarios/panel.md",
-        ]
+        ],
+    }[template_id]
+    assert scenario_paths == expected_paths
+    assert names.namespace in files["tests/scenarios/chaos.md"]
+    if manifest.features.get("plugin_entry", True):
+        assert names.command_name in files["tests/scenarios/chaos.md"]
+        assert names.command_name in files["AGENTS.md"]
+    if template_id == "tui":
         assert names.command_name in files["tests/scenarios/panel.md"]
         assert names.namespace in files["tests/scenarios/panel.md"]
-        assert names.command_name in files["tests/scenarios/chaos.md"]
-        assert names.namespace in files["tests/scenarios/chaos.md"]
-        assert names.command_name in files["AGENTS.md"]
-        assert validate_chaos_files("tui", files) == []
     elif template_id == "agent":
-        assert scenario_paths == ["tests/scenarios/stream.md"]
-        assert names.command_name in files[scenario_paths[0]]
-        assert names.namespace in files[scenario_paths[0]]
-        assert names.command_name in files["AGENTS.md"]
-    else:
-        assert scenario_paths == []
-        assert "tests/scenarios/" not in files["AGENTS.md"]
-        assert "tests/scenarios/" not in files["CLAUDE.md"]
+        assert names.command_name in files["tests/scenarios/stream.md"]
+        assert names.namespace in files["tests/scenarios/stream.md"]
+    assert "tests/scenarios/chaos.md" in files["AGENTS.md"]
+    assert validate_chaos_files(template_id, files) == []
 
     for path in scenario_paths:
         if path.endswith(".md"):
@@ -356,16 +364,20 @@ def test_templates_package_verify_scripts_and_manager_guides(template_id: str) -
         assert 'main = "' in readme
 
 
-def test_chaos_criteria_report_deleted_assertion_as_coverage_gap() -> None:
-    manifest = load_template("tui")
+@pytest.mark.parametrize("template_id", TEMPLATE_IDS)
+def test_chaos_criteria_report_deleted_assertion_as_coverage_gap(template_id: str) -> None:
+    manifest = load_template(template_id)
     rendered = render_project(manifest, normalize_names("coverage-gap.nvim"))
     files = {item.path: item.content for item in rendered.files}
-    assert validate_chaos_files("tui", files) == []
-
+    assert validate_chaos_files(template_id, files) == []
+    criteria = json.loads(files["tests/scenarios/chaos.json"])
+    target_layer = "UI" if criteria["layers"]["UI"]["status"] == "applicable" else "状态"
+    target_case = criteria["layers"][target_layer]["cases"][0]
+    file = target_case["file"]
+    name = target_case["name"]
     opened = dict(files)
-    broken_case = "reopen resets default count and reapplies configured initial count"
-    opened["tests/integration/test_panel.lua"] = files["tests/integration/test_panel.lua"].replace(
-        f'T["{broken_case}"] = function()', f'T["removed-{broken_case}"] = function()'
-    )
-    problems = validate_chaos_files("tui", opened)
-    assert any(broken_case in problem for problem in problems), problems
+    original = files[file]
+    assert f'T["{name}"]' in original
+    opened[file] = original.replace(f'T["{name}"]', f'T["removed-{name}"]')
+    problems = validate_chaos_files(template_id, opened)
+    assert any(name in problem for problem in problems), problems

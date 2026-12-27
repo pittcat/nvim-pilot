@@ -49,61 +49,107 @@ FROZEN_TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
 CURRENT_TEMPLATE_IDS = ["agent", "basic", "cli", "library", "rpc", "tui"]
 TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 
-# Intentional post-baseline template evolution (chaos tests plus capability
-# composition assets). Unchanged baseline files keep their original byte
-# hashes; only listed files may drift and new assets are listed explicitly so
-# unplanned template drift still fails this test.
-_COMPOSITION_CHANGED = {"AGENTS.md", "CLAUDE.md"}
-_COMPOSITION_ADDED = {".agents/rules/composition.md", "docs/architecture.md"}
-
-_PRE_BASELINE_DRIFT: dict[str, dict[str, set[str]]] = {
+# Intentional post-baseline template evolution (six-template chaos scenarios
+# plus capability composition and selene 0.33 std/lint config). Unchanged
+# baseline files keep their original byte hashes; only listed files may drift
+# and new assets are listed explicitly so unplanned drift fails this test.
+CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
     "agent": {
         "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
             "scripts/mock_agent_cli.lua",
+            "selene.toml",
             "tests/integration/test_stream_ui.lua",
+            "tests/scenarios/stream.md",
             "tests/unit/test_session.lua",
         },
-        "added": {"tests/support/barrier_transport.lua"},
+        "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
+            "selene-nvim.yml",
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+            "tests/support/barrier_transport.lua",
+        },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "basic": {
-        "changed": {"tests/integration/test_plugin.lua"},
-        "added": set(),
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "selene.toml",
+            "tests/integration/test_plugin.lua",
+        },
+        "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
+            "selene-nvim.yml",
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "library": {
-        "changed": {"tests/pure_lua_spec.lua", "tests/unit/test_library.lua"},
-        "added": set(),
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "selene.toml",
+            "tests/pure_lua_spec.lua",
+            "tests/unit/test_library.lua",
+        },
+        "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
+            "selene-nvim.yml",
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "rpc": {
         "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
             "lua/{{ namespace }}/client.lua",
             "scripts/mock_rpc_server.lua",
+            "selene.toml",
             "tests/integration/test_stdio_server.lua",
             "tests/unit/test_client.lua",
         },
-        "added": set(),
+        "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
+            "selene-nvim.yml",
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "tui": {
         "changed": {
             ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
             "lua/{{ namespace }}/panel.lua",
+            "selene.toml",
             "tests/integration/test_panel.lua",
             "tests/scenarios/panel.md",
             "tests/ui/test_panel_ui.lua",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
+            "selene-nvim.yml",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
         },
-    },
-}
-
-CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
-    template_id: {
-        "changed": set(_COMPOSITION_CHANGED) | _PRE_BASELINE_DRIFT[template_id]["changed"],
-        "added": set(_COMPOSITION_ADDED) | _PRE_BASELINE_DRIFT[template_id]["added"],
         "rules_added": {".agents/rules/composition.md"},
-    }
-    for template_id in FROZEN_TEMPLATE_IDS
+    },
 }
 
 

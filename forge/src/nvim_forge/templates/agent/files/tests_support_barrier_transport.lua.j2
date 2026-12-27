@@ -46,7 +46,7 @@ function M.new(opts)
       return false
     end
     local closed = state.cancelled > 0 or state.closed > 0
-    if closed and fault_mode ~= "late_after_cancel" then
+    if closed and fault_mode ~= "late_after_cancel" and fault_mode ~= "duplicate_done" then
       return false
     end
     if state.finished and is_terminal(event.type) then

@@ -58,7 +58,7 @@ standalone binary needs matching resources first (`nvim-pilot resources install
 the bounded `nvim-forge` CLI resolution below; never scan the filesystem or
 call a different nvim-pilot found on `PATH` from inside Forge callbacks.
 
-## Plan-driven baseline initialization (non-interactive once architecture is decided)
+## Plan-driven initialization (non-interactive)
 
 When the user gives you a development/design plan (or a repo containing one,
 such as `docs/plans/*.md`) and asks to set up or scaffold the project with
@@ -313,12 +313,12 @@ project's native rules and replay the applicable scenario manually; never
 require installing an optional tool before doing the native work.
 
 For interactive defects (keys, focus, modes, rendering, streaming UI), use the
-project's scenario steps when present (`tui` ships `tests/scenarios/panel.md`,
-`agent` ships `tests/scenarios/stream.md`, and `tui` also ships
-`tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`; all six templates
-ship native rules, stand-ins and offline suites — see `references/testing.md`
-and the generated `.agents/rules/composition.md` for multi-component and
-cross-boundary checks without requiring any optional skill).
+project's `tests/scenarios/` steps when present: all six templates ship
+`tests/scenarios/chaos.md` and `tests/scenarios/chaos.json` with seven-layer
+criteria, local stand-ins and collected offline cases, and `tui`/`agent` also
+ship `tests/scenarios/panel.md` / `tests/scenarios/stream.md`. For composed or
+multi-component projects also use `.agents/rules/composition.md` and
+`docs/architecture.md` cross-boundary checks (works without any optional skill).
 The same steps work manually and with an authorized automation skill; report
 native tests, interactive checks, automation/MCP checks and cleanup
 separately, and mark anything you could not observe as unverified.

@@ -37,6 +37,17 @@ nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all \
 - A fast smoke check without mini.test remains:
   `nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"`.
 
+## Chaos criteria and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer links scenario ID, assertions,
+  collected mini.test cases and evidence; `协议` is `not_applicable` with basis).
+- Normal baseline: one `:{{ command_name }}` notification with project name and
+  `prefix:`; see `tests/integration/test_plugin.lua` and `tests/smoke.lua`.
+- Test data: notification capture, config validation cases in
+  `tests/unit/test_config.lua`, reload command/autocmd counts. No MCP, network
+  or optional tool is required for native chaos assertions.
+
 ## UI screenshots
 
 - Reference file: `tests/screenshots/status_ui.txt` (committed).

@@ -361,9 +361,10 @@ T["close and rebuild invalidate old subscriptions and release timers"] = functio
   expect.equality(session:close(), true)
   expect.equality(#session.subscribers, 0)
   expect.equality(unsubscribe(), nil)
+  local calls_after_close = callback_calls
   transport:chunk("STALE-AFTER-CLOSE")
   transport:done()
-  expect.equality(callback_calls, calls_before)
+  expect.equality(callback_calls, calls_after_close)
   expect.equality(session:state(), STATES.CANCELLED)
 
   local rebuilt = session_mod.new({
