@@ -494,7 +494,7 @@ async fn exercise_contract(
     assert_eq!(run_error["data"]["verdict"], json!("invalid"));
     assert_eq!(
         run_error["data"]["run"]["steps"][0]["result"]["error_type"],
-        json!("step_error")
+        json!("runtime_error")
     );
 
     let run_timeout = ok_structured!(

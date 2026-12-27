@@ -846,6 +846,7 @@ fn bridge_error(command: &str, error: ForgeBridgeError) -> McpError {
             "exit_code": error.exit_code,
             "hint": error.hint,
             "no_automatic_retry": true,
+            "cleanup": error.cleanup,
         })),
     )
 }

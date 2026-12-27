@@ -61,3 +61,30 @@ CLI-owned flow: `nvim-pilot dev --managed --project <dir> --source link
 commands (`iterate`, `status`, `run`, `events`, `resources`, `destroy`). EOF or
 `destroy` cleans only the CLI session; default `nvim-pilot dev` without
 `--managed` remains the Forge terminal route.
+
+
+## 执行预算、隔离与业务证据补充契约
+
+- `debug_sandbox` `create`/`run` 支持可选 `compact: true`（默认 `false` 保持完整结构）：
+  精简 `create` 只保留一份 `capabilities` 与精简 `managed` 摘要，完整计划用 `action: "plan"`；
+  精简 `run` 只保留一份去重 `failure_context`（以 `gap_codes` 替代重复策略长文）。
+- 顶层 `timeout_ms` 是单步默认预算（默认 5000，范围 100–30000 ms），`lua`/`command`
+  步骤 `timeout_ms` 覆盖同样限 100–30000 ms；长测试用 `debug_run_tests` 或 `tests`
+  步骤的 runner 预算（100–600000 ms）。超界值、未知步骤字段、`Trigger` 上的
+  `timeout_ms` 以及非 `bisect` 模式的非空 `plugins` 都在执行第一步前拒绝（替代参数：
+  `plugin_dirs` 与 `tests` 步骤）。
+- Plenary 在同一 headless 进程调用 `plenary.busted.run`；非 Mini 状态区分 `passed`、
+  `failed`、`timeout`、`empty`、`incomplete`、`unparsed` 与 `error`（含
+  `cleanup_unconfirmed`），测试进程组在 leader 退出后仍核验并清理。
+- 写 RPC 超时返回 `step_timeout`（`status: "timeout"`、`quarantined: true`）与
+  `editor_state`（`mode`/`blocking`、`keys_sent: 0`，零自动按键）并隔离后续写；只读
+  `query`/`assert` 和 `destroy` 仍可用，取得同一操作终态且实例身份一致才解锁。Lua 返回值在
+  Lua 侧先做纯数据编码校验（不触发 `E1502`），错误区分 `syntax_error`、`runtime_error`、
+  `return_value_not_encodable`；消息只带本运行/本步骤新增块（时间正序）并在清历史/滚动时声明 `gaps`。
+- `cockpit` `action: "run"` 返回 `result.business_probe`（该 `run_id` 记录在 `verify`
+  冻结的业务快照或明确的不可用 `reason`），当前 `target`/`resources` 标为 `current_live_*`
+  并附采样时间；`iterate` 的 `probe` 同样取自记录而非事后重采 `snapshot()`。丢响应后用只读
+  `status`/`run` 查询，显式 `target` 不符报 `target_mismatch`，记录淘汰报 `unknown_run`。
+- `list_instances` 新增可选 `restrict_to_targets: true`：只探测非空 `targets`，`all: true`
+  仅放宽项目过滤；精确 `target` 的 `resolve_instance`/`inspect_instance` 也不再探测 `$NVIM`
+  或目录来源。双地址别名核验旧服务缺该参数时停止自动交接，禁止退回全机扫描。

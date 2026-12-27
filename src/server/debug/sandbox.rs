@@ -18,6 +18,7 @@ use serde_json::Value;
 use tokio::time::sleep;
 
 use super::agent_tty::{self, AgentTtySession, Availability, PreflightReport};
+use super::process::{cleanup_owned_group, cleanup_owned_group_sync};
 use super::recovery::{self, OwnershipRecord, SandboxRoot};
 use crate::neovim::client::{Connection, NeovimClient, NeovimClientTrait};
 use crate::neovim::ui::UiRuntime;
@@ -1798,6 +1799,12 @@ pub fn resolve(spec: &SandboxSpec) -> Result<ResolvedInput, String> {
         (None, false) => return Err("mode is required".to_string()),
     };
     spec.validate_dimensions()?;
+    if mode != SandboxMode::Bisect && !spec.plugins.is_empty() {
+        return Err(
+            "invalid_parameter: plugins is only supported in bisect mode; pass plugin_dirs for other modes (or omit plugins)"
+                .to_string(),
+        );
+    }
     let mut copied = Vec::new();
     let mut linked = Vec::new();
     let mut data_sources = Vec::new();
@@ -2431,9 +2438,114 @@ fn copy_inner(
     Ok(())
 }
 
+/// Structured evaluation failure keeping the RPC error category to the
+/// experiment/replay boundary.
+#[derive(Debug, Clone)]
+pub struct SandboxEvalError {
+    /// `step_timeout`, `api_error`, `connection_lost`, `conversion_error`,
+    /// `experiment_quarantined` or `internal`.
+    pub kind: &'static str,
+    pub message: String,
+    pub quarantined: bool,
+    pub operation_id: Option<u64>,
+}
+
+impl SandboxEvalError {
+    pub fn is_timeout(&self) -> bool {
+        self.kind == "step_timeout"
+    }
+
+    fn from_neovim(error: crate::neovim::NeovimError) -> Self {
+        let kind = match &error {
+            crate::neovim::NeovimError::Timeout(_) => "step_timeout",
+            crate::neovim::NeovimError::Connection(_) => "connection_lost",
+            crate::neovim::NeovimError::Api(_) => "api_error",
+            crate::neovim::NeovimError::Conversion(_) => "conversion_error",
+        };
+        Self {
+            kind,
+            message: error.to_string(),
+            quarantined: false,
+            operation_id: None,
+        }
+    }
+
+    fn invalid(message: String) -> Self {
+        Self {
+            kind: "conversion_error",
+            message,
+            quarantined: false,
+            operation_id: None,
+        }
+    }
+}
+
+impl std::fmt::Display for SandboxEvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WriteTerminalRecord {
+    pub ok: bool,
+    pub error_kind: Option<String>,
+    pub epoch: u64,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct QuarantineRecord {
+    pub operation_id: u64,
+    pub kind: String,
+    pub reason: String,
+    pub pid: u32,
+    pub epoch: u64,
+    pub started_at: String,
+    pub outcome: Arc<std::sync::Mutex<Option<WriteTerminalRecord>>>,
+}
+
+static SANDBOX_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(unix)]
+fn sandbox_pid_alive(pid: u32) -> bool {
+    // SAFETY: signal 0 has no side effects and only checks existence.
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+#[cfg(not(unix))]
+fn sandbox_pid_alive(_pid: u32) -> bool {
+    true
+}
+
+/// Synchronous Drop guard that marks an in-flight write as cancelled when its
+/// caller future is dropped; the supervisor task still owns the RPC answer and
+/// records the terminal outcome into the shared slot.
+struct InflightWriteGuard {
+    slot: Arc<std::sync::Mutex<Option<QuarantineRecord>>>,
+    operation_id: u64,
+    armed: bool,
+}
+
+impl Drop for InflightWriteGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut guard = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(q) = guard.as_mut()
+            && q.operation_id == self.operation_id
+            && q.reason == "in_flight"
+        {
+            q.reason = "cancelled".to_string();
+        }
+    }
+}
+
 /// Owns the child and the private directory until the launch completes.
 struct Pending {
     child: Option<Child>,
+    native_pgid: Option<u32>,
     agent_tty: Option<Arc<AgentTtySession>>,
     root: Option<SandboxRoot>,
     pid: Option<u32>,
@@ -2496,6 +2608,7 @@ impl Pending {
                     .push("terminal reader did not stop".to_string());
             }
         }
+        let pgid = self.native_pgid.take();
         if let Some(mut child) = self.child.take() {
             if let Err(e) = child.kill() {
                 report.notes.push(format!("kill failed: {e}"));
@@ -2506,6 +2619,16 @@ impl Pending {
             }
         } else if !had_terminal {
             report.process_reaped = true;
+        }
+        if let Some(pgid) = pgid {
+            let group = cleanup_owned_group_sync(pgid, Duration::from_millis(150));
+            report.notes.extend(group.notes);
+            if !group.confirmed {
+                report.notes.push(format!(
+                    "startup abort group {pgid} cleanup was not confirmed"
+                ));
+            }
+            report.process_reaped = report.process_reaped && group.confirmed;
         }
         if let Some(root) = self.root.take() {
             if self.preserve_root || !report.process_reaped {
@@ -2543,9 +2666,16 @@ impl Drop for Pending {
                 root.preserve();
             }
         }
+        let group_clean = match self.native_pgid.take() {
+            Some(pgid) => cleanup_owned_group_sync(pgid, Duration::from_millis(150)).confirmed,
+            None => true,
+        };
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        if !group_clean && let Some(root) = self.root.take() {
+            root.preserve();
         }
         let _ = self.root.take();
     }
@@ -2577,6 +2707,10 @@ pub struct Sandbox {
     pub trace_recorder: Option<Arc<TraceRecorder>>,
     client: NeovimClient<Connection>,
     child: Option<Child>,
+    native_pgid: Option<u32>,
+    pub epoch: u64,
+    write_quarantine: Arc<std::sync::Mutex<Option<QuarantineRecord>>>,
+    write_op_counter: std::sync::atomic::AtomicU64,
 }
 
 impl Drop for Sandbox {
@@ -2592,9 +2726,16 @@ impl Drop for Sandbox {
                 root.preserve();
             }
         }
+        let group_clean = match self.native_pgid.take() {
+            Some(pgid) => cleanup_owned_group_sync(pgid, Duration::from_millis(150)).confirmed,
+            None => true,
+        };
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        if !group_clean && let Some(root) = self.root.take() {
+            root.preserve();
         }
         let _ = self.root.take();
     }
@@ -2704,6 +2845,7 @@ impl Sandbox {
             })?;
         let mut pending = Pending {
             child: None,
+            native_pgid: None,
             agent_tty: None,
             root: Some(root),
             pid: None,
@@ -3304,6 +3446,11 @@ async fn launch(
             .env_remove("NVIM")
             .env_remove("NVIM_LISTEN_ADDRESS")
             .env_remove("NVIM_APPNAME");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
         for (key, value) in &envs {
             command.env(key, value);
         }
@@ -3312,6 +3459,7 @@ async fn launch(
             .spawn()
             .map_err(|e| ("spawn", format!("cannot start {NVIM_BIN}: {e}")))?;
         pid = child.id();
+        pending.native_pgid = Some(pid);
         pending.child = Some(child);
         pending.pid = Some(pid);
     }
@@ -3755,7 +3903,11 @@ async fn launch(
         agent_tty: pending.agent_tty.take(),
         trace_recorder: None,
         client,
+        native_pgid: pending.native_pgid.take(),
         child: pending.child.take(),
+        epoch: SANDBOX_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        write_quarantine: Arc::new(std::sync::Mutex::new(None)),
+        write_op_counter: std::sync::atomic::AtomicU64::new(0),
     })
 }
 
@@ -3880,20 +4032,262 @@ impl Sandbox {
         Ok(resolved)
     }
 
-    /// Run Lua in the sandbox with one JSON encoded argument.
+    /// Run Lua in the sandbox with one JSON encoded argument. Read-only probes
+    /// use this path; timeouts here never trigger write quarantine.
     pub async fn eval(
         &self,
         lua: &str,
         params: &serde_json::Value,
         timeout: Duration,
     ) -> Result<serde_json::Value, String> {
-        let encoded = serde_json::to_string(params).map_err(|e| e.to_string())?;
+        self.eval_typed(lua, params, timeout)
+            .await
+            .map_err(|error| error.message)
+    }
+
+    /// Typed Lua evaluation preserving the RPC error category.
+    pub async fn eval_typed(
+        &self,
+        lua: &str,
+        params: &serde_json::Value,
+        timeout: Duration,
+    ) -> Result<serde_json::Value, SandboxEvalError> {
+        let encoded =
+            serde_json::to_string(params).map_err(|e| SandboxEvalError::invalid(e.to_string()))?;
         let raw = self
             .client
             .execute_lua_bounded(lua, vec![rmpv::Value::from(encoded)], timeout)
             .await
-            .map_err(|e| e.to_string())?;
-        convert_nvim_value_to_json(raw).map_err(|e| e.to_string())
+            .map_err(SandboxEvalError::from_neovim)?;
+        convert_nvim_value_to_json(raw).map_err(|e| SandboxEvalError::invalid(e.to_string()))
+    }
+
+    /// Reconcile any recorded write quarantine. Returns Some(record) when the
+    /// experiment must still refuse writes.
+    fn reconcile_quarantine(&self) -> Option<QuarantineRecord> {
+        let mut guard = self
+            .write_quarantine
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let current = guard.clone()?;
+        if current.epoch != self.epoch || current.pid != self.pid {
+            return Some(current);
+        }
+        let terminal = current
+            .outcome
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(term) = terminal else {
+            return Some(current);
+        };
+        if term.epoch != self.epoch || term.pid != self.pid {
+            return Some(current);
+        }
+        if !sandbox_pid_alive(self.pid) {
+            let mut updated = current;
+            updated.reason = "process_exited".to_string();
+            *guard = Some(updated.clone());
+            return Some(updated);
+        }
+        if term.ok
+            || matches!(
+                term.error_kind.as_deref(),
+                Some("api_error") | Some("conversion_error")
+            )
+        {
+            *guard = None;
+            None
+        } else {
+            let mut updated = current;
+            updated.reason = "connection_lost".to_string();
+            *guard = Some(updated.clone());
+            Some(updated)
+        }
+    }
+
+    /// Check write admission before any state-changing RPC. Read-only probes
+    /// and destroy remain available while quarantined.
+    pub fn ensure_write_allowed(&self) -> Result<(), SandboxEvalError> {
+        if let Some(q) = self.reconcile_quarantine() {
+            return Err(SandboxEvalError {
+                kind: "experiment_quarantined",
+                message: format!(
+                    "experiment {} is quarantined (operation {} kind={} reason={}): the previous write's execution state is not a confirmed clean terminal state. No write was sent, no automatic retry was attempted; run read-only diagnostics or destroy and recreate the experiment.",
+                    self.id, q.operation_id, q.kind, q.reason
+                ),
+                quarantined: true,
+                operation_id: Some(q.operation_id),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn quarantine_json(&self) -> Option<Value> {
+        let guard = self
+            .write_quarantine
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard.as_ref().map(|q| {
+            let has_terminal = q
+                .outcome
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_some();
+            serde_json::json!({
+                "quarantined": true,
+                "operation_id": q.operation_id,
+                "kind": q.kind,
+                "reason": q.reason,
+                "pid": q.pid,
+                "epoch": q.epoch,
+                "started_at": q.started_at,
+                "terminal_observed": has_terminal,
+            })
+        })
+    }
+
+    /// Execute one state-changing Lua RPC under write ownership tracking
+    /// (KTD3). One supervisor task owns the unbounded RPC future so neither
+    /// caller timeout nor caller cancellation discards the operation's answer:
+    /// when a terminal answer arrives for the same operation, process and
+    /// epoch, subsequent writes unlock automatically (except connection loss).
+    pub async fn eval_write(
+        &self,
+        lua: &str,
+        params: &serde_json::Value,
+        budget: Duration,
+        kind_label: &str,
+    ) -> Result<serde_json::Value, SandboxEvalError> {
+        self.ensure_write_allowed()?;
+        let encoded =
+            serde_json::to_string(params).map_err(|e| SandboxEvalError::invalid(e.to_string()))?;
+        let operation_id = self
+            .write_op_counter
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let outcome_slot: Arc<std::sync::Mutex<Option<WriteTerminalRecord>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let record = QuarantineRecord {
+            operation_id,
+            kind: kind_label.to_string(),
+            reason: "in_flight".to_string(),
+            pid: self.pid,
+            epoch: self.epoch,
+            started_at: super::now_rfc3339(),
+            outcome: outcome_slot.clone(),
+        };
+        *self
+            .write_quarantine
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(record);
+
+        let client = self.client.clone();
+        let lua_code = lua.to_string();
+        let epoch = self.epoch;
+        let pid = self.pid;
+        let slot_for_task = outcome_slot.clone();
+        let mut task = tokio::spawn(async move {
+            let result: Result<Value, SandboxEvalError> = client
+                .execute_lua_with_args(&lua_code, vec![rmpv::Value::from(encoded)])
+                .await
+                .map_err(SandboxEvalError::from_neovim)
+                .and_then(|raw| {
+                    convert_nvim_value_to_json(raw)
+                        .map_err(|e| SandboxEvalError::invalid(e.to_string()))
+                });
+            let terminal = match &result {
+                Ok(_) => WriteTerminalRecord {
+                    ok: true,
+                    error_kind: None,
+                    epoch,
+                    pid,
+                },
+                Err(err) => WriteTerminalRecord {
+                    ok: false,
+                    error_kind: Some(err.kind.to_string()),
+                    epoch,
+                    pid,
+                },
+            };
+            *slot_for_task.lock().unwrap_or_else(|p| p.into_inner()) = Some(terminal);
+            result
+        });
+
+        let mut guard = InflightWriteGuard {
+            slot: Arc::clone(&self.write_quarantine),
+            operation_id,
+            armed: true,
+        };
+
+        match tokio::time::timeout(budget, &mut task).await {
+            Ok(Ok(Ok(value))) => {
+                guard.armed = false;
+                *self
+                    .write_quarantine
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = None;
+                Ok(value)
+            }
+            Ok(Ok(Err(err))) => {
+                guard.armed = false;
+                if err.kind != "connection_lost" {
+                    *self
+                        .write_quarantine
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = None;
+                    return Err(err);
+                }
+                let mut shared = self
+                    .write_quarantine
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                if let Some(q) = shared.as_mut()
+                    && q.operation_id == operation_id
+                {
+                    q.reason = "connection_lost".to_string();
+                }
+                Err(SandboxEvalError {
+                    quarantined: true,
+                    operation_id: Some(operation_id),
+                    ..err
+                })
+            }
+            Ok(Err(join_err)) => {
+                guard.armed = false;
+                Err(SandboxEvalError {
+                    kind: "connection_lost",
+                    message: format!(
+                        "write RPC supervisor failed for operation {operation_id}: {join_err}; execution state unknown and experiment quarantined"
+                    ),
+                    quarantined: true,
+                    operation_id: Some(operation_id),
+                })
+            }
+            Err(_) => {
+                guard.armed = false;
+                {
+                    let mut shared = self
+                        .write_quarantine
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    if let Some(q) = shared.as_mut()
+                        && q.operation_id == operation_id
+                    {
+                        q.reason = "timeout".to_string();
+                    }
+                }
+                Err(SandboxEvalError {
+                    kind: "step_timeout",
+                    message: format!(
+                        "Timeout: no answer within {} ms; the Lua code may still be running in Neovim and may have applied side effects (operation {operation_id}); experiment is quarantined against further writes until same-operation terminal state is confirmed",
+                        budget.as_millis()
+                    ),
+                    quarantined: true,
+                    operation_id: Some(operation_id),
+                })
+            }
+        }
     }
 
     /// Redacted managed-experiment summary reported after creation.
@@ -3990,7 +4384,21 @@ impl Sandbox {
                 // try_wait already reaped the child; drop the handle.
                 let _ = self.child.take();
             }
-            report.process_reaped = exited && self.child.is_none();
+            let group_clean = match self.native_pgid.take() {
+                Some(pgid) => {
+                    let group = cleanup_owned_group(pgid, Duration::from_millis(300)).await;
+                    report.notes.extend(group.notes);
+                    group.confirmed
+                }
+                None => true,
+            };
+            if !group_clean {
+                report.notes.push(format!(
+                    "sandbox process group cleanup was not confirmed after child exit (pgid={})",
+                    self.pid
+                ));
+            }
+            report.process_reaped = exited && group_clean && self.child.is_none();
         } else {
             report.process_reaped = true;
         }

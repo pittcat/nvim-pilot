@@ -13,6 +13,7 @@ pub mod breakpoint;
 pub mod cockpit;
 pub mod health;
 pub mod live;
+pub mod process;
 pub mod profile;
 pub mod recording;
 pub mod recovery;

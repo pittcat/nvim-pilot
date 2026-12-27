@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+
+use super::process::{ShortJobConfig, run_owned_child};
 
 use super::replay::probe_data;
 use super::sandbox::{NVIM_BIN, Sandbox};
@@ -23,8 +24,10 @@ pub const DEFAULT_TEST_TIMEOUT_MS: u64 = 120_000;
 pub const MAX_TEST_TIMEOUT_MS: u64 = 600_000;
 /// Minimum budget, kept low for tests.
 pub const MIN_TEST_TIMEOUT_MS: u64 = 100;
-/// Maximum bytes kept from each stream for parsing.
+/// Maximum bytes kept from each stream head for parsing.
 const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
+/// Rolling tail kept per stream so late summaries survive large outputs.
+const MAX_ROLLING_TAIL_BYTES: usize = 256 * 1024;
 /// Snippet size for one failure shown in a response (R10, R13).
 pub const FAILURE_SNIPPET_BYTES: usize = 1024;
 /// Tail of raw output kept when a run cannot be parsed.
@@ -247,6 +250,11 @@ pub struct TestRunReport {
     pub selection: Option<Value>,
     pub cases: Vec<Value>,
     pub warnings: Vec<String>,
+    pub summary_complete: bool,
+    pub output_truncated: bool,
+    pub cleanup_confirmed: bool,
+    pub error_type: Option<String>,
+    pub environment_hint: Option<String>,
 }
 
 impl TestRunReport {
@@ -266,6 +274,8 @@ impl TestRunReport {
                 | "abnormal_exit"
                 | "setup_error"
                 | "runner_invalid"
+                | "environment_error"
+                | "cleanup_unconfirmed"
         ) {
             return "error";
         }
@@ -291,6 +301,10 @@ impl TestRunReport {
             "failed"
         } else if !self.parsed {
             "unparsed"
+        } else if self.counts.total() == 0 {
+            "empty"
+        } else if !self.complete {
+            "incomplete"
         } else {
             "passed"
         }
@@ -336,6 +350,11 @@ impl TestRunReport {
             "selection": self.selection,
             "cases": self.cases,
             "warnings": self.warnings,
+            "summary_complete": self.summary_complete,
+            "output_truncated": self.output_truncated,
+            "cleanup_confirmed": self.cleanup_confirmed,
+            "error_type": self.error_type,
+            "environment_hint": self.environment_hint,
         })
     }
 
@@ -405,7 +424,13 @@ local files = vim.api.nvim_get_runtime_file(path, false)
 return { data = { available = #files > 0, path = path, files = files } }
 "#;
 
-const PLENARY_LAUNCH: &str = "lua local ok, err = pcall(function() local loaded, loaderr = pcall(require, 'plenary.busted'); if not loaded then error('require plenary.busted failed: ' .. tostring(loaderr)) end; vim.cmd('PlenaryBustedFile ' .. vim.fn.fnameescape(vim.env.NVIM_PILOT_TEST_FILE)) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
+const PLENARY_STARTUP_MARKER: &str = "NVIM_PILOT_TEST_STARTUP:";
+
+// Run plenary.busted.run in this same headless process so the runtimepath and
+// package.path established by sandbox.test_args are the ones tests see.
+// Upstream plenary exits with cquit 0/1/2 itself; simple runners return and
+// reach qa!. Structured startup markers carry load/require errors on stderr.
+const PLENARY_LAUNCH: &str = r#"lua local ok, err = pcall(function() local loaded, mod = pcall(require, 'plenary.busted'); if not loaded then error('require plenary.busted failed: ' .. tostring(mod)) end; if type(mod) ~= 'table' or type(mod.run) ~= 'function' then error('plenary.busted has no run function') end; mod.run(vim.env.NVIM_PILOT_TEST_FILE) end); if not ok then local msg = tostring(err); io.stderr:write('NVIM_PILOT_TEST_STARTUP:' .. vim.json.encode({ message = msg }) .. '\n'); io.stderr:write(msg .. '\n'); vim.cmd('cquit 2') end vim.cmd('qa!')"#;
 
 const MINI_LAUNCH: &str = "lua local ok, err = pcall(function() local mt = require('mini.test'); if type(mt.run_file) ~= 'function' then error('mini.test has no run_file') end; if _G.MiniTest == nil then mt.setup({}) end; return mt.run_file(vim.env.NVIM_PILOT_TEST_FILE) end); if not ok then io.stderr:write(tostring(err) .. '\\n'); vim.cmd('cquit 2') end vim.cmd('qa!')";
 
@@ -435,12 +460,55 @@ fn after_separator(line: &str) -> Option<String> {
     }
 }
 
-/// Parse plenary/busted style output (KTD4).
-pub fn parse_plenary(text: &str) -> (TestCounts, Vec<TestFailure>, bool) {
+pub(crate) struct PlenaryParse {
+    pub counts: TestCounts,
+    pub failures: Vec<TestFailure>,
+    pub parsed: bool,
+    pub summary_complete: bool,
+}
+
+/// Split a busted-style per-case marker line. The bundled fixture uses
+/// `Kind ||| name`; upstream plenary prints `Kind\t||\tname` (after ANSI
+/// stripping). Only exact kind prefixes are accepted so body lines containing
+/// pipes are never misread as cases.
+fn split_case_marker(line: &str) -> Option<(&'static str, String)> {
+    let (pos, sep_len) = if let Some(pos) = line.find("|||") {
+        (pos, 3)
+    } else {
+        let pos = line.find("||")?;
+        (pos, 2)
+    };
+    let kind = line[..pos].trim().to_ascii_lowercase();
+    let name = line[pos + sep_len..].trim().to_string();
+    let kind_str = match kind.as_str() {
+        "success" => "success",
+        "fail" | "failed" => "fail",
+        "error" => "error",
+        "pending" | "skip" | "skipped" => "pending",
+        _ => return None,
+    };
+    Some((
+        kind_str,
+        if name.is_empty() {
+            "unnamed case".to_string()
+        } else {
+            name
+        },
+    ))
+}
+
+pub(crate) fn parse_plenary_detailed(text: &str) -> PlenaryParse {
+    let clean = strip_ansi(text);
     let mut counts = TestCounts::default();
     let mut failures: Vec<TestFailure> = Vec::new();
     let mut success_entries = 0usize;
+    let mut fail_entries = 0usize;
+    let mut error_entries = 0usize;
+    let mut pending_entries = 0usize;
     let mut summary_seen = false;
+    let mut saw_pass = false;
+    let mut saw_fail = false;
+    let mut saw_error = false;
     let mut current: Option<TestFailure> = None;
 
     let flush = |current: &mut Option<TestFailure>, failures: &mut Vec<TestFailure>| {
@@ -449,11 +517,12 @@ pub fn parse_plenary(text: &str) -> (TestCounts, Vec<TestFailure>, bool) {
         }
     };
 
-    for line in text.lines() {
+    for line in clean.lines() {
         let trimmed = line.trim();
         if let Some(value) = parse_number_after(trimmed, "Success:") {
             counts.pass = value;
             summary_seen = true;
+            saw_pass = true;
             flush(&mut current, &mut failures);
             continue;
         }
@@ -462,6 +531,7 @@ pub fn parse_plenary(text: &str) -> (TestCounts, Vec<TestFailure>, bool) {
         {
             counts.fail = value;
             summary_seen = true;
+            saw_fail = true;
             flush(&mut current, &mut failures);
             continue;
         }
@@ -470,39 +540,39 @@ pub fn parse_plenary(text: &str) -> (TestCounts, Vec<TestFailure>, bool) {
         {
             counts.error = value;
             summary_seen = true;
+            saw_error = true;
             flush(&mut current, &mut failures);
             continue;
         }
         if let Some(value) = parse_number_after(trimmed, "Pending:")
             .or_else(|| parse_number_after(trimmed, "Pending :"))
             .or_else(|| parse_number_after(trimmed, "Skipped:"))
+            .or_else(|| parse_number_after(trimmed, "Skipped :"))
         {
             counts.skip = value;
             summary_seen = true;
             continue;
         }
-        let lower = trimmed.to_lowercase();
-        if lower.starts_with("success") && trimmed.contains("|||") {
-            success_entries += 1;
+        if let Some((kind, name)) = split_case_marker(trimmed) {
             flush(&mut current, &mut failures);
-            continue;
-        }
-        if lower.starts_with("fail") && trimmed.contains("|||") {
-            flush(&mut current, &mut failures);
-            let name = after_separator(trimmed).unwrap_or_else(|| "unnamed failure".to_string());
-            current = Some(TestFailure {
-                name,
-                output: String::new(),
-            });
-            continue;
-        }
-        if lower.starts_with("error") && trimmed.contains("|||") {
-            flush(&mut current, &mut failures);
-            let name = after_separator(trimmed).unwrap_or_else(|| "unnamed error".to_string());
-            current = Some(TestFailure {
-                name,
-                output: String::new(),
-            });
+            match kind {
+                "success" => success_entries += 1,
+                "pending" => pending_entries += 1,
+                "error" => {
+                    error_entries += 1;
+                    current = Some(TestFailure {
+                        name,
+                        output: String::new(),
+                    });
+                }
+                _ => {
+                    fail_entries += 1;
+                    current = Some(TestFailure {
+                        name,
+                        output: String::new(),
+                    });
+                }
+            }
             continue;
         }
         if let Some(failure) = current.as_mut() {
@@ -516,13 +586,18 @@ pub fn parse_plenary(text: &str) -> (TestCounts, Vec<TestFailure>, bool) {
 
     if !summary_seen {
         counts.pass = success_entries;
-        counts.fail = failures
-            .iter()
-            .filter(|f| !f.name.starts_with("error"))
-            .count();
+        counts.fail = fail_entries;
+        counts.error = error_entries;
+        counts.skip = pending_entries;
     }
     let parsed = summary_seen || success_entries > 0 || !failures.is_empty();
-    (counts, failures, parsed)
+    let summary_complete = saw_pass && saw_fail && saw_error;
+    PlenaryParse {
+        counts,
+        failures,
+        parsed,
+        summary_complete,
+    }
 }
 
 fn strip_ansi(text: &str) -> String {
@@ -1323,25 +1398,6 @@ async fn ensure_runner_available(
     Ok(None)
 }
 
-async fn capture_stream<R>(mut reader: R, sink: std::sync::Arc<tokio::sync::Mutex<Vec<u8>>>)
-where
-    R: tokio::io::AsyncRead + Unpin,
-{
-    let mut buffer = [0u8; 8192];
-    loop {
-        match reader.read(&mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(read) => {
-                let mut guard = sink.lock().await;
-                if guard.len() < MAX_CAPTURE_BYTES {
-                    let room = MAX_CAPTURE_BYTES - guard.len();
-                    guard.extend_from_slice(&buffer[..read.min(room)]);
-                }
-            }
-        }
-    }
-}
-
 fn tail_of(bytes: &[u8], max_bytes: usize) -> String {
     let text = String::from_utf8_lossy(bytes);
     if text.len() <= max_bytes {
@@ -1371,170 +1427,6 @@ const MINI_EVENT_LAUNCH: &str = "lua local ok, err = pcall(dofile, vim.env.NVIM_
 /// bytes still equal the verified snapshot, and preloads `mini.test` from the
 /// snapshot so plugin init cannot intercept `require` with another copy.
 const MINI_PRELOAD_CMD: &str = "lua local ok, err = pcall(function() local source = vim.env.NVIM_PILOT_MINI_VERIFIED_SOURCE; local expected = vim.env.NVIM_PILOT_MINI_SELECTED_SOURCE; local files = vim.api.nvim_get_runtime_file('lua/mini/test.lua', false); if not files[1] then error('runner_invalid: mini.test module is not available on runtimepath') end; local function resolve(p) return vim.fn.resolve(vim.fn.fnamemodify(p, ':p')) end; if expected and expected ~= '' and resolve(files[1]) ~= resolve(expected) then error('runner_invalid: runtimepath now selects ' .. files[1] .. ' instead of verified ' .. expected) end; local function read(p) local f = io.open(p, 'rb'); if not f then return nil end; local d = f:read('*a'); f:close(); return d end; if read(files[1]) ~= read(source) then error('runner_invalid: selected mini.test changed after verification') end; local chunk, loaderr = loadfile(source, 't'); if not chunk then error('runner_invalid: cannot load verified mini.test: ' .. tostring(loaderr)) end; local mod = chunk(); if type(mod) ~= 'table' then error('runner_invalid: verified mini.test did not return a module') end; package.loaded['mini.test'] = mod; package.preload['mini.test'] = function() return mod end end); if not ok then io.stderr:write('mini runner verify: ' .. tostring(err) .. '\\n'); vim.cmd('cquit 2') end";
-
-/// Descendants of a test process collected before killing it (Linux /proc).
-fn process_descendants(pid: u32) -> Vec<u32> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut found = Vec::new();
-        let mut queue = vec![pid];
-        let mut seen = std::collections::HashSet::new();
-        seen.insert(pid);
-        while let Some(current) = queue.pop() {
-            let task_dir = format!("/proc/{current}/task");
-            let Ok(tasks) = std::fs::read_dir(&task_dir) else {
-                continue;
-            };
-            for task in tasks.filter_map(Result::ok) {
-                let children_path = task.path().join("children");
-                let Ok(text) = std::fs::read_to_string(&children_path) else {
-                    continue;
-                };
-                for token in text.split_whitespace() {
-                    if let Ok(child) = token.parse::<u32>()
-                        && seen.insert(child)
-                    {
-                        found.push(child);
-                        queue.push(child);
-                    }
-                }
-            }
-        }
-        found
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let Ok(output) = std::process::Command::new("ps")
-            .args(["-axo", "pid=,ppid="])
-            .output()
-        else {
-            return Vec::new();
-        };
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut children: std::collections::HashMap<u32, Vec<u32>> =
-            std::collections::HashMap::new();
-        for line in text.lines() {
-            let mut fields = line.split_whitespace();
-            let (Some(child), Some(parent)) = (fields.next(), fields.next()) else {
-                continue;
-            };
-            if let (Ok(child), Ok(parent)) = (child.parse::<u32>(), parent.parse::<u32>()) {
-                children.entry(parent).or_default().push(child);
-            }
-        }
-        let mut found = Vec::new();
-        let mut queue = vec![pid];
-        let mut seen = std::collections::HashSet::new();
-        seen.insert(pid);
-        while let Some(current) = queue.pop() {
-            if let Some(next) = children.get(&current) {
-                for child in next {
-                    if seen.insert(*child) {
-                        found.push(*child);
-                        queue.push(*child);
-                    }
-                }
-            }
-        }
-        found
-    }
-}
-
-fn process_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        // Signal 0 only tests existence; our own child is never pgroup leader
-        // outside this run and the pid was collected from its tree.
-        unsafe { libc::kill(pid as i32, 0) == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
-
-fn wait_processes_gone(pids: &[u32], budget: Duration) {
-    let deadline = Instant::now() + budget;
-    while Instant::now() < deadline {
-        if !pids.iter().copied().any(process_alive) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Kill the test process and every descendant collected before the kill.
-/// Returns the pids that were signaled so callers can verify reaping.
-fn kill_process_tree(pid: u32) -> Vec<u32> {
-    let descendants = process_descendants(pid);
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-    for descendant in &descendants {
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(*descendant as i32, libc::SIGKILL);
-        }
-    }
-    let mut pids = vec![pid];
-    pids.extend(descendants);
-    pids
-}
-
-fn reap_direct(pid: u32) {
-    #[cfg(unix)]
-    {
-        let mut status = 0;
-        for _ in 0..50 {
-            let result = unsafe { libc::waitpid(pid as i32, &mut status, libc::WNOHANG) };
-            if result == pid as i32 || result < 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-    }
-}
-
-/// owns a spawned test process tree for the whole run; dropping the future
-/// or the guard kills the tree, so cancellation leaves no task-owned process.
-struct ProcessGuard {
-    pid: Option<u32>,
-}
-
-impl ProcessGuard {
-    fn new(pid: u32) -> Self {
-        Self { pid: Some(pid) }
-    }
-
-    fn kill(&mut self) -> Vec<u32> {
-        match self.pid {
-            Some(pid) => kill_process_tree(pid),
-            None => Vec::new(),
-        }
-    }
-
-    fn disarm(&mut self) {
-        self.pid = None;
-    }
-}
-
-impl Drop for ProcessGuard {
-    fn drop(&mut self) {
-        if let Some(pid) = self.pid.take() {
-            let killed = kill_process_tree(pid);
-            reap_direct(pid);
-            let descendants: Vec<u32> = killed.into_iter().filter(|p| *p != pid).collect();
-            wait_processes_gone(&descendants, Duration::from_millis(500));
-        }
-    }
-}
 
 fn find_test_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1800,10 +1692,17 @@ pub async fn run_tests(
         )
     };
 
-    let timeout_ms = request
-        .timeout_ms
-        .unwrap_or(DEFAULT_TEST_TIMEOUT_MS)
-        .clamp(MIN_TEST_TIMEOUT_MS, MAX_TEST_TIMEOUT_MS);
+    let timeout_ms = match request.timeout_ms {
+        Some(ms) if (MIN_TEST_TIMEOUT_MS..=MAX_TEST_TIMEOUT_MS).contains(&ms) => ms,
+        Some(ms) => {
+            return Err(TestRunError::Invalid {
+                message: format!(
+                    "timeout_ms {ms} is outside the test runner budget {MIN_TEST_TIMEOUT_MS}-{MAX_TEST_TIMEOUT_MS} ms"
+                ),
+            });
+        }
+        None => DEFAULT_TEST_TIMEOUT_MS,
+    };
     let timeout = Duration::from_millis(timeout_ms);
     let started = Instant::now();
     let deadline = started + timeout;
@@ -1923,61 +1822,49 @@ pub async fn run_tests(
         );
     }
 
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command.spawn().map_err(|e| TestRunError::Execution {
-        message: format!("cannot start test process {NVIM_BIN}: {e}"),
-    })?;
-    let child_pid = child.id().unwrap_or(0);
-    let mut process_guard = (child_pid != 0).then(|| ProcessGuard::new(child_pid));
-    let stdout_buf = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
-    let stderr_buf = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
-    let stdout_task = child
-        .stdout
-        .take()
-        .map(|stdout| tokio::spawn(capture_stream(stdout, stdout_buf.clone())));
-    let stderr_task = child
-        .stderr
-        .take()
-        .map(|stderr| tokio::spawn(capture_stream(stderr, stderr_buf.clone())));
-
-    let wait_result = tokio::time::timeout(remaining, child.wait()).await;
-    let (status, timed_out) = match wait_result {
-        Ok(result) => {
-            if let Some(guard) = process_guard.as_mut() {
-                guard.disarm();
-            }
-            (result.ok(), false)
-        }
-        Err(_) => {
-            let killed = process_guard
-                .as_mut()
-                .map(ProcessGuard::kill)
-                .unwrap_or_default();
-            #[cfg(not(unix))]
-            let _ = child.kill().await;
-            let status = child.wait().await.ok();
-            if let Some(guard) = process_guard.as_mut() {
-                guard.disarm();
-            }
-            let descendants: Vec<u32> = killed.into_iter().filter(|p| *p != child_pid).collect();
-            wait_processes_gone(&descendants, Duration::from_millis(500));
-            (status, true)
-        }
-    };
-    if let Some(task) = stdout_task {
-        let _ = tokio::time::timeout(Duration::from_secs(1), task).await;
-    }
-    if let Some(task) = stderr_task {
-        let _ = tokio::time::timeout(Duration::from_secs(1), task).await;
-    }
-    let stdout_bytes = stdout_buf.lock().await.clone();
-    let stderr_bytes = stderr_buf.lock().await.clone();
+    let outcome = run_owned_child(
+        command,
+        ShortJobConfig {
+            timeout: remaining.max(Duration::from_millis(1)),
+            head_limit: MAX_CAPTURE_BYTES,
+            tail_limit: MAX_ROLLING_TAIL_BYTES,
+            group_grace: Duration::from_millis(400),
+        },
+    )
+    .await
+    .map_err(|message| TestRunError::Execution { message })?;
+    let timed_out = outcome.timed_out;
+    let exit_code = outcome.exit_code;
+    let cleanup = outcome.cleanup;
+    let cleanup_confirmed = cleanup.confirmed;
+    let stdout_truncated = outcome.stdout.truncated;
+    let stderr_truncated = outcome.stderr.truncated;
+    let stdout_tail_text = tail_of(&outcome.stdout.tail, RAW_TAIL_BYTES);
+    let stderr_tail_text = tail_of(&outcome.stderr.tail, RAW_TAIL_BYTES);
+    let stdout_bytes = outcome.stdout.parse_bytes;
+    let stderr_bytes = outcome.stderr.parse_bytes;
+    let saved_stdout = String::from_utf8_lossy(&outcome.stdout.saved).to_string();
+    let saved_stderr = String::from_utf8_lossy(&outcome.stderr.saved).to_string();
     let stdout = String::from_utf8_lossy(&stdout_bytes).to_string();
     let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
-    let exit_code = status.and_then(|status| status.code());
 
-    let mut warnings: Vec<String> = Vec::new();
+    let mut shared_warnings: Vec<String> = Vec::new();
+    if let Some(wait_error) = &outcome.wait_error {
+        shared_warnings.push(format!("test process wait error: {wait_error}"));
+    }
+    if stdout_truncated || stderr_truncated {
+        shared_warnings.push(
+            "test output exceeded capture limit; bounded head plus rolling tail were parsed and tails are shown"
+                .to_string(),
+        );
+    }
+    if !cleanup.confirmed {
+        shared_warnings.push(format!(
+            "test process group {} cleanup was not confirmed (remaining live pids: {:?})",
+            cleanup.pgid, cleanup.remaining_pids
+        ));
+    }
+
     let mut report = if runner == TestRunner::Mini {
         let events_text = std::fs::read_to_string(&events_path).unwrap_or_default();
         let stream = parse_mini_events(&events_text, &run_id);
@@ -2016,6 +1903,15 @@ pub async fn run_tests(
             verdict.reason = "timeout".to_string();
             parsed = false;
         }
+        if !timed_out && !cleanup_confirmed {
+            verdict.reason = "cleanup_unconfirmed".to_string();
+            verdict.complete = false;
+        }
+        let error_type = if verdict.reason == "cleanup_unconfirmed" {
+            Some("cleanup_unconfirmed".to_string())
+        } else {
+            None
+        };
         TestRunReport {
             requested_runner: request.runner,
             runner,
@@ -2039,7 +1935,12 @@ pub async fn run_tests(
             exit_code_conflict: verdict.exit_code_conflict,
             selection: verdict.selection,
             cases: verdict.cases,
-            warnings: Vec::new(),
+            warnings: shared_warnings.clone(),
+            summary_complete: verdict.complete,
+            output_truncated: stdout_truncated || stderr_truncated,
+            cleanup_confirmed,
+            error_type,
+            environment_hint: None,
         }
     } else {
         let combined = if stderr.trim().is_empty() {
@@ -2047,34 +1948,141 @@ pub async fn run_tests(
         } else {
             format!("{stdout}\n{stderr}")
         };
-        let (mut counts, mut failures, parsed) = match runner {
-            TestRunner::Plenary => parse_plenary(&combined),
+        let mut summary_complete = true;
+        let mut counts;
+        let mut failures;
+        let mut parsed;
+        match runner {
+            TestRunner::Plenary => {
+                let detailed = parse_plenary_detailed(&combined);
+                counts = detailed.counts;
+                failures = detailed.failures;
+                parsed = detailed.parsed;
+                summary_complete = detailed.summary_complete;
+            }
             TestRunner::Lua | TestRunner::Auto => {
-                let parsed = parse_lua(&stdout);
-                if parsed.2 {
-                    parsed
+                let lua_parsed = parse_lua(&stdout);
+                let triple = if lua_parsed.2 {
+                    lua_parsed
                 } else {
                     parse_lua(&combined)
-                }
+                };
+                counts = triple.0;
+                failures = triple.1;
+                parsed = triple.2;
             }
-            TestRunner::Mini => parse_mini(&combined),
+            TestRunner::Mini => {
+                let triple = parse_mini(&combined);
+                counts = triple.0;
+                failures = triple.1;
+                parsed = triple.2;
+            }
+        }
+
+        // Structured startup errors emitted by the launcher take precedence
+        // over text heuristics; text-only markers are only consulted for
+        // startup/load signatures, never for "module not found" inside a
+        // business test assertion.
+        let startup_message = stderr.lines().find_map(|line| {
+            let payload = line.trim().strip_prefix(PLENARY_STARTUP_MARKER)?;
+            let value: Value = serde_json::from_str(payload).ok()?;
+            Some(
+                value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("test runner startup failed")
+                    .to_string(),
+            )
+        });
+        let plenary_load_failed = runner == TestRunner::Plenary
+            && (combined.contains("FAILED TO LOAD FILE")
+                || (exit_code == Some(2)
+                    && !summary_complete
+                    && (combined.contains("E5108") || combined.contains("E492"))));
+        let environment_hint_text = startup_message.as_ref().and_then(|msg| {
+            if msg.contains("require plenary.busted failed") {
+                Some("plenary.nvim could not be loaded from the experiment runtimepath; include its directory in plugin_dirs".to_string())
+            } else {
+                None
+            }
+        });
+
+        let mut reason = if timed_out {
+            "timeout".to_string()
+        } else if !cleanup_confirmed {
+            "cleanup_unconfirmed".to_string()
+        } else if outcome.wait_error.is_some() {
+            "abnormal_exit".to_string()
+        } else if let Some(msg) = &startup_message {
+            if msg.contains("require plenary.busted failed") {
+                "runner_invalid".to_string()
+            } else {
+                "startup_error".to_string()
+            }
+        } else if plenary_load_failed {
+            "load_error".to_string()
+        } else if runner == TestRunner::Plenary && parsed && !summary_complete {
+            "incomplete_summary".to_string()
+        } else if !parsed
+            && runner == TestRunner::Plenary
+            && exit_code == Some(0)
+            && combined.contains("Testing:")
+            && counts.total() == 0
+        {
+            // Upstream plenary exits 0 without a summary when a file defines no
+            // tests (or is empty). Recognize that specific verified empty run.
+            parsed = true;
+            summary_complete = true;
+            "zero_cases".to_string()
+        } else if !parsed {
+            "unparsed".to_string()
+        } else if parsed && summary_complete && counts.total() == 0 {
+            "zero_cases".to_string()
+        } else {
+            String::new()
         };
-        if parsed {
+
+        if reason.is_empty() && parsed {
             reconcile_exit_code(exit_code, parsed, &mut counts, &mut failures);
         }
         let exit_code_conflict =
             parsed && exit_code == Some(0) && (counts.fail > 0 || counts.error > 0);
-        let reason = if timed_out {
-            "timeout"
-        } else if !parsed {
-            "unparsed"
-        } else if exit_code_conflict {
-            "exit_code_conflict"
-        } else if counts.fail > 0 || counts.error > 0 {
-            "case_failure"
-        } else {
-            "ok"
+        if reason.is_empty() {
+            reason = if exit_code_conflict {
+                "exit_code_conflict".to_string()
+            } else if counts.fail > 0 || counts.error > 0 {
+                "case_failure".to_string()
+            } else {
+                "ok".to_string()
+            };
+        }
+        let complete = parsed && summary_complete && !timed_out;
+        let error_type = match reason.as_str() {
+            "cleanup_unconfirmed" => Some("cleanup_unconfirmed".to_string()),
+            "startup_error" => Some("startup_error".to_string()),
+            "runner_invalid" => Some("runner_invalid".to_string()),
+            "load_error" => Some("load_error".to_string()),
+            "abnormal_exit" => Some("test_run_failed".to_string()),
+            _ => None,
         };
+        let mut warnings = shared_warnings;
+        if let Some(hint) = &environment_hint_text {
+            warnings.push(hint.clone());
+        }
+        let mut incomplete_reasons = Vec::new();
+        if timed_out {
+            incomplete_reasons.push("test run timed out".to_string());
+        } else if !complete && parsed {
+            incomplete_reasons.push("test summary was incomplete".to_string());
+        } else if !parsed {
+            incomplete_reasons.push("test output could not be parsed".to_string());
+        }
+        if let Some(msg) = &startup_message {
+            failures.push(TestFailure {
+                name: "runner_startup".to_string(),
+                output: msg.clone(),
+            });
+        }
         TestRunReport {
             requested_runner: request.runner,
             runner,
@@ -2086,25 +2094,34 @@ pub async fn run_tests(
             counts,
             failures,
             report_path: None,
-            stdout_tail: tail_of(&stdout_bytes, RAW_TAIL_BYTES),
-            stderr_tail: tail_of(&stderr_bytes, RAW_TAIL_BYTES),
+            stdout_tail: stdout_tail_text,
+            stderr_tail: stderr_tail_text,
             run_id: Some(run_id.clone()),
             scope: scope.as_str().to_string(),
-            complete: parsed && !timed_out,
-            reason: reason.to_string(),
-            incomplete_reasons: if timed_out {
-                vec!["test run timed out".to_string()]
-            } else {
-                Vec::new()
-            },
+            complete,
+            reason,
+            incomplete_reasons,
             skips: Vec::new(),
             notes: Vec::new(),
             exit_code_conflict,
             selection: None,
             cases: Vec::new(),
-            warnings: Vec::new(),
+            warnings,
+            summary_complete,
+            output_truncated: stdout_truncated || stderr_truncated,
+            cleanup_confirmed,
+            error_type,
+            environment_hint: environment_hint_text,
         }
     };
+
+    if matches!(report.status(), "empty" | "incomplete" | "unparsed") {
+        report.warnings.push(format!(
+            "test run did not execute a complete passing suite (status {}; reason {})",
+            report.status(),
+            report.reason
+        ));
+    }
 
     // Save the complete report keyed by run_id so read-only continuation
     // reads the same result without re-running the tests (KTD8, KTD9).
@@ -2117,8 +2134,8 @@ pub async fn run_tests(
             "summary": report.summary_json(),
             "failures": report.failure_records(),
             "full_failures": report.failures,
-            "stdout": stdout,
-            "stderr": stderr,
+            "stdout": saved_stdout,
+            "stderr": saved_stderr,
         });
         std::fs::write(
             &report_path,
@@ -2130,9 +2147,7 @@ pub async fn run_tests(
         report
             .warnings
             .push(format!("cannot archive test report: {error}"));
-        warnings.push(format!("cannot archive test report: {error}"));
     }
-    report.warnings.extend(warnings);
     Ok(report)
 }
 
@@ -2192,15 +2207,88 @@ Success: 3
 Failed : 2
 Errors : 0
 "#;
-        let (counts, failures, parsed) = parse_plenary(text);
-        assert!(parsed);
-        assert_eq!(counts.pass, 3);
-        assert_eq!(counts.fail, 2);
-        assert_eq!(counts.error, 0);
-        assert_eq!(failures.len(), 2);
-        assert_eq!(failures[0].name, "suite fails one");
-        assert!(failures[0].output.contains("expected 1, got 2"));
-        assert_eq!(failures[1].name, "suite fails two");
+        let detailed = parse_plenary_detailed(text);
+        assert!(detailed.parsed);
+        assert!(detailed.summary_complete);
+        assert_eq!(detailed.counts.pass, 3);
+        assert_eq!(detailed.counts.fail, 2);
+        assert_eq!(detailed.counts.error, 0);
+        assert_eq!(detailed.failures.len(), 2);
+        assert_eq!(detailed.failures[0].name, "suite fails one");
+        assert!(detailed.failures[0].output.contains("expected 1, got 2"));
+        assert_eq!(detailed.failures[1].name, "suite fails two");
+    }
+
+    #[test]
+    fn parses_real_plenary_ansi_tab_output_and_partial_runs() {
+        let text = "\n========================================\t\r\nTesting: \t/tmp/spec.lua\t\r\n\x1b[32mSuccess\x1b[0m\t||\tprobe ok case\t\r\n\x1b[31mFail\x1b[0m\t||\tprobe bad case\t\r\n            probe.lua:3: Expected objects to be equal.\t\r\n\t\r\n\x1b[32mSuccess: \x1b[0m\t1\t\r\n\x1b[31mFailed : \x1b[0m\t1\t\r\n\x1b[31mErrors : \x1b[0m\t0\t\r\n========================================\t\r\nTests Failed. Exit: 1\t\r\n";
+        let detailed = parse_plenary_detailed(text);
+        assert!(detailed.parsed && detailed.summary_complete);
+        assert_eq!(detailed.counts.pass, 1);
+        assert_eq!(detailed.counts.fail, 1);
+        assert_eq!(detailed.failures[0].name, "probe bad case");
+        assert!(
+            detailed.failures[0]
+                .output
+                .contains("Expected objects to be equal")
+        );
+
+        let only_success = parse_plenary_detailed("Success ||| a\nSuccess ||| b\n");
+        assert!(only_success.parsed);
+        assert!(!only_success.summary_complete);
+        assert_eq!(only_success.counts.pass, 2);
+        assert_eq!(only_success.counts.fail, 0);
+    }
+
+    #[test]
+    fn non_mini_status_distinguishes_empty_incomplete_and_cleanup_unconfirmed() {
+        let base = || TestRunReport {
+            requested_runner: TestRunner::Plenary,
+            runner: TestRunner::Plenary,
+            file: "spec.lua".to_string(),
+            exit_code: Some(0),
+            timed_out: false,
+            timeout_ms: 1000,
+            parsed: true,
+            counts: TestCounts::default(),
+            failures: Vec::new(),
+            report_path: None,
+            stdout_tail: String::new(),
+            stderr_tail: String::new(),
+            run_id: None,
+            scope: "file".to_string(),
+            complete: true,
+            reason: "zero_cases".to_string(),
+            incomplete_reasons: Vec::new(),
+            skips: Vec::new(),
+            notes: Vec::new(),
+            exit_code_conflict: false,
+            selection: None,
+            cases: Vec::new(),
+            warnings: Vec::new(),
+            summary_complete: true,
+            output_truncated: false,
+            cleanup_confirmed: true,
+            error_type: None,
+            environment_hint: None,
+        };
+        let empty = base();
+        assert_eq!(empty.status(), "empty");
+
+        let mut partial = base();
+        partial.counts.pass = 1;
+        partial.summary_complete = false;
+        partial.complete = false;
+        partial.reason = "incomplete_summary".to_string();
+        assert_eq!(partial.status(), "incomplete");
+
+        let mut unclean = base();
+        unclean.counts.pass = 1;
+        unclean.complete = false;
+        unclean.cleanup_confirmed = false;
+        unclean.reason = "cleanup_unconfirmed".to_string();
+        assert_eq!(unclean.status(), "error");
+        assert_eq!(unclean.error_type.as_deref(), None);
     }
 
     #[test]
@@ -2242,8 +2330,7 @@ FAIL ||| mini case fails
 
     #[test]
     fn unparseable_output_is_not_reported_as_zero_passing() {
-        let (_, _, parsed) = parse_plenary("random noise without summary\n");
-        assert!(!parsed);
+        assert!(!parse_plenary_detailed("random noise without summary\n").parsed);
         let (_, _, parsed) = parse_lua("not json\n");
         assert!(!parsed);
     }

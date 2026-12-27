@@ -1524,3 +1524,766 @@ async fn v07_frame_evidence_is_pinned_to_range_and_target_loss_blocks_replay()
     overflow.close().await;
     Ok(())
 }
+
+async fn u345_minimal(
+    session: &mut McpSession,
+) -> Result<(String, String, u32), Box<dyn std::error::Error>> {
+    let created = session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "create", "mode": "minimal" }),
+        )
+        .await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let root = created["data"]["private_root"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pid = created["data"]["pid"].as_u64().unwrap() as u32;
+    Ok((id, root, pid))
+}
+
+async fn u345_run_lua(
+    session: &mut McpSession,
+    id: &str,
+    code: &str,
+    extra: Value,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut step = json!({ "type": "lua", "code": code });
+    for (k, v) in extra.as_object().into_iter().flatten() {
+        step[k] = v.clone();
+    }
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "run", "experiment_id": id, "steps": [step] }),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn u3_request_schema_budgets_and_plugins_contract() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut session = McpSession::start().await?;
+    let tools = session.list_tools().await.expect("tools/list");
+    let debug_sandbox = tools
+        .iter()
+        .find(|t| t["name"] == "debug_sandbox")
+        .expect("debug_sandbox tool");
+    let input_schema = &debug_sandbox["inputSchema"];
+    let variants = input_schema["$defs"]["Step"]["oneOf"]
+        .as_array()
+        .expect("Step oneOf schema");
+    let variant = |kind: &str| -> &Value {
+        variants
+            .iter()
+            .find(|v| v["properties"]["type"]["const"] == json!(kind))
+            .unwrap_or_else(|| panic!("missing variant {kind}"))
+    };
+    assert!(variant("lua")["properties"]["timeout_ms"].is_object());
+    assert!(variant("command")["properties"]["timeout_ms"].is_object());
+    assert!(variant("trigger")["properties"]["timeout_ms"].is_null());
+    assert_eq!(variant("lua")["required"], json!(["type", "code"]));
+
+    // Non-bisect non-empty plugins rejected in both plan and create before side effects.
+    let plugin_dir = tempfile::tempdir()?;
+    for action in ["plan", "create"] {
+        let err = session
+            .call_raw(
+                "debug_sandbox",
+                json!({
+                    "action": action,
+                    "mode": "custom",
+                    "plugin_dirs": [plugin_dir.path()],
+                    "plugins": [{ "name": "p", "dir": plugin_dir.path(), "module": "p" }]
+                }),
+            )
+            .await
+            .expect_err("custom plugins must be rejected");
+        assert!(
+            err.contains("plugin_dirs") && err.contains("bisect"),
+            "{err}"
+        );
+    }
+    let empty_plugins_plan = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "plan",
+                "mode": "custom",
+                "plugin_dirs": [plugin_dir.path()],
+                "plugins": []
+            }),
+        )
+        .await?;
+    assert_eq!(empty_plugins_plan["data"]["plan"]["mode"], json!("custom"));
+
+    let (id, _root, _pid) = u345_minimal(&mut session).await?;
+    // Top-level timeout_ms out-of-range rejected before first write.
+    for bad in [99, 30001] {
+        let err = session
+            .call_raw(
+                "debug_sandbox",
+                json!({
+                    "action": "run",
+                    "experiment_id": id,
+                    "timeout_ms": bad,
+                    "steps": [{ "type": "lua", "code": "io.open('u3_top_sentinel.txt','w'):write('x')" }]
+                }),
+            )
+            .await
+            .expect_err("top-level out-of-range timeout_ms must fail");
+        assert!(err.contains("100-30000"), "{err}");
+    }
+    let check = u345_run_lua(
+        &mut session,
+        &id,
+        "return vim.fn.filereadable('u3_top_sentinel.txt')",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(
+        check["data"]["run"]["steps"][0]["result"]["returned"],
+        json!(0),
+        "{check}"
+    );
+
+    // Step 2 invalid field/budget or Trigger timeout_ms must leave step 1 unexecuted.
+    let bad_batches = [
+        json!([
+            { "type": "lua", "code": "io.open('u3_step1_a.txt','w'):write('x')" },
+            { "type": "lua", "code": "return 1", "timeout_ms": 99 }
+        ]),
+        json!([
+            { "type": "lua", "code": "io.open('u3_step1_b.txt','w'):write('x')" },
+            { "type": "lua", "cod": "return 1" }
+        ]),
+        json!([
+            { "type": "lua", "code": "io.open('u3_step1_c.txt','w'):write('x')" },
+            { "type": "trigger", "event": "BufEnter", "timeout_ms": 500 }
+        ]),
+        json!([
+            { "type": "lua", "code": "io.open('u3_step1_d.txt','w'):write('x')" },
+            { "type": "tests", "runner": "lua", "file": "x.lua", "timeout_ms": 700000 }
+        ]),
+        json!([
+            { "type": "lua", "code": "io.open('u3_step1_e.txt','w'):write('x')" },
+            { "type": "command", "command": "echo 1", "timeout_ms": 30001 }
+        ]),
+    ];
+    for batch in bad_batches {
+        let res = session
+            .call(
+                "debug_sandbox",
+                json!({ "action": "run", "experiment_id": id, "steps": batch }),
+            )
+            .await;
+        assert!(
+            res.is_err(),
+            "batch must be rejected before step 0: {batch}"
+        );
+    }
+    let files_check = u345_run_lua(
+        &mut session,
+        &id,
+        "return vim.fn.filereadable('u3_step1_a.txt') + vim.fn.filereadable('u3_step1_b.txt') + vim.fn.filereadable('u3_step1_c.txt') + vim.fn.filereadable('u3_step1_d.txt') + vim.fn.filereadable('u3_step1_e.txt')",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(
+        files_check["data"]["run"]["steps"][0]["result"]["returned"],
+        json!(0),
+        "{files_check}"
+    );
+
+    // Wait condition timeout keeps condition error_type and does not quarantine writes.
+    let w = session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "run", "experiment_id": id, "steps": [{ "type": "wait", "condition": "false", "timeout_ms": 150 }] }),
+        )
+        .await?;
+    assert_eq!(
+        w["data"]["run"]["steps"][0]["status"],
+        json!("timeout"),
+        "{w}"
+    );
+    assert_eq!(
+        w["data"]["run"]["steps"][0]["result"]["error_type"],
+        json!("wait_timeout"),
+        "{w}"
+    );
+    assert_eq!(
+        w["data"]["run"]["steps"][0]["result"]["satisfied"],
+        json!(false),
+        "{w}"
+    );
+    let after_wait = u345_run_lua(&mut session, &id, "return 7", json!({})).await?;
+    assert_eq!(
+        after_wait["data"]["run"]["steps"][0]["result"]["returned"],
+        json!(7),
+        "{after_wait}"
+    );
+
+    // Lua step override shorter than top-level timeout_ms: timeout status + step_timeout.
+    let override_run = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "run",
+                "experiment_id": id,
+                "timeout_ms": 10000,
+                "steps": [{ "type": "lua", "code": "vim.wait(5000, function() return false end, 20)", "timeout_ms": 250 }]
+            }),
+        )
+        .await?;
+    let s0 = &override_run["data"]["run"]["steps"][0];
+    assert_eq!(s0["status"], json!("timeout"), "{override_run}");
+    assert_eq!(
+        s0["result"]["error_type"],
+        json!("step_timeout"),
+        "{override_run}"
+    );
+    assert!(s0["duration_ms"].as_u64().unwrap() < 2000, "{s0}");
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id }),
+        )
+        .await?;
+
+    // Tests step uses independent runner budget (120s not capped at 30s).
+    let scripts_dir = tempfile::tempdir()?;
+    let quick_test = scripts_dir.path().join("quick_spec.lua");
+    std::fs::write(
+        &quick_test,
+        "print(vim.json.encode({ pass = 1, fail = 0 }))\n",
+    )?;
+    let created = session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "create", "mode": "minimal", "files": [quick_test] }),
+        )
+        .await?;
+    let tid = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tests_run = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "run",
+                "experiment_id": tid,
+                "steps": [{ "type": "tests", "runner": "lua", "file": "quick_spec.lua", "timeout_ms": 120000 }]
+            }),
+        )
+        .await?;
+    let tstep = &tests_run["data"]["run"]["steps"][0];
+    assert_eq!(tstep["status"], json!("ok"), "{tests_run}");
+    assert_eq!(tstep["result"]["status"], json!("passed"), "{tests_run}");
+    assert_eq!(tstep["result"]["timeout_ms"], json!(120000), "{tstep}");
+    assert_eq!(tests_run["data"]["timed_out"], json!(false), "{tests_run}");
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": tid }),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn u4_timeout_quarantine_hit_enter_state_and_same_op_unlock()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut session = McpSession::start().await?;
+
+    // 1. Quarantine unlock only after same operation reaches terminal state.
+    let (id_unlock, _root, _pid) = u345_minimal(&mut session).await?;
+    let t = u345_run_lua(
+        &mut session,
+        &id_unlock,
+        "vim.g.u4_slow_flag = 'started'; vim.wait(900, function() return false end, 20); return 'finished'",
+        json!({ "timeout_ms": 150 }),
+    )
+    .await?;
+    assert_eq!(
+        t["data"]["run"]["steps"][0]["status"],
+        json!("timeout"),
+        "{t}"
+    );
+    assert_eq!(
+        t["data"]["run"]["steps"][0]["result"]["quarantined"],
+        json!(true),
+        "{t}"
+    );
+    let blocked = u345_run_lua(
+        &mut session,
+        &id_unlock,
+        "vim.g.u4_should_not_run = true; return 1",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(
+        blocked["data"]["run"]["steps"][0]["result"]["error_type"],
+        json!("experiment_quarantined"),
+        "{blocked}"
+    );
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    let after_term = u345_run_lua(&mut session, &id_unlock, "return 'unlocked'", json!({})).await?;
+    assert_eq!(
+        after_term["data"]["run"]["steps"][0]["status"],
+        json!("ok"),
+        "same-operation terminal state must unlock experiment: {after_term}"
+    );
+    assert_eq!(
+        after_term["data"]["run"]["steps"][0]["result"]["returned"],
+        json!("unlocked")
+    );
+
+    // 2. auto_dismiss without exclusive UI is refused with zero keys.
+    let (id_hint, _r2, _p2) = u345_minimal(&mut session).await?;
+    let refused = u345_run_lua(
+        &mut session,
+        &id_hint,
+        "return 1",
+        json!({ "auto_dismiss": true }),
+    )
+    .await?;
+    let rs = &refused["data"]["run"]["steps"][0];
+    assert_eq!(rs["status"], json!("error"), "{refused}");
+    assert_eq!(rs["result"]["status"], json!("not_started"), "{refused}");
+    assert_eq!(
+        rs["result"]["error_type"],
+        json!("manual_required"),
+        "{refused}"
+    );
+
+    // 3. Hit-enter-like multi-line echo timeout records mode/blocking, zero keys, then destroy reaps.
+    let hit_enter_code = r#"
+        local lines = {}
+        for i = 1, 80 do lines[i] = {'u4-prompt-line-' .. i, 'ErrorMsg'} end
+        vim.api.nvim_echo(lines, true, {})
+        vim.wait(8000, function() return false end, 50)
+        return true
+    "#;
+    let he = u345_run_lua(
+        &mut session,
+        &id_hint,
+        hit_enter_code,
+        json!({ "timeout_ms": 500 }),
+    )
+    .await?;
+    let hs = &he["data"]["run"]["steps"][0];
+    assert_eq!(hs["status"], json!("timeout"), "{he}");
+    let editor_state = &hs["result"]["editor_state"];
+    assert!(editor_state.is_object(), "editor_state missing: {he}");
+    assert_eq!(editor_state["keys_sent"], json!(0), "{editor_state}");
+    if editor_state["status"] == json!("observed") {
+        assert!(editor_state["mode"].is_string(), "{editor_state}");
+        assert!(editor_state["blocking"].is_boolean(), "{editor_state}");
+    }
+
+    // 4. Sandbox group & destroy with live spawned background child after write timeout.
+    let bg_code = r#"
+        os.execute("sleep 40 & echo $! > u4_bg_child.pid")
+        local deadline = vim.uv.now() + 1500
+        while not vim.uv.fs_stat("u4_bg_child.pid") and vim.uv.now() < deadline do vim.wait(10) end
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'U4_SIDE_EFFECT_LINE' })
+        vim.g.u4_first = 'yes'
+        vim.wait(8000, function() return false end, 50)
+        return true
+    "#;
+    let (id_bg, root_bg, pid_bg) = u345_minimal(&mut session).await?;
+    struct BystanderGuard(std::process::Child);
+    impl Drop for BystanderGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut sentinel = BystanderGuard(
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("bystander sentinel"),
+    );
+    let bg = u345_run_lua(&mut session, &id_bg, bg_code, json!({ "timeout_ms": 400 })).await?;
+    let bstep = &bg["data"]["run"]["steps"][0];
+    assert_eq!(bstep["status"], json!("timeout"), "{bg}");
+    assert_eq!(bstep["result"]["error_type"], json!("step_timeout"), "{bg}");
+    assert_eq!(bstep["result"]["side_effects"], json!("unknown"), "{bg}");
+    assert_eq!(
+        bstep["result"]["may_have_side_effects"],
+        json!(true),
+        "{bg}"
+    );
+    assert_eq!(bg["data"]["run"]["verdict"], json!("invalid"), "{bg}");
+
+    let bg_pid_file = std::path::PathBuf::from(&root_bg).join("work/u4_bg_child.pid");
+    let bg_child_pid: u32 = std::fs::read_to_string(&bg_pid_file)?.trim().parse()?;
+
+    // Second write refused; read-only assert probe still allowed and proves second write did not run.
+    let refused2 = u345_run_lua(
+        &mut session,
+        &id_bg,
+        "vim.g.u4_second = 'ran'; return 2",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(
+        refused2["data"]["run"]["steps"][0]["result"]["error_type"],
+        json!("experiment_quarantined"),
+        "{refused2}"
+    );
+    let readonly = session
+        .call(
+            "debug_sandbox",
+            json!({
+                "action": "run",
+                "experiment_id": id_bg,
+                "steps": [{ "type": "assert", "lua": "vim.g.u4_second == nil and vim.g.u4_first == 'yes'", "op": "eq", "value": true }]
+            }),
+        )
+        .await?;
+    assert_eq!(
+        readonly["data"]["run"]["completed"],
+        json!(true),
+        "{readonly}"
+    );
+
+    // Background child spawned by Lua is still alive before destroy.
+    let alive_before = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &bg_child_pid.to_string()])
+        .output()?;
+    assert!(
+        !String::from_utf8_lossy(&alive_before.stdout)
+            .trim()
+            .is_empty(),
+        "bg child should still be alive before destroy"
+    );
+    let pgid_before = std::process::Command::new("ps")
+        .args(["-o", "pgid=", "-p", &bg_child_pid.to_string()])
+        .output()?;
+    assert_eq!(
+        String::from_utf8_lossy(&pgid_before.stdout).trim(),
+        pid_bg.to_string(),
+        "bg child must be in sandbox's process group"
+    );
+
+    let destroyed = session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id_bg }),
+        )
+        .await?;
+    assert_eq!(destroyed["data"]["status"], json!("closed"), "{destroyed}");
+    assert_eq!(
+        destroyed["data"]["cleanup"]["process_reaped"],
+        json!(true),
+        "{destroyed}"
+    );
+    assert_eq!(
+        destroyed["data"]["cleanup"]["directory_removed"],
+        json!(true),
+        "{destroyed}"
+    );
+    assert!(
+        !std::path::Path::new(&root_bg).exists(),
+        "private root must be removed after confirmed cleanup"
+    );
+    assert!(
+        session
+            .call("debug_sandbox", json!({ "action": "list" }))
+            .await?["data"]["experiments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["experiment_id"] != json!(id_bg))
+    );
+
+    // Group empty and bg child gone; bystander sentinel and MCP server alive.
+    for _ in 0..40 {
+        let ps = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &bg_child_pid.to_string()])
+            .output()?;
+        let stat = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+        if stat.is_empty() || stat.starts_with('Z') {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let ps_bg = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &bg_child_pid.to_string()])
+        .output()?;
+    let stat_bg = String::from_utf8_lossy(&ps_bg.stdout).trim().to_string();
+    assert!(
+        stat_bg.is_empty() || stat_bg.starts_with('Z'),
+        "bg child {bg_child_pid} still running ({stat_bg})"
+    );
+    let group_ps = std::process::Command::new("ps")
+        .args(["-axo", "pgid=,stat="])
+        .output()?;
+    let gid_target = format!("{pid_bg}");
+    for line in String::from_utf8_lossy(&group_ps.stdout).lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() >= 2 && f[0] == gid_target {
+            assert!(
+                f[1].starts_with('Z'),
+                "sandbox process group still has live member: {line}"
+            );
+        }
+    }
+    assert_eq!(
+        sentinel.0.try_wait()?,
+        None,
+        "bystander sentinel must survive"
+    );
+    drop(sentinel);
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id_unlock }),
+        )
+        .await?;
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id_hint }),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn u5_lua_results_encoding_and_message_isolation() -> Result<(), Box<dyn std::error::Error>> {
+    let mut session = McpSession::start().await?;
+    let (id, _root, _pid) = u345_minimal(&mut session).await?;
+
+    let no_ret = u345_run_lua(&mut session, &id, "local x = 1", json!({})).await?;
+    let r0 = &no_ret["data"]["run"]["steps"][0];
+    assert_eq!(r0["status"], json!("ok"), "{no_ret}");
+    assert!(
+        r0["result"].get("returned").is_some(),
+        "returned key must exist: {no_ret}"
+    );
+    assert_eq!(r0["result"]["returned"], Value::Null);
+    assert_eq!(r0["result"]["count"], json!(0));
+
+    let nil_ret = u345_run_lua(&mut session, &id, "return nil", json!({})).await?;
+    assert_eq!(
+        nil_ret["data"]["run"]["steps"][0]["result"]["count"],
+        json!(1)
+    );
+    assert_eq!(
+        nil_ret["data"]["run"]["steps"][0]["result"]["returned"],
+        Value::Null
+    );
+
+    let multi = u345_run_lua(&mut session, &id, "return 10, 20, 30", json!({})).await?;
+    assert_eq!(
+        multi["data"]["run"]["steps"][0]["result"]["count"],
+        json!(3)
+    );
+    assert_eq!(
+        multi["data"]["run"]["steps"][0]["result"]["returned"],
+        json!(10)
+    );
+
+    let shared = u345_run_lua(
+        &mut session,
+        &id,
+        "local s = { x = 1 }; return { a = s, b = s, empty = vim.empty_dict() }",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(
+        shared["data"]["run"]["steps"][0]["status"],
+        json!("ok"),
+        "{shared}"
+    );
+    assert_eq!(
+        shared["data"]["run"]["steps"][0]["result"]["returned"]["a"]["x"],
+        json!(1)
+    );
+    assert_eq!(
+        shared["data"]["run"]["steps"][0]["result"]["returned"]["b"]["x"],
+        json!(1)
+    );
+
+    let bad_returns = [
+        "local t = {}; t.self = t; return t",
+        "return function() end",
+        "local t = {}; local c = t; for i=1,20 do local n = {}; c.next = n; c = n end; return t",
+        "local t = {}; for i=1,10100 do t['k'..i] = i end; return t",
+        "return 0/0",
+        "return string.rep('a', 300 * 1024)",
+    ];
+    for code in bad_returns {
+        let res = u345_run_lua(&mut session, &id, code, json!({})).await?;
+        let step = &res["data"]["run"]["steps"][0];
+        assert_eq!(step["status"], json!("error"), "case {code}: {res}");
+        assert_eq!(
+            step["result"]["error_type"],
+            json!("return_value_not_encodable"),
+            "case {code}: {res}"
+        );
+        assert_eq!(
+            step["result"]["executed"],
+            json!(true),
+            "case {code}: {res}"
+        );
+        assert!(
+            !serde_json::to_string(&res)?.contains("E1502"),
+            "E1502 leaked into editor messages: {res}"
+        );
+    }
+
+    let syntax = u345_run_lua(
+        &mut session,
+        &id,
+        "io.open('u5_syntax_side.txt', 'w'):write('no') this is not valid lua ===",
+        json!({}),
+    )
+    .await?;
+    let ss = &syntax["data"]["run"]["steps"][0];
+    assert_eq!(ss["status"], json!("error"), "{syntax}");
+    assert_eq!(
+        ss["result"]["error_type"],
+        json!("syntax_error"),
+        "{syntax}"
+    );
+    assert_eq!(ss["result"]["executed"], json!(false), "{syntax}");
+    assert_eq!(ss["result"]["side_effects"], json!("none"), "{syntax}");
+    assert!(ss["result"]["line"].as_u64().unwrap_or(0) >= 1, "{syntax}");
+    assert!(
+        !ss["message"].as_str().unwrap_or("").contains("API error"),
+        "{syntax}"
+    );
+
+    let rt = u345_run_lua(
+        &mut session,
+        &id,
+        "io.open('u5_rt_side.txt', 'w'):write('yes')\nerror('BOOM_U5_RUNTIME')",
+        json!({}),
+    )
+    .await?;
+    let rs = &rt["data"]["run"]["steps"][0];
+    assert_eq!(rs["status"], json!("error"), "{rt}");
+    assert_eq!(rs["result"]["error_type"], json!("runtime_error"), "{rt}");
+    assert_eq!(rs["result"]["executed"], json!(true), "{rt}");
+    assert_eq!(rs["result"]["side_effects"], json!("possible"), "{rt}");
+    assert!(rs["result"]["line"].as_u64().unwrap_or(0) >= 1, "{rt}");
+    assert!(
+        rs["result"]["traceback"]
+            .as_str()
+            .unwrap_or("")
+            .contains("traceback"),
+        "{rt}"
+    );
+    assert!(
+        rs["result"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("BOOM_U5_RUNTIME"),
+        "{rt}"
+    );
+    assert!(
+        !rs["result"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("API error"),
+        "{rt}"
+    );
+
+    // Silent success after failures carries zero old messages.
+    let old_fail = u345_run_lua(
+        &mut session,
+        &id,
+        "vim.cmd('echomsg ' .. vim.fn.string('U5_OLD_HIST')); error('old-fail')",
+        json!({}),
+    )
+    .await?;
+    assert_eq!(old_fail["data"]["run"]["completed"], json!(false));
+    let ok_quiet = u345_run_lua(&mut session, &id, "return 'quiet-ok'", json!({})).await?;
+    assert_eq!(ok_quiet["data"]["run"]["messages"], json!([]), "{ok_quiet}");
+    assert_eq!(ok_quiet["data"]["verdict"], json!("pass"));
+
+    // >20 new messages: run messages last 20 chronological; failure lua_messages newest 8 chronological.
+    let many_msgs = r#"
+        for i = 1, 25 do
+            vim.cmd('echomsg ' .. vim.fn.string('U5_MSG_' .. i))
+        end
+        error('U5_MANY_FAIL')
+    "#;
+    let many = u345_run_lua(&mut session, &id, many_msgs, json!({})).await?;
+    let run = &many["data"]["run"];
+    let run_msgs = run["messages"].as_array().unwrap();
+    assert_eq!(run_msgs.len(), 20, "{run}");
+    assert_eq!(run["messages_meta"]["truncated"], json!(true), "{run}");
+    let fc = &run["failure_context"];
+    let lua_msgs: Vec<String> = fc["lua_messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    assert_eq!(lua_msgs.len(), 8, "expected newest 8 step messages: {fc}");
+    assert_eq!(fc["lua_messages_meta"]["truncated"], json!(true), "{fc}");
+    let indices: Vec<u32> = lua_msgs
+        .iter()
+        .filter_map(|m| m.find("U5_MSG_").map(|pos| &m[pos + 7..]))
+        .map(|s| {
+            s.chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<u32>()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        indices,
+        vec![18, 19, 20, 21, 22, 23, 24, 25],
+        "lua_messages must be newest 8 oldest-first: {lua_msgs:?}"
+    );
+
+    // messages clear produces explicit gap instead of old history.
+    let cleared = u345_run_lua(
+        &mut session,
+        &id,
+        "vim.cmd('messages clear'); vim.cmd('echomsg ' .. vim.fn.string('U5_AFTER_CLEAR')); error('after-clear')",
+        json!({}),
+    )
+    .await?;
+    let gaps = &cleared["data"]["run"]["failure_context"]["lua_messages_meta"]["gaps"];
+    assert!(
+        gaps.as_array().is_some_and(|a| !a.is_empty()),
+        "clear must declare a message gap: {cleared}"
+    );
+    let after_clear_msgs = cleared["data"]["run"]["failure_context"]["lua_messages"].to_string();
+    assert!(
+        !after_clear_msgs.contains("U5_MSG_25"),
+        "cleared history leaked stale messages: {after_clear_msgs}"
+    );
+
+    // Error kind separation for reduction (verdict kinds distinct via error_type/status).
+    assert_eq!(ss["result"]["error_type"], json!("syntax_error"));
+    assert_eq!(rs["result"]["error_type"], json!("runtime_error"));
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id }),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}

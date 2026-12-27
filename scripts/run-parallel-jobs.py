@@ -107,33 +107,147 @@ def assign_log_paths(jobs: list[dict[str, str]], log_dir: Path) -> dict[str, Pat
     return paths
 
 
-def _terminate_active_procs(active: dict[int, subprocess.Popen[Any]], lock: threading.Lock, grace: float = 2.0) -> None:
-    with lock:
-        procs = list(active.values())
-    for proc in procs:
+def _safe_group(pgid: int) -> bool:
+    return pgid > 1 and pgid != os.getpgrp()
+
+
+def _group_live_pids(pgid: int) -> list[int]:
+    """Non-zombie member PIDs of a job group; never targets host/self group."""
+    if not _safe_group(pgid):
+        return []
+    try:
+        out = subprocess.run(
+            ["/bin/ps", "-axo", "pgid=,stat=,pid="],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
+            os.killpg(pgid, 0)
+            return [0]
+        except OSError:
+            return []
+    pids: list[int] = []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) < 3:
+            continue
+        try:
+            group = int(fields[0])
+            pid = int(fields[2])
+        except ValueError:
+            continue
+        if group == pgid and not fields[1].startswith("Z"):
+            pids.append(pid)
+    return pids
+
+
+def _signal_group(proc: subprocess.Popen[Any], pgid: int, signum: int) -> bool:
+    if _safe_group(pgid):
+        try:
+            os.killpg(pgid, signum)
+            return True
         except (ProcessLookupError, PermissionError, OSError):
-            try:
-                proc.terminate()
-            except OSError:
-                pass
+            pass
+    try:
+        if signum == signal.SIGTERM:
+            proc.terminate()
+        else:
+            proc.kill()
+        return True
+    except OSError:
+        return False
+
+
+def _cleanup_group(
+    pgid: int,
+    proc: subprocess.Popen[Any],
+    grace: float = 1.0,
+    *,
+    already_termed: bool = False,
+) -> dict[str, Any]:
+    term_sent = already_termed or _signal_group(proc, pgid, signal.SIGTERM)
+    kill_sent = False
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
-        with lock:
-            if not active:
-                return
+        proc.poll()
+        if not _group_live_pids(pgid):
+            break
         time.sleep(0.05)
+    if _group_live_pids(pgid):
+        kill_sent = _signal_group(proc, pgid, signal.SIGKILL)
+        kill_deadline = time.monotonic() + grace
+        while time.monotonic() < kill_deadline:
+            proc.poll()
+            if not _group_live_pids(pgid):
+                break
+            time.sleep(0.05)
+    try:
+        proc.wait(timeout=2)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    remaining = _group_live_pids(pgid)
+    return {
+        "pgid": pgid,
+        "pid": proc.pid,
+        "exit_code": proc.poll(),
+        "term_sent": term_sent,
+        "kill_sent": kill_sent,
+        "group_empty": not remaining,
+        "remaining_pids": remaining,
+    }
+
+
+def _terminate_active_procs(
+    active: dict[int, subprocess.Popen[Any]],
+    lock: threading.Lock,
+    grace: float = 2.0,
+    cleanup_log: list[dict[str, Any]] | None = None,
+) -> None:
+    # Snapshot groups once; never rely on the mutable `active` dict to decide
+    # when escalation stops because a leader exiting drops its entry early.
     with lock:
-        procs = list(active.values())
-    for proc in procs:
+        snapshot = list(active.items())
+    if not snapshot:
+        return
+    for pgid, proc in snapshot:
+        _signal_group(proc, pgid, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        for _, proc in snapshot:
+            proc.poll()
+        if all(not _group_live_pids(pgid) for pgid, _ in snapshot):
+            break
+        time.sleep(0.05)
+    killed: set[int] = set()
+    for pgid, proc in snapshot:
+        if _group_live_pids(pgid):
+            if _signal_group(proc, pgid, signal.SIGKILL):
+                killed.add(pgid)
+    for pgid, proc in snapshot:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            proc.wait(timeout=2)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        verify_deadline = time.monotonic() + grace
+        while time.monotonic() < verify_deadline and _group_live_pids(pgid):
+            time.sleep(0.05)
+        remaining = _group_live_pids(pgid)
+        record = {
+            "pgid": pgid,
+            "pid": proc.pid,
+            "exit_code": proc.poll(),
+            "term_sent": True,
+            "kill_sent": pgid in killed,
+            "group_empty": not remaining,
+            "remaining_pids": remaining,
+        }
+        if cleanup_log is not None:
+            cleanup_log.append(record)
 
 
 def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict[str, Any]:
@@ -144,12 +258,15 @@ def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict
     lock = threading.Lock()
     stop_event = threading.Event()
     completion_counter = {"value": 0}
+    group_cleanups: list[dict[str, Any]] = []
 
     def run_job(job: dict[str, str]) -> dict[str, Any]:
         name = job["name"]
         log_path = log_paths[name]
         started = time.monotonic()
         exit_code: int | None = None
+        pgid: int | None = None
+        group_cleanup_confirmed = True
         try:
             with open(log_path, "wb") as log_file:
                 proc = subprocess.Popen(
@@ -159,11 +276,23 @@ def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                 )
+                pgid = proc.pid
                 with lock:
                     active[proc.pid] = proc
                 try:
                     exit_code = proc.wait()
                 finally:
+                    # Keep the group registered until residual members are
+                    # cleaned and verified, so an interrupt snapshot never
+                    # misses a group whose leader already exited. Cleanup is
+                    # idempotent and group-scoped, so racing the interrupt
+                    # cleaner on the same group is safe.
+                    leftover = _group_live_pids(proc.pid)
+                    if leftover:
+                        cleanup_record = _cleanup_group(proc.pid, proc)
+                        group_cleanup_confirmed = bool(cleanup_record["group_empty"])
+                        with lock:
+                            group_cleanups.append({**cleanup_record, "job": name})
                     with lock:
                         active.pop(proc.pid, None)
         except OSError as error:
@@ -184,6 +313,8 @@ def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict
             "duration_ms": duration_ms,
             "finished_seq": finished_seq,
             "status": "passed" if exit_code == 0 else "failed",
+            "pgid": pgid,
+            "group_cleanup_confirmed": group_cleanup_confirmed,
         }
 
     interrupted_signum: int | None = None
@@ -212,13 +343,13 @@ def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict
             stop_event.set()
             for future in futures:
                 future.cancel()
-            _terminate_active_procs(active, lock)
+            _terminate_active_procs(active, lock, cleanup_log=group_cleanups)
             executor.shutdown(wait=True, cancel_futures=True)
         except BaseException:
             stop_event.set()
             for future in futures:
                 future.cancel()
-            _terminate_active_procs(active, lock)
+            _terminate_active_procs(active, lock, cleanup_log=group_cleanups)
             executor.shutdown(wait=True, cancel_futures=True)
             raise
         else:
@@ -246,6 +377,7 @@ def run_pool(jobs: list[dict[str, str]], jobs_count: int, log_dir: Path) -> dict
         "results": results,
         "interrupted_signum": interrupted_signum,
         "log_dir": str(log_dir),
+        "group_cleanups": group_cleanups,
     }
 
 
@@ -281,6 +413,12 @@ def render_report(pool: dict[str, Any]) -> tuple[str, int, str | None]:
         f"parallel-jobs summary: total={len(jobs)} concurrency={pool['jobs_count']} "
         f"interrupted={pool['interrupted_signum']} logs={pool['log_dir']}"
     )
+    group_cleanups = pool.get("group_cleanups", [])
+    if group_cleanups:
+        all_empty = all(item.get("group_empty") for item in group_cleanups)
+        lines.append(
+            f"parallel-jobs group-cleanups: count={len(group_cleanups)} all_empty={str(all_empty).lower()}"
+        )
     failures: list[dict[str, Any]] = []
     for job in jobs:
         name = job["name"]
@@ -402,6 +540,75 @@ def self_test() -> int:
                     break
                 time.sleep(0.05)
             check(not alive, f"child process group terminated (pid {child_pid})")
+
+        # Leader exits on TERM while a group descendant ignores TERM: cleanup
+        # must escalate on the group rather than stop when the leader exits.
+        stubborn_pid_file = root / "stubborn.pid"
+        term_spec_path = root / "term-escalation.json"
+        sibling_marker = root / "sibling_done"
+        leader_py = root / "leader.py"
+        leader_py.write_text(
+            "import signal, subprocess, sys, time\n"
+            "signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0))\n"
+            "c = subprocess.Popen([sys.executable, '-c', "
+            "'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'])\n"
+            "open(sys.argv[1], 'w').write(str(c.pid))\n"
+            "time.sleep(30)\n",
+            encoding="utf-8",
+        )
+        term_spec = [
+            {
+                "name": "stubborn descendant",
+                "command": f"{sys.executable} {leader_py} {stubborn_pid_file}; echo leader-exited",
+            },
+            {
+                "name": "sibling",
+                "command": f"echo ok > {sibling_marker}",
+            },
+        ]
+        term_spec_path.write_text(json.dumps(term_spec), encoding="utf-8")
+        tproc = subprocess.Popen(
+            [sys.executable, script, "--jobs", "2", "--log-dir", str(root / "term-logs"), "--spec", str(term_spec_path)],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        stubborn_pid: int | None = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if stubborn_pid_file.exists() and sibling_marker.exists():
+                try:
+                    stubborn_pid = int(stubborn_pid_file.read_text(encoding="utf-8").strip())
+                    time.sleep(0.05)
+                    break
+                except ValueError:
+                    pass
+            time.sleep(0.05)
+        check(stubborn_pid is not None, "TERM-escalation fixture descendant started")
+        tproc.send_signal(signal.SIGTERM)
+        try:
+            t_out, t_err = tproc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            tproc.kill()
+            t_out, t_err = tproc.communicate()
+            check(False, "scheduler exits after SIGTERM with stubborn descendant")
+        else:
+            check(tproc.returncode == 143, f"SIGTERM exit code 143 (got {tproc.returncode}, out={t_out}, err={t_err})")
+        if stubborn_pid is not None:
+            gone = False
+            for _ in range(50):
+                try:
+                    os.kill(stubborn_pid, 0)
+                    ps = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(stubborn_pid)], capture_output=True, text=True).stdout.strip()
+                    if not ps or ps.startswith("Z"):
+                        gone = True
+                        break
+                except ProcessLookupError:
+                    gone = True
+                    break
+                time.sleep(0.05)
+            check(gone, f"TERM-ignoring descendant killed even after leader exited (pid {stubborn_pid})")
+        check(sibling_marker.exists() and sibling_marker.read_text(encoding="utf-8").strip() == "ok", "sibling job finished cleanly")
     return 1 if failures else 0
 
 

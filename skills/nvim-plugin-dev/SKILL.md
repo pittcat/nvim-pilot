@@ -92,7 +92,19 @@ it; do not substitute tools that do not exist.
    (`page.cursor`, `page.returned`, `page.total`, `page.next_cursor`). The
    same runner and selection are available as a `tests` step in
    `debug_sandbox` `action: "run"` or `debug_reproduce_issue`; any non-passing
-   test run stops the replay.
+   test run stops the replay. Plenary runs `require('plenary.busted').run`
+   inside one headless test process with the experiment runtimepath, so
+   plugin modules on `plugin_dirs` load in-process (no nested `nvim` losing
+   `rtp`). Non-Mini `status` distinguishes `passed`, business `failed`,
+   `timeout`, `empty`, `incomplete`, `unparsed` and `error` (startup/load or
+   `cleanup_unconfirmed`): only `failed` is a business failure in `tests`
+   steps (others are `error`/`timeout` steps with `verdict: "invalid"`).
+   `tests` step and `debug_run_tests` runner budgets reach `600000` ms;
+   `lua`/`command` step `timeout_ms` overrides stay in `100`–`30000` ms.
+   Use `lua` runner (`debug_run_tests` with `runner: "lua"` and a script
+   printing JSON `{pass, fail, ...}`) or a `tests` step for external suites
+   longer than 30 s rather than blocking a `lua` step. `mode: "custom"` takes
+   `plugin_dirs` (non-empty `plugins` is rejected outside `bisect`).
    - Selection: the default `scope` is a single `file`. With explicit
      `runner: "mini"`, `scope: "suite"` collects `tests/**/test_*.lua` under
      `project_dir` (declared plugin roots may be passed; copy mode maps them
@@ -508,3 +520,25 @@ contract. When driving the UI:
   notification, keep a fixed failed frame via its `frames/{frame_id}` URI, and
   unsubscribe/cleanup experiments after the verification. Fixed frames are not
   subscribable.
+
+## Sandbox step budgets, timeouts and compact responses
+
+- Use `compact: true` on routine `debug_sandbox` `create` and `run` calls to
+  avoid duplicated capability/plan and failure-context blocks. Omit `compact`
+  or use `action: "plan"` when you need the full plan or full failure policy
+  text. Old callers omitting `compact` keep the full response shape.
+- A timed-out write Lua step (`status: "timeout"`, `error_type:
+  "step_timeout"`, `quarantined: true`) may still be running and may have
+  applied side effects. Do not retry it, do not send `<CR>`, and do not start
+  another write batch: further writes are refused with
+  `experiment_quarantined` while read-only `query`/`assert` probes and
+  `destroy` remain available. Recover with `destroy` and a fresh sandbox
+  (or re-run writes only after the timed-out operation has demonstrably
+  returned its terminal result on the same sandbox instance).
+- Distinguish `syntax_error` (`executed: false`, `side_effects: "none"`) and
+  `runtime_error` (`executed: true`, `line`, `traceback`, `side_effects:
+  "possible"`) from `return_value_not_encodable` (return JSON-encodable data
+  only; shared non-cyclic subtables are fine) from `assertion_failed`
+  (`step.status: "failed"`, `verdict: "fail"`). On failure `run.messages` and
+  `failure_context.lua_messages` contain only this run/step's new message
+  blocks in chronological order; a quiet success has `run.messages: []`.

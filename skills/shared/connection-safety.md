@@ -78,15 +78,13 @@ Run these steps in order and stop immediately at any stop condition:
      `target`, `identity.pid == pid` and a current generation may be reused;
      confirm via `connection_status` and keep its `connection_id` and
      `generation`.
-   - Same pid at another local address (for example the session bound the
-     native socket while the user copied the plugin socket, or the reverse):
-     call `list_instances` with `targets: [<bound_target>, <pasted_target>]`
-     and `all: true`. Reuse the existing binding's `connection_id` only if
-     one returned verified record for `pid` has both addresses across its
-     `target` and `aliases`. Re-check `connection_status` and keep the
-     original `connection_id` and `generation` unchanged; do not `connect`
-     the alias. If the two addresses are not verified onto that one record,
-     stop without running any task.
+   - Same pid at another local address: `list_instances` with `targets:
+     [<bound>, <pasted>]`, `all: true`, `restrict_to_targets: true` probes only
+     `targets` (`all` only relaxes project filter). Reuse `connection_id` only
+     if one `pid` record covers both addresses via `target` and non-empty
+     `aliases` (empty is not proof; other PIDs never merge). Keep `generation`,
+     do not `connect` the alias. Exact `target` queries probe only `target`.
+     Older server lacking `restrict_to_targets`: stop handoff, never scan.
    - Stale, unresponsive or generation-mismatched bindings for the selected
      target are stop conditions: do not `reconnect` into a replacement
      process; ask the user to re-copy. Never disconnect or reuse another

@@ -447,7 +447,22 @@ local ok, cockpit = pcall(require, "nvim-pilot.cockpit")
 if not ok then
   return vim.json.encode({ available = false, error = tostring(cockpit) })
 end
+local runs_mod = require("nvim-pilot.cockpit.runs")
 local run = cockpit.runs.get(params.run_id)
+if not run or run.found == false then
+  return vim.json.encode({ available = true, found = false, run = run, reason = "not_found" })
+end
+if params.target and run.target ~= params.target then
+  return vim.json.encode({
+    available = true,
+    found = true,
+    error = "target_mismatch",
+    reason = "target_mismatch",
+    requested_target = params.target,
+    run_target = run.target,
+    run_id = run.run_id,
+  })
+end
 local status = cockpit.status()
 local events = require("nvim-pilot.cockpit.events").stats()
 local target = params.target and status.targets and status.targets[params.target] or nil
@@ -455,9 +470,21 @@ local snapshot = nil
 if params.target then
   snapshot = require("nvim-pilot.cockpit.resources").snapshot(params.target)
 end
+local business_probe = nil
+if params.include_business ~= false then
+  business_probe = runs_mod.probe(params.run_id, {
+    target = params.target or run.target,
+    generation = run.generation,
+    revision = run.revision,
+    entry = target and target.entry or nil,
+  })
+end
+local now_ns = string.format("%.0f", (vim.uv or vim.loop).hrtime())
 return vim.json.encode({
   available = true,
+  found = true,
   run = run,
+  business_probe = business_probe,
   target = target and {
     state = target.state,
     generation = target.generation,
@@ -466,7 +493,11 @@ return vim.json.encode({
     last_failure = target.last_failure,
     active_resources = target.active_resources,
   } or nil,
+  target_source = "current_live_status",
+  target_sampled_at_ns = now_ns,
   resources = snapshot,
+  resources_source = params.target and "current_live_resources" or nil,
+  resources_sampled_at_ns = params.target and now_ns or nil,
   events = { seq = events.seq, emitted = events.emitted },
   runs_count = status.runs and status.runs.count or 0,
 })
@@ -483,31 +514,6 @@ if not run_id then
   return vim.json.encode({ ok = false, reason = tostring(result) })
 end
 return vim.json.encode({ ok = true, run_id = run_id, result = result })
-"#;
-
-const COCKPIT_PROBE_LUA: &str = r#"
-local params = vim.json.decode(...)
-local ok, cockpit = pcall(require, "nvim-pilot.cockpit")
-if not ok then
-  return vim.json.encode({ available = false, error = "cockpit_unavailable: " .. tostring(cockpit) })
-end
-local status = cockpit.status()
-local target = status.targets and status.targets[params.target] or nil
-if not target then
-  return vim.json.encode({ available = false, error = "unknown_target" })
-end
-local module_ok, module = pcall(require, target.entry)
-if not module_ok or type(module) ~= "table" then
-  return vim.json.encode({ available = false, entry = target.entry, error = "module unavailable: " .. tostring(module) })
-end
-if type(module.snapshot) ~= "function" then
-  return vim.json.encode({ available = false, entry = target.entry, error = "snapshot probe missing" })
-end
-local snap_ok, snapshot = pcall(module.snapshot)
-if not snap_ok then
-  return vim.json.encode({ available = true, entry = target.entry, ok = false, error = tostring(snapshot) })
-end
-return vim.json.encode({ available = true, entry = target.entry, ok = true, snapshot = snapshot })
 "#;
 
 const COCKPIT_RESOURCE_DIFF_LUA: &str = r#"
@@ -608,10 +614,24 @@ async fn cockpit_run_value(
                 .unwrap_or("embedded Cockpit is not available in this experiment"),
         ));
     }
-    if value.get("run").is_none_or(Value::is_null) {
+    if value.get("error").and_then(Value::as_str) == Some("target_mismatch") {
+        return Err(CockpitError::new(
+            "target_mismatch",
+            format!(
+                "run {run_id} belongs to target {:?}, not requested target {:?}",
+                value.get("run_target").and_then(Value::as_str),
+                target
+            ),
+        ));
+    }
+    if value.get("found").and_then(Value::as_bool) == Some(false)
+        || value.get("run").is_none_or(Value::is_null)
+    {
         return Err(CockpitError::new(
             "unknown_run",
-            format!("run {run_id} was not found in this experiment"),
+            format!(
+                "run {run_id} was not found or was evicted from this experiment's retained run history"
+            ),
         ));
     }
     Ok(value)
@@ -750,14 +770,17 @@ async fn assert_visible_marker(
     baseline_frame: Option<&str>,
     remaining: Duration,
 ) -> Result<Value, String> {
-    let timeout_ms = (remaining.as_millis() as u64).max(100);
+    if remaining.as_millis() == 0 {
+        return Err("marker assertion budget was exhausted before execution".to_string());
+    }
+    let timeout_ms = remaining.as_millis() as u64;
     let steps_value = json!([
         { "type": "screen_wait", "condition": "text_present", "text": marker, "timeout_ms": timeout_ms },
         { "type": "screen_assert", "frame_id": "step:0", "text": marker }
     ]);
     let steps: Vec<Step> = serde_json::from_value(steps_value)
         .map_err(|error| format!("cannot build UI assertion steps: {error}"))?;
-    let report = run_steps(sandbox, &steps, remaining.max(Duration::from_millis(100))).await;
+    let report = run_steps(sandbox, &steps, remaining).await;
     let json = report.to_json();
     let frame_from_step = |index: usize| -> Option<String> {
         let result = json
@@ -1046,7 +1069,7 @@ pub async fn iterate(
         if let Ok(value) = eval_json(
             sandbox,
             COCKPIT_RUN_LUA,
-            json!({ "run_id": run_id, "target": params.target }),
+            json!({ "run_id": run_id, "target": params.target, "include_business": false }),
             poll_timeout,
         )
         .await
@@ -1089,7 +1112,7 @@ pub async fn iterate(
         snapshot.run = eval_json(
             sandbox,
             COCKPIT_RUN_LUA,
-            json!({ "run_id": run_id, "target": params.target }),
+            json!({ "run_id": run_id, "target": params.target, "include_business": false }),
             eval_timeout,
         )
         .await
@@ -1120,17 +1143,40 @@ pub async fn iterate(
         Err(error) => json!({"error": error.message}),
     };
 
-    // Business probe: expected marker inside target snapshot().
-    let probe = match eval_json(
-        sandbox,
-        COCKPIT_PROBE_LUA,
-        json!({ "target": params.target }),
-        eval_timeout,
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(error) => json!({"available": false, "error": error.message}),
+    // Business evidence: read the frozen snapshot persisted on this run's own
+    // record (never re-require or re-sample the current module snapshot()).
+    let probe = if snapshot.terminal {
+        match cockpit_run_value(sandbox, run_id, Some(&params.target), eval_timeout).await {
+            Ok(value) => {
+                if let Some(record_run) = value.get("run").filter(|v| v.is_object()) {
+                    snapshot.run = record_run.clone();
+                }
+                value.get("business_probe").cloned().unwrap_or_else(|| {
+                    json!({
+                        "available": false,
+                        "ok": false,
+                        "error": "business_evidence_missing",
+                        "reason": "business_evidence_missing",
+                        "source": "run_record",
+                    })
+                })
+            }
+            Err(error) => json!({
+                "available": false,
+                "ok": false,
+                "error": error.message,
+                "reason": error.code,
+                "source": "run_record",
+            }),
+        }
+    } else {
+        json!({
+            "available": false,
+            "ok": false,
+            "error": "run_not_terminal",
+            "reason": "run_not_terminal",
+            "source": "run_record",
+        })
     };
     let probe_available = probe.get("available").and_then(Value::as_bool) == Some(true);
     let probe_ok = probe.get("ok").and_then(Value::as_bool) == Some(true);
@@ -1615,7 +1661,7 @@ impl NvimPilotServer {
 impl NvimPilotServer {
     #[tool(
         name = "cockpit",
-        description = "Inspect and verify one managed Cockpit target inside a session-owned managed experiment. Actions: status (target states, last_run_id, running_run_id, generation, revision, runs/events/resources summaries; root paths are redacted), run (exact runs.get record by run_id), events (bounded blackbox query by after_seq/kind/limit), resources (independent resource snapshot for a target), iterate (request_id, target, marker, optional visible_marker/base_run_id/timeout_ms). iterate submits exactly one managed reload, waits within a bounded deadline (default 5000ms) for that run's terminal record, requires terminal status ok (recovered old revisions, precheck failures and restart_required fail), records the resource diff, matches marker by recursive substring across string values in the business probe snapshot (not exact field equality), and when visible_marker is provided asserts it on one newly produced frame (same-frame screen_assert; an old frame with matching text fails). batch_digest is the pre-reload file digest, not a cross-process write lock. Same request_id+parameters returns the recorded result without replaying the reload; changed parameters conflict; expired or evicted records return request_expired and never replay; concurrent MCP iterate calls in the same experiment (including the same request_id while running) return target_busy before any reload, while a mismatched base_run_id returns stale_baseline. If an iterate times out after submitting a reload (cockpit_eval_failed), a bounded read-only lookup links run and evidence.run_id when a newer run is observable, and replay still returns that stored first outcome without re-executing. Evidence references include run_id, generation, revision, frame_id and the event seq range.",
+        description = "Inspect and verify one managed Cockpit target inside a session-owned managed experiment. Actions: status (target states, last_run_id, running_run_id, generation, revision, runs/events/resources summaries; root paths are redacted), run (persisted run record by run_id plus result.business_probe from that run's frozen verify snapshot, source=run_record and availability/reason when unavailable; current target and resources are also returned labeled current_live_* with sampling timestamps; mismatched explicit target rejects with target_mismatch and missing/evicted run rejects with unknown_run), events (bounded blackbox query by after_seq/kind/limit), resources (independent resource snapshot for a target), iterate (request_id, target, marker, optional visible_marker/base_run_id/timeout_ms). iterate submits exactly one managed reload, waits within a bounded deadline (default 5000ms) for that run's terminal record, requires terminal status ok (recovered old revisions, precheck failures and restart_required fail), records the resource diff, matches marker by recursive substring across string values in the business probe snapshot (not exact field equality), and when visible_marker is provided asserts it on one newly produced frame (same-frame screen_assert; an old frame with matching text fails). batch_digest is the pre-reload file digest, not a cross-process write lock. Same request_id+parameters returns the recorded result without replaying the reload; changed parameters conflict; expired or evicted records return request_expired and never replay; concurrent MCP iterate calls in the same experiment (including the same request_id while running) return target_busy before any reload, while a mismatched base_run_id returns stale_baseline. If an iterate times out after submitting a reload (cockpit_eval_failed), a bounded read-only lookup links run and evidence.run_id when a newer run is observable, and replay still returns that stored first outcome without re-executing. Evidence references include run_id, generation, revision, frame_id and the event seq range.",
         annotations(title = "Cockpit: managed iteration verification")
     )]
     #[instrument(skip(self))]

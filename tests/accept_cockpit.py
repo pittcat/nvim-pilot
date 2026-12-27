@@ -462,14 +462,78 @@ def _find_leftover_sandbox_dirs(root: Path) -> list[str]:
     return sorted(found)
 
 
-def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+def _sample_group_live_pids(pgid: int) -> list[int]:
+    if pgid <= 1 or pgid == os.getpgrp():
+        return []
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, OSError):
+        out = subprocess.run(
+            ["/bin/ps", "-axo", "pgid=,stat=,pid="],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
         try:
-            proc.kill()
-        except (ProcessLookupError, OSError):
+            os.killpg(pgid, 0)
+            return [0]
+        except OSError:
+            return []
+    pids: list[int] = []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) < 3:
+            continue
+        try:
+            group, pid = int(fields[0]), int(fields[2])
+        except ValueError:
+            continue
+        if group == pgid and not fields[1].startswith("Z"):
+            pids.append(pid)
+    return pids
+
+
+def _signal_sample_group(proc: subprocess.Popen[str], signum: int) -> None:
+    pgid = proc.pid
+    if pgid > 1 and pgid != os.getpgrp():
+        try:
+            os.killpg(pgid, signum)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
             pass
+    try:
+        if signum == signal.SIGTERM:
+            proc.terminate()
+        else:
+            proc.kill()
+    except (ProcessLookupError, OSError):
+        pass
+
+
+def _terminate_process_group(proc: subprocess.Popen[str], grace: float = 2.0) -> bool:
+    """TERM grace then KILL on the sample's own session group; verify empty."""
+    _signal_sample_group(proc, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        proc.poll()
+        if not _sample_group_live_pids(proc.pid):
+            break
+        time.sleep(0.05)
+    if _sample_group_live_pids(proc.pid):
+        _signal_sample_group(proc, signal.SIGKILL)
+        kill_deadline = time.monotonic() + grace
+        while time.monotonic() < kill_deadline:
+            proc.poll()
+            if not _sample_group_live_pids(proc.pid):
+                break
+            time.sleep(0.05)
+    try:
+        proc.wait(timeout=5)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    return not _sample_group_live_pids(proc.pid)
 
 
 _ACTIVE_LOCK = threading.Lock()
@@ -490,7 +554,7 @@ def _terminate_active_samples() -> None:
     with _ACTIVE_LOCK:
         active = [item[0] for item in _ACTIVE_SAMPLES.values()]
     for proc in active:
-        _terminate_process_group(proc)
+        _terminate_process_group(proc, grace=1.5)
 
 
 class _TerminationRequested(BaseException):
@@ -599,12 +663,16 @@ def run_sample(
             )
             cargo_pid = proc.pid
             _register_active_sample(proc, sample_tmp, xdg)
+            group_clean = False
             try:
                 stdout, stderr = proc.communicate(timeout=600)
                 exit_code = proc.returncode
+                group_clean = not _sample_group_live_pids(proc.pid)
+                if not group_clean:
+                    group_clean = _terminate_process_group(proc)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                _terminate_process_group(proc)
+                group_clean = _terminate_process_group(proc)
                 try:
                     stdout, stderr = proc.communicate(timeout=15)
                 except subprocess.TimeoutExpired:
@@ -613,8 +681,13 @@ def run_sample(
         except OSError as error:
             stderr = str(error)
             exit_code = -1
+            group_clean = False
         finally:
+            # Keep the sample registered until its group is verified clean so
+            # signal-driven interruption can still find and terminate it.
             if proc is not None:
+                if proc.poll() is None or _sample_group_live_pids(proc.pid):
+                    _terminate_process_group(proc)
                 _unregister_active_sample(proc)
 
         output = (stdout or "") + (stderr or "")
@@ -662,6 +735,8 @@ def run_sample(
             "verified": verified,
             "source": "external_observation",
             "timed_out": timed_out,
+            "pgid": proc.pid if proc is not None else None,
+            "group_empty": group_clean,
             "leftover_sandbox_dirs": leftover_dirs_before,
             "remaining_entries_before_runner_cleanup": remaining_entries_before,
             "leftover_processes": leftover_procs_before,

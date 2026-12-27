@@ -217,6 +217,37 @@ terminal UI backend (`agent_tty`). The step result keeps the normal `returned`/`
 `executed` shape and appends `action` evidence. Draft steps generated from
 live capture never inherit authorization; replay direct steps only.
 
+### Default observation, timeout state and write quarantine
+
+- Plain `lua`/`command` experiment steps (without `auto_dismiss: true`) only
+  observe prompts and send **zero** keys — they never press `<CR>` for you.
+  Each step uses the per-step budget (top-level `timeout_ms` default `5000`,
+  range `100`–`30000` ms, or a `lua`/`command` `timeout_ms` override within
+  `100`–`30000` ms). Long external test suites must run via a `tests` step or
+  `debug_run_tests` (runner budget up to `600000` ms), not inside a `lua` step.
+- On write timeout the step returns `status: "timeout"`, `error_type:
+  "step_timeout"`, `quarantined: true` and `side_effects: "unknown"` (the Lua
+  code and any child processes it spawned may still be running and side
+  effects may already have been applied). `result.editor_state` is a single
+  bounded read-only snapshot reporting `mode` and `blocking` (for example
+  `mode: "r"` with `interpretation` for hit-enter), `keys_sent: 0`, or
+  `status: "unavailable"` when the short probe itself could not read mode
+  (the original timeout error is always preserved).
+- Never retry the write or send blind `<CR>` input after a timeout. Until the
+  same operation's terminal answer is confirmed on the same instance
+  identity, further write steps fail immediately with `error_type:
+  "experiment_quarantined"` (`status: "not_started"`, `action.performed:
+  false`). Use read-only `query`/`assert` probes for diagnosis or call
+  `debug_sandbox` `action: "destroy"` and create a fresh experiment. Ordinary
+  read-only `query` timeouts and `wait` condition timeouts (`wait_timeout`)
+  do not quarantine writes.
+- In test scripts prefer capturing `vim.notify` on the Lua side (a test-only
+  capture, not permission to dismiss native prompts) to avoid test-induced
+  hit-enter pagination. Guarded `auto_dismiss` still requires exclusive UI
+  (`persistent` or `agent_tty`) and is never carried by recorded drafts
+  (`draft_auto_dismiss_forbidden`); an unprivileged backend refuses with
+  `manual_required` and `status: "not_started"`.
+
 ## Verification checklist
 
 - Prove a positive path observed a real `r` prompt before dismissal and the

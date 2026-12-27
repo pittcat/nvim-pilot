@@ -450,6 +450,23 @@ pub async fn run_profile_resolved(
     resolved: &ResolvedInput,
     options: &ProfileOptions,
 ) -> Result<Value, McpError> {
+    super::replay::validate_steps_batch(&options.steps).map_err(|message| {
+        rmcp::ErrorData::invalid_params(
+            message,
+            Some(serde_json::json!({ "error_type": "invalid_params" })),
+        )
+    })?;
+    if options.timeout < Duration::from_millis(100)
+        || options.timeout > super::replay::MAX_STEP_TIMEOUT
+    {
+        return Err(rmcp::ErrorData::invalid_params(
+            format!(
+                "profile per-step timeout must be within 100-{} ms",
+                super::replay::MAX_STEP_TIMEOUT.as_millis()
+            ),
+            Some(serde_json::json!({ "error_type": "invalid_params" })),
+        ));
+    }
     let samples = options.samples.clamp(1, MAX_SAMPLES);
     let want_startup = options.measures.iter().any(|m| m == "startup");
     let want_callbacks = options.measures.iter().any(|m| m == "callbacks");

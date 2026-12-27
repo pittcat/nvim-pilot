@@ -47,9 +47,15 @@ are available even when nothing is connected yet.
 - **`list_instances`**: Discover verified instances
   - Parameters: `all` (boolean, optional) - Include every project
     instead of the current one; `targets` (array of strings, optional) -
-    explicit socket paths or TCP addresses added to the default candidates
-  - Omit `targets` or pass `[]` to keep default discovery; `all` only
-    controls the project filter and never widens the scanned directories
+    explicit socket paths or TCP addresses added to the default candidates;
+    `restrict_to_targets` (boolean, optional, default false) - when true
+    probe ONLY `targets` and skip `$NVIM`, plugin and runtime socket sources
+  - Omit `targets` or pass `[]` (with `restrict_to_targets` false) to keep
+    default discovery. `restrict_to_targets: true` requires non-empty `targets`
+    (else `invalid_params`); under restriction `all: true` only relaxes project
+    filtering. Exact-`target` `resolve_instance`/`inspect_instance` likewise
+    only probe the given address. `aliases` always serializes as an array and
+    lists only other verified addresses of the same process in that call
   - Custom socket paths (for example a custom `--listen` address) may not be
     auto-discovered; add them with `targets`, or resolve one directly with
     `resolve_instance` using `target`
@@ -704,7 +710,7 @@ markers. Truncated responses never claim to be complete.
     `ui_backend` (`temporary` default, `persistent`, `agent_tty`), `rows`
     (default 24, maximum 200), `cols` (default 80, maximum 500), `terminal` (removed
     legacy field, rejected), `image_id`, `artifact_id`, `capture_on_failure`,
-    `control_key`, `keys`, `key_mode`, `idle_ms`, `cursor`, `limit`
+    `control_key`, `keys`, `key_mode`, `idle_ms`, `cursor`, `limit`, `compact`
   - Returns: the plan with entry points, risks, `trust_digest`,
     `requires_confirmation`, `data_sources`, `network_allowed`,
     `network_boundary`, `isolation_not_guaranteed`, plugin inventory
@@ -909,9 +915,11 @@ markers. Truncated responses never claim to be complete.
     and paging via `page.cursor`, `page.returned`, `page.total`,
     `page.next_cursor`; the whole response is bounded to 64 KiB while the
     complete report preserves every failure name and output
-  - Notes: runs `nvim --headless -u <sandbox entry>` with the sandbox's XDG
-    environment and runtimepath. `plenary` requires `lua/plenary/busted.lua`
-    on the runtimepath; `mini` requires `lua/mini/test.lua`; `lua` has no
+  - Notes: runs `nvim --headless` with `sandbox.test_args` (XDG environment
+    and runtimepath). `plenary` calls `require('plenary.busted').run` in that
+    same process (requires `lua/plenary/busted.lua` on runtimepath; statuses
+    include `passed`/`failed`/`timeout`/`empty`/`incomplete`/`unparsed`/`error`);
+    `mini` requires `lua/mini/test.lua`; `lua` has no
     runner dependency and uses the contract "first stdout line is a JSON
     object with `pass`/`fail`/`error`/`skip` and optional `failures`".
     `auto` selects from the file content. Results come from the process

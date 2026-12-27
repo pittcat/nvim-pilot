@@ -104,9 +104,14 @@ pub struct ListInstancesRequest {
     #[serde(default)]
     pub all: bool,
     /// Explicit socket paths or TCP addresses added to the default discovery
-    /// candidates. Omit or pass an empty array to keep default discovery.
+    /// candidates. Omit or pass an empty array to keep default discovery
+    /// (unless `restrict_to_targets` is true, which requires non-empty targets).
     #[serde(default)]
     pub targets: Option<Vec<String>>,
+    /// Only probe `targets`, never enumerating `$NVIM`, plugin sockets or
+    /// runtime sockets. `all` then only relaxes project filtering. Defaults to false.
+    #[serde(default)]
+    pub restrict_to_targets: bool,
 }
 
 /// Criteria used to resolve exactly one instance
@@ -401,14 +406,27 @@ impl NvimPilotServer {
     }
 
     #[tool(
-        description = "List discovered Neovim instances from plugin, native runtime and explicit addresses"
+        description = "List discovered Neovim instances from plugin, native runtime and explicit addresses. By default targets are added to default candidates; pass restrict_to_targets=true with a non-empty targets array to probe ONLY those addresses (all=true then only relaxes project filtering, and alias entries prove verified same-process addresses in this call only). When restrict_to_targets is true and targets is empty the call fails with invalid_params."
     )]
     #[instrument(skip_all)]
     pub async fn list_instances(
         &self,
-        Parameters(ListInstancesRequest { all, targets }): Parameters<ListInstancesRequest>,
+        Parameters(ListInstancesRequest {
+            all,
+            targets,
+            restrict_to_targets,
+        }): Parameters<ListInstancesRequest>,
     ) -> Result<CallToolResult, McpError> {
         let targets = targets.unwrap_or_default();
+        if restrict_to_targets && targets.is_empty() {
+            return Err(McpError::invalid_params(
+                "restrict_to_targets requires a non-empty targets array; omit restrict_to_targets for default discovery",
+                Some(serde_json::json!({
+                    "error_type": "invalid_params",
+                    "field": "targets"
+                })),
+            ));
+        }
         for target in &targets {
             if target.trim().is_empty() {
                 return Err(McpError::invalid_params(
@@ -420,7 +438,7 @@ impl NvimPilotServer {
                 ));
             }
         }
-        let list = selection::list_instances_with_targets(all, &targets).await;
+        let list = selection::list_instances_with_targets(all, &targets, restrict_to_targets).await;
         Ok(CallToolResult::success(vec![Content::json(list)?]))
     }
 
@@ -2318,6 +2336,22 @@ mod tests {
             "recovered_old_revision",
             "restart_required",
             "tests/accept_cockpit.py",
+            "step_timeout",
+            "wait_timeout",
+            "syntax_error",
+            "return_value_not_encodable",
+            "assertion_failed",
+            "experiment_quarantined",
+            "cleanup_unconfirmed",
+            "cleanup_confirmed",
+            "direct_child_reaped",
+            "inner_cleanup",
+            "result.error_type",
+            "result.editor_state",
+            "run.messages",
+            "failure_context.lua_messages",
+            "snapshot()",
+            "managed.lua",
         ]
         .into_iter()
         .collect();

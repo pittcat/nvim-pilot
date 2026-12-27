@@ -611,3 +611,60 @@ io.stdout:write("legacy_module_failed new_module_loaded")
         assert_eq!(departed["reason"], "gone", "{departed}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_instances_list_default_keeps_env_discovery_and_aliases_array() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("cli-nvim.sock");
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let child = ChildGuard(
+        Command::new("nvim")
+            .args(["--headless", "-n", "-i", "NONE", "-u", "NONE", "--listen"])
+            .arg(&socket)
+            .current_dir(dir.path())
+            .env_remove("NVIM_PILOT_DISABLE")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn nvim"),
+    );
+    let start = std::time::Instant::now();
+    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "nvim did not listen"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let output = Command::new(BIN)
+        .args(["instances", "list", "--json", "--all"])
+        .env("NVIM", &socket)
+        .env("XDG_RUNTIME_DIR", dir.path())
+        .env("XDG_DATA_HOME", dir.path())
+        .output()
+        .expect("run instances list");
+    drop(child);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let instances = value["instances"].as_array().expect("instances array");
+    assert!(
+        instances
+            .iter()
+            .any(|entry| entry["target"] == socket.to_string_lossy().as_ref()),
+        "default CLI list should still discover $NVIM candidate: {value}"
+    );
+    for entry in instances {
+        assert!(
+            entry["aliases"].is_array(),
+            "aliases must always be an array: {entry}"
+        );
+    }
+}

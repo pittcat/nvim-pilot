@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live_debug_eval as live  # noqa: E402
 
-CASES = [f"R{i:02d}" for i in range(1, 25)]
+CASES = [f"R{i:02d}" for i in range(1, 26)]
 REAL_AGENT_CASES = {"R24"}
 FIXTURES = ROOT / "tests" / "fixtures" / "reduction"
 PICKER = FIXTURES / "picker"
@@ -2211,6 +2211,55 @@ def case_r24(h: Harness) -> dict:
     )
 
 
+def case_r25(h: Harness) -> dict:
+    """Assertion, RPC timeout, syntax, runtime and encoding errors stay distinct."""
+    created = call_data(h.mcp, "debug_sandbox", {"action": "create", "mode": "minimal"})
+    exp_id = created["experiment_id"]
+    cases = [
+        ("assertion", {"type": "assert", "lua": "1 + 1", "op": "eq", "value": 3}, "failed", "assertion_failed", "fail"),
+        ("syntax", {"type": "lua", "code": "local = = invalid", "timeout_ms": 5000}, "error", "syntax_error", "invalid"),
+        ("runtime", {"type": "lua", "code": "error('boom kind split')", "timeout_ms": 5000}, "error", "runtime_error", "invalid"),
+        ("encoding", {"type": "lua", "code": "local t = {}; t.self = t; return t", "timeout_ms": 5000}, "error", "return_value_not_encodable", "invalid"),
+    ]
+    seen = []
+    for label, step, exp_status, exp_err, exp_verdict in cases:
+        res = call_data(h.mcp, "debug_sandbox", {"action": "run", "experiment_id": exp_id, "steps": [step]})
+        run = res["run"]
+        s0 = run["steps"][0]
+        require(s0["status"] == exp_status, f"{label} status: {res}")
+        require(s0["result"].get("error_type") == exp_err, f"{label} error_type: {res}")
+        require(res.get("verdict") == exp_verdict, f"{label} verdict: {res}")
+        require(not run.get("timed_out"), f"{label} must not set timed_out: {res}")
+        seen.append((s0["status"], s0["result"]["error_type"]))
+
+    # RPC step timeout last because it quarantines this sandbox against later writes.
+    tres = call_data(
+        h.mcp,
+        "debug_sandbox",
+        {
+            "action": "run",
+            "experiment_id": exp_id,
+            "steps": [
+                {
+                    "type": "lua",
+                    "code": "vim.api.nvim_buf_set_lines(0, 0, -1, false, {'T'}); vim.wait(3000, function() return false end, 20)",
+                    "timeout_ms": 200,
+                }
+            ],
+        },
+    )
+    ts0 = tres["run"]["steps"][0]
+    require(ts0["status"] == "timeout", f"timeout status: {tres}")
+    require(ts0["result"].get("error_type") == "step_timeout", f"timeout error_type: {tres}")
+    require(ts0["result"].get("quarantined") is True, f"timeout must quarantine: {tres}")
+    require(tres.get("timed_out") is True, f"batch timed_out flag: {tres}")
+    require(tres.get("verdict") == "invalid", f"timeout must be verdict invalid: {tres}")
+    seen.append((ts0["status"], ts0["result"]["error_type"]))
+    require(len(set(seen)) == 5, f"failure classes collapsed: {seen}")
+    call_data(h.mcp, "debug_sandbox", {"action": "destroy", "experiment_id": exp_id})
+    return {"distinct_classes": len(set(seen))}
+
+
 CASE_FUNCS = {
     "R01": case_r01,
     "R02": case_r02,
@@ -2236,6 +2285,7 @@ CASE_FUNCS = {
     "R22": case_r22,
     "R23": case_r23,
     "R24": case_r24,
+    "R25": case_r25,
 }
 
 

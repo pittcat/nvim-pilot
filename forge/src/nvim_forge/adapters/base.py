@@ -18,6 +18,8 @@ class CommandResult:
     duration_seconds: float = 0.0
     failure_kind: str | None = None
     extra: dict[str, str] = field(default_factory=dict)
+    cleanup_confirmed: bool | None = None
+    pgid: int | None = None
 
     @property
     def ok(self) -> bool:

@@ -9184,6 +9184,11 @@ mod u4_prompt_tests {
             json!(1),
             "{snapshot}"
         );
+        assert_eq!(
+            snapshot["data"]["run"]["steps"][0]["result"]["returned"]["updates"],
+            json!(1),
+            "{snapshot}"
+        );
         destroy(&service, &id).await?;
         service.cancel().await?;
         Ok(())
@@ -9218,9 +9223,11 @@ mod u4_prompt_tests {
         .await?;
         let step = &refused["data"]["run"]["steps"][0];
         assert_eq!(step["status"], json!("error"), "{refused}");
+        // Write timeout quarantines the experiment (KTD3), so further writes
+        // including auto_dismiss are refused before sending any prompt input.
         assert_eq!(
             step["result"]["error_type"],
-            json!("existing_prompt"),
+            json!("experiment_quarantined"),
             "{refused}"
         );
         assert_eq!(step["result"]["status"], json!("not_started"), "{refused}");
@@ -9231,7 +9238,7 @@ mod u4_prompt_tests {
         );
         assert_eq!(
             step["result"]["action"]["reason"],
-            json!("existing_prompt"),
+            json!("experiment_quarantined"),
             "{refused}"
         );
         destroy(&service, &id).await?;
@@ -9311,24 +9318,20 @@ mod u4_prompt_tests {
             json!("not_hit_enter"),
             "{run_report}"
         );
-        let snapshot = call(
+        let snapshot = run(
             &service,
-            "debug_sandbox",
-            json!({
-                "action": "run",
-                "experiment_id": id,
-                "timeout_ms": 1500,
-                "steps": [{ "type": "lua", "code": "return _G.PromptFixture.snapshot()" }]
-            }),
+            &id,
+            json!([{
+                "type": "assert",
+                "lua": "_G.PromptFixture.snapshot().confirms == 1 and _G.PromptFixture.snapshot().confirm_choice == nil",
+                "op": "eq",
+                "value": true
+            }]),
         )
         .await?;
         assert_eq!(
-            snapshot["data"]["run"]["steps"][0]["result"]["returned"]["confirms"],
-            json!(1),
-            "{snapshot}"
-        );
-        assert!(
-            snapshot["data"]["run"]["steps"][0]["result"]["returned"]["confirm_choice"].is_null(),
+            snapshot["data"]["run"]["completed"],
+            json!(true),
             "{snapshot}"
         );
         destroy(&service, &id).await?;
@@ -10650,6 +10653,378 @@ async fn test_managed_sandbox_startup_failure_and_ttl_expiry_leave_no_residue() 
         !std::path::Path::new(&root).exists(),
         "expired managed directory remained"
     );
+    service.cancel().await?;
+    Ok(())
+}
+
+fn real_plenary_checkout() -> Option<std::path::PathBuf> {
+    let candidate = std::env::var_os("NVIM_PILOT_TEST_PLENARY_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                std::path::PathBuf::from(home).join(".local/share/nvim/lazy/plenary.nvim")
+            })
+        })?;
+    let busted = candidate.join("lua/plenary/busted.lua");
+    let source = std::fs::read_to_string(busted).ok()?;
+    if source.contains("mod.run = function(file)") && candidate.join("lua/luassert").is_dir() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+fn pid_not_running(pid: u32) -> bool {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output();
+    match output {
+        Ok(out) => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let trimmed = text.trim();
+            trimmed.is_empty() || trimmed.starts_with('Z')
+        }
+        Err(_) => false,
+    }
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u1_plenary_real_runtimepath_link_copy_and_outcomes() -> TestResult {
+    let _serial = serial();
+    let Some(plenary) = real_plenary_checkout() else {
+        eprintln!(
+            "BLOCKED: real plenary.nvim checkout not found (set NVIM_PILOT_TEST_PLENARY_DIR); refusing to substitute a stand-in"
+        );
+        return Ok(());
+    };
+    let commit = std::process::Command::new("git")
+        .args(["-C", &plenary.display().to_string(), "rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default();
+    eprintln!(
+        "U1 real plenary evidence: path={} commit={} os={} nvim={}",
+        plenary.display(),
+        commit,
+        std::env::consts::OS,
+        std::process::Command::new("nvim")
+            .arg("--version")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string())
+            .unwrap_or_default()
+    );
+
+    let ext = token_dir("u1-ext-plugin");
+    std::fs::create_dir_all(ext.path().join("lua/u1_ext_only"))?;
+    std::fs::create_dir_all(ext.path().join("plugin"))?;
+    std::fs::create_dir_all(ext.path().join("spec"))?;
+    std::fs::write(
+        ext.path().join("lua/u1_ext_only/init.lua"),
+        "return { value = 42 }\n",
+    )?;
+    std::fs::write(
+        ext.path().join("plugin/u1_ext_only.lua"),
+        "vim.api.nvim_create_user_command('U1ExtCmd', function() end, {})\n",
+    )?;
+    std::fs::write(
+        ext.path().join("spec/u1_pass_spec.lua"),
+        r#"describe("u1 real", function()
+    it("loads module and command only from experiment rtp", function()
+        assert.equals(42, require("u1_ext_only").value)
+        assert.equals(2, vim.fn.exists(":U1ExtCmd"))
+    end)
+end)
+"#,
+    )?;
+    std::fs::write(
+        ext.path().join("spec/u1_fail_spec.lua"),
+        r#"describe("u1 real fail", function()
+    it("u1_expected_failure_name", function()
+        assert.equals(1, 2)
+    end)
+end)
+"#,
+    )?;
+    std::fs::write(
+        ext.path().join("spec/u1_assert_missing_spec.lua"),
+        r#"describe("u1 missing inside case", function()
+    it("case requiring missing module", function()
+        require("u1_module_that_does_not_exist_12345")
+    end)
+end)
+"#,
+    )?;
+    std::fs::write(
+        ext.path().join("spec/u1_load_error_spec.lua"),
+        "local broken = = invalid\n",
+    )?;
+    std::fs::write(
+        ext.path().join("spec/u1_empty_spec.lua"),
+        "-- empty file with no test cases\n",
+    )?;
+
+    let service = mcp_service().await;
+    for source_mode in ["link", "copy"] {
+        let created = create(
+            &service,
+            json!({
+                "mode": "custom",
+                "plugin_dirs": [plenary.display().to_string(), ext.path().display().to_string()],
+                "plugin_source": source_mode,
+                "confirm_trusted": true
+            }),
+        )
+        .await?;
+        let id = created["data"]["experiment_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let pass = call(
+            &service,
+            "debug_run_tests",
+            json!({ "experiment_id": id, "runner": "plenary", "file": "spec/u1_pass_spec.lua" }),
+        )
+        .await?;
+        assert_eq!(
+            pass["data"]["status"],
+            json!("passed"),
+            "{source_mode}: {pass}"
+        );
+        assert_eq!(pass["data"]["counts"]["pass"], json!(1), "{pass}");
+        assert_eq!(pass["data"]["cleanup_confirmed"], json!(true), "{pass}");
+
+        let fail = call(
+            &service,
+            "debug_run_tests",
+            json!({ "experiment_id": id, "runner": "plenary", "file": "spec/u1_fail_spec.lua" }),
+        )
+        .await?;
+        assert_eq!(fail["data"]["status"], json!("failed"), "{fail}");
+        assert_eq!(fail["data"]["counts"]["fail"], json!(1), "{fail}");
+        assert_eq!(
+            fail["data"]["failure_names"],
+            json!(["u1 real fail u1_expected_failure_name"]),
+            "{fail}"
+        );
+
+        let missing = call(
+            &service,
+            "debug_run_tests",
+            json!({ "experiment_id": id, "runner": "plenary", "file": "spec/u1_assert_missing_spec.lua" }),
+        )
+        .await?;
+        assert_eq!(
+            missing["data"]["status"],
+            json!("failed"),
+            "module-not-found inside an it() assertion is a business failure, not runner env error: {missing}"
+        );
+        assert_eq!(missing["data"]["counts"]["fail"], json!(1), "{missing}");
+
+        let load_error = call(
+            &service,
+            "debug_run_tests",
+            json!({ "experiment_id": id, "runner": "plenary", "file": "spec/u1_load_error_spec.lua" }),
+        )
+        .await?;
+        assert_eq!(load_error["data"]["status"], json!("error"), "{load_error}");
+        assert_eq!(
+            load_error["data"]["reason"],
+            json!("load_error"),
+            "{load_error}"
+        );
+
+        let empty = call(
+            &service,
+            "debug_run_tests",
+            json!({ "experiment_id": id, "runner": "plenary", "file": "spec/u1_empty_spec.lua" }),
+        )
+        .await?;
+        assert_eq!(empty["data"]["status"], json!("empty"), "{empty}");
+        assert_eq!(empty["data"]["reason"], json!("zero_cases"), "{empty}");
+        assert_eq!(empty["data"]["counts"]["total"], json!(0), "{empty}");
+
+        // Non-Mini empty / load_error tests steps are Error (verdict Invalid),
+        // never business Fail, and step Tests passes timeout_ms to runner.
+        let steps = run(
+            &service,
+            &id,
+            json!([
+                { "type": "tests", "runner": "plenary", "file": "spec/u1_empty_spec.lua", "timeout_ms": 120000 }
+            ]),
+        )
+        .await?;
+        assert_eq!(step_status(&steps["data"]["run"], 0), "error", "{steps}");
+
+        destroy(&service, &id).await?;
+    }
+    service.cancel().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[traced_test]
+async fn test_u1_runner_group_cleanup_pipe_holder_tail_and_sentinel() -> TestResult {
+    let _serial = serial();
+    let scripts = token_dir("u1-job-scripts");
+    std::fs::write(
+        scripts.path().join("residual_group.lua"),
+        r#"
+os.execute("(trap '' TERM; echo $$ > bg.pid; exec sleep 60) &")
+local deadline = vim.uv.now() + 2000
+while not vim.uv.fs_stat("bg.pid") and vim.uv.now() < deadline do
+    vim.wait(10)
+end
+print(vim.json.encode({ pass = 1, fail = 0 }))
+"#,
+    )?;
+    std::fs::write(
+        scripts.path().join("big_no_summary.lua"),
+        r#"
+io.stdout:write(string.rep("q", 5 * 1024 * 1024) .. "\n")
+io.stdout:flush()
+"#,
+    )?;
+    std::fs::write(
+        scripts.path().join("plenary_big_spec.lua"),
+        r#"
+describe("u1 big output", function()
+    it("tail summary survives", function()
+        io.stdout:write(string.rep("z", 5 * 1024 * 1024) .. "\n")
+        io.stdout:flush()
+        eq(1, 1)
+    end)
+end)
+"#,
+    )?;
+
+    let service = mcp_service().await;
+    let created = create(
+        &service,
+        json!({
+            "mode": "custom",
+            "plugin_dirs": [fixture("debug/plugins/test-fixture")],
+            "files": [
+                scripts.path().join("residual_group.lua"),
+                scripts.path().join("big_no_summary.lua"),
+                scripts.path().join("plenary_big_spec.lua")
+            ],
+            "confirm_trusted": true
+        }),
+    )
+    .await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let work =
+        std::path::PathBuf::from(created["data"]["private_root"].as_str().unwrap()).join("work");
+
+    struct SentinelGuard(std::process::Child);
+    impl Drop for SentinelGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    // Bystander process outside the job's group must survive group cleanup.
+    let mut sentinel = SentinelGuard(
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn bystander sentinel"),
+    );
+
+    let started = Instant::now();
+    let residual = call(
+        &service,
+        "debug_run_tests",
+        json!({
+            "experiment_id": id,
+            "runner": "lua",
+            "file": "residual_group.lua",
+            "timeout_ms": 15000
+        }),
+    )
+    .await?;
+    let elapsed = started.elapsed();
+    let bg_pid: u32 = std::fs::read_to_string(work.join("bg.pid"))?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    assert!(bg_pid > 0, "background group member pid recorded");
+    assert_eq!(residual["data"]["exit_code"], json!(0), "{residual}");
+    assert_eq!(residual["data"]["status"], json!("passed"), "{residual}");
+    assert_eq!(
+        residual["data"]["cleanup_confirmed"],
+        json!(true),
+        "{residual}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "residual pipe holder should be reaped promptly, took {elapsed:?}: {residual}"
+    );
+    let mut gone = false;
+    for _ in 0..40 {
+        if pid_not_running(bg_pid) {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(gone, "residual group member pid {bg_pid} still running");
+    assert_eq!(
+        sentinel.0.try_wait()?,
+        None,
+        "bystander sentinel was signaled"
+    );
+
+    // Big Plenary output with summary at the very end is parsed from the tail.
+    let big_pass = call(
+        &service,
+        "debug_run_tests",
+        json!({ "experiment_id": id, "runner": "plenary", "file": "plenary_big_spec.lua" }),
+    )
+    .await?;
+    assert_eq!(
+        big_pass["data"]["output_truncated"],
+        json!(true),
+        "{big_pass}"
+    );
+    assert_eq!(big_pass["data"]["status"], json!("passed"), "{big_pass}");
+    assert_eq!(big_pass["data"]["counts"]["pass"], json!(1), "{big_pass}");
+    assert!(
+        big_pass["data"]["stdout_tail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Success: 1"),
+        "stdout_tail must be the real tail: {}",
+        big_pass["data"]["stdout_tail"]
+    );
+
+    // Big output without summary is unparsed and never passing.
+    let big_missing = call(
+        &service,
+        "debug_run_tests",
+        json!({ "experiment_id": id, "runner": "lua", "file": "big_no_summary.lua" }),
+    )
+    .await?;
+    assert_eq!(big_missing["data"]["parsed"], json!(false), "{big_missing}");
+    assert_eq!(
+        big_missing["data"]["status"],
+        json!("unparsed"),
+        "{big_missing}"
+    );
+
+    drop(sentinel);
+    destroy(&service, &id).await?;
     service.cancel().await?;
     Ok(())
 }

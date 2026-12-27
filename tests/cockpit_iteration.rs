@@ -3442,3 +3442,209 @@ async fn j13_batch_file_and_32mib_byte_limits_exact_boundaries()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn u7_run_evidence_matches_run_record_across_both_targets_cli_mcp_and_mismatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let tmp_root = temp.path().to_path_buf();
+    let data_root = temp.path().join("data");
+    fs::create_dir_all(&data_root)?;
+    let project = temp.path().join("project");
+    write_project(&project, "Panel Alpha", "u7-init")?;
+    let mut session = start_session(&tmp_root, &data_root).await;
+
+    let created = create_managed_link(&mut session, &project).await?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Baseline setup run also carries business evidence via run query.
+    let status0 = tool_payload(
+        &cockpit_call(&mut session, json!({"action":"status","experiment_id": id})).await,
+    );
+    let base_run = status0["status"]["targets"]["demo_iter"]["last_run_id"]
+        .as_u64()
+        .unwrap();
+    let base_q = tool_payload(
+        &cockpit_call(
+            &mut session,
+            json!({"action":"run","experiment_id": id, "run_id": base_run, "target": "demo_iter"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        base_q["result"]["business_probe"]["available"],
+        json!(true),
+        "{base_q}"
+    );
+    assert_eq!(
+        base_q["result"]["business_probe"]["snapshot"]["marker"],
+        json!("u7-init"),
+        "{base_q}"
+    );
+
+    // Iterate A.
+    write_ui(&project, "Panel A", "u7-a")?;
+    let iter_a = tool_payload(
+        &cockpit_call(
+            &mut session,
+            json!({
+                "action": "iterate", "experiment_id": id, "target": "demo_iter",
+                "request_id": "u7-req-a", "marker": "u7-a", "base_run_id": base_run, "timeout_ms": 5000
+            }),
+        )
+        .await,
+    );
+    assert_eq!(iter_a["verdict"], json!("passed"), "{iter_a}");
+    let run_a_id = iter_a["run"]["run_id"].as_u64().unwrap();
+    let probe_a_snapshot = iter_a["probe"]["snapshot"].clone();
+    assert_eq!(iter_a["probe"]["source"], json!("run_record"), "{iter_a}");
+    assert!(
+        iter_a["run"].get("business_probe").is_none(),
+        "run must not duplicate snapshot: {iter_a}"
+    );
+
+    // Commit B changing business snapshot.
+    write_ui(&project, "Panel B", "u7-b")?;
+    let iter_b = tool_payload(
+        &cockpit_call(
+            &mut session,
+            json!({
+                "action": "iterate", "experiment_id": id, "target": "demo_iter",
+                "request_id": "u7-req-b", "marker": "u7-b", "timeout_ms": 5000
+            }),
+        )
+        .await,
+    );
+    assert_eq!(iter_b["verdict"], json!("passed"), "{iter_b}");
+    assert_ne!(iter_b["run"]["run_id"].as_u64().unwrap(), run_a_id);
+
+    // Repeated read-only queries for A return A's exact frozen snapshot.
+    let qa1 = tool_payload(
+        &cockpit_call(
+            &mut session,
+            json!({"action":"run","experiment_id": id, "run_id": run_a_id, "target": "demo_iter"}),
+        )
+        .await,
+    );
+    let qa2 = tool_payload(
+        &cockpit_call(
+            &mut session,
+            json!({"action":"run","experiment_id": id, "run_id": run_a_id, "target": "demo_iter"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        qa1["result"]["business_probe"]["snapshot"], probe_a_snapshot,
+        "{qa1}"
+    );
+    assert_eq!(
+        qa1["result"]["business_probe"]["snapshot"], qa2["result"]["business_probe"]["snapshot"],
+        "{qa1} vs {qa2}"
+    );
+    assert_eq!(
+        qa1["result"]["business_probe"]["source"],
+        json!("run_record"),
+        "{qa1}"
+    );
+    assert_eq!(
+        qa1["result"]["business_probe"]["generation"], qa1["result"]["run"]["generation"],
+        "{qa1}"
+    );
+    assert_eq!(
+        qa1["result"]["target_source"],
+        json!("current_live_status"),
+        "{qa1}"
+    );
+    assert_eq!(
+        qa1["result"]["resources_source"],
+        json!("current_live_resources"),
+        "{qa1}"
+    );
+    assert!(qa1["result"]["target_sampled_at_ns"].is_string(), "{qa1}");
+    assert!(
+        qa1["result"]["resources_sampled_at_ns"].is_string(),
+        "{qa1}"
+    );
+    assert!(
+        qa1["result"]["run"].get("business_probe").is_none(),
+        "run must stay clean: {qa1}"
+    );
+    assert_ne!(
+        qa1["result"]["business_probe"]["snapshot"]["marker"],
+        json!("u7-b"),
+        "{qa1}"
+    );
+
+    // Explicit target mismatch is rejected before reading resources.
+    let mismatch = cockpit_call(
+        &mut session,
+        json!({"action":"run","experiment_id": id, "run_id": run_a_id, "target": "other_target"}),
+    )
+    .await;
+    assert_eq!(error_type(&mismatch), "target_mismatch", "{mismatch}");
+
+    // CLI managed session agrees on run business probe and mismatch rejection.
+    let mut cli = CliDev::start(&project, &tmp_root, &data_root).await?;
+    let ready = cli.read_json().await?;
+    assert_eq!(ready["event"], json!("ready"), "{ready}");
+    write_ui(&project, "Panel CLI", "cli-u7-a1")?;
+    cli.send(json!({"action":"iterate","target":"demo_iter","request_id":"cli-u7-a","marker":"cli-u7-a1","timeout_ms":5000})).await?;
+    let c_iter_a = cli.read_json().await?;
+    assert_eq!(c_iter_a["result"]["verdict"], json!("passed"), "{c_iter_a}");
+    let c_run_a = c_iter_a["result"]["run"]["run_id"].as_u64().unwrap();
+    cli.send(json!({"action":"run","run_id": c_run_a, "target": "demo_iter"}))
+        .await?;
+    let c_q1 = cli.read_json().await?;
+    assert_eq!(c_q1["ok"], json!(true), "{c_q1}");
+    assert_eq!(
+        c_q1["result"]["business_probe"]["snapshot"], c_iter_a["result"]["probe"]["snapshot"],
+        "{c_q1}"
+    );
+    cli.send(json!({"action":"run","run_id": c_run_a, "target": "wrong_target"}))
+        .await?;
+    let c_mis = cli.read_json().await?;
+    assert_eq!(c_mis["ok"], json!(false), "{c_mis}");
+    assert_eq!(
+        c_mis["error"]["error_type"],
+        json!("target_mismatch"),
+        "{c_mis}"
+    );
+    cli.send(json!({"action":"run","run_id": 999999, "target": "demo_iter"}))
+        .await?;
+    let c_missing = cli.read_json().await?;
+    assert_eq!(c_missing["ok"], json!(false), "{c_missing}");
+    assert_eq!(
+        c_missing["error"]["error_type"],
+        json!("unknown_run"),
+        "{c_missing}"
+    );
+    cli.close().await?;
+
+    // Eviction: shrink retention and run another iteration; old A no longer queryable.
+    let tune = session.call("debug_sandbox", json!({
+        "action": "run", "experiment_id": id,
+        "steps": [{"type": "lua", "code": "require('nvim-pilot.cockpit.runs').configure({ max_completed = 1 }); return true"}]
+    })).await?;
+    assert_eq!(tune["data"]["verdict"], json!("pass"), "{tune}");
+    write_ui(&project, "Panel C", "u7-c")?;
+    let iter_c = tool_payload(&cockpit_call(&mut session, json!({"action":"iterate","experiment_id": id, "target":"demo_iter", "request_id":"u7-req-c", "marker":"u7-c", "timeout_ms":5000})).await);
+    assert_eq!(iter_c["verdict"], json!("passed"), "{iter_c}");
+    let evicted = cockpit_call(
+        &mut session,
+        json!({"action":"run","experiment_id": id, "run_id": run_a_id, "target":"demo_iter"}),
+    )
+    .await;
+    assert_eq!(error_type(&evicted), "unknown_run", "{evicted}");
+
+    session
+        .call(
+            "debug_sandbox",
+            json!({"action":"destroy","experiment_id": id}),
+        )
+        .await?;
+    session.close().await;
+    Ok(())
+}

@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::sandbox::{ResolvedInput, Sandbox, SandboxError, SandboxSpec, UiBackend, resolve};
+use super::sandbox::{
+    ResolvedInput, Sandbox, SandboxError, SandboxEvalError, SandboxSpec, UiBackend, resolve,
+};
 use super::tests::{TestRunRequest, TestRunner, TestScope, run_tests};
 use super::{
     LUA_CONFIG, LUA_ENVIRONMENT, LUA_HIGHLIGHTS, LUA_LANGUAGE, LUA_LOCATE, LUA_OBSERVE, LUA_RELOAD,
@@ -28,6 +30,62 @@ pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_STEP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default deadline for a `wait` step.
 pub const DEFAULT_WAIT_MS: u64 = 5_000;
+/// Minimum per-step budget in milliseconds.
+pub const MIN_STEP_TIMEOUT_MS: u64 = 100;
+
+/// Resolve the top-level per-step default budget (default 5000 ms). Explicit
+/// out-of-range values are rejected with bounds and alternatives rather than
+/// silently clamped. Caller-owned remaining budgets never go through this.
+pub fn resolve_default_step_timeout(timeout_ms: Option<u64>) -> Result<Duration, String> {
+    match timeout_ms {
+        None => Ok(DEFAULT_STEP_TIMEOUT),
+        Some(ms) if (MIN_STEP_TIMEOUT_MS..=MAX_STEP_TIMEOUT.as_millis() as u64).contains(&ms) => {
+            Ok(Duration::from_millis(ms))
+        }
+        Some(ms) => Err(format!(
+            "timeout_ms {ms} is outside the per-step budget range {MIN_STEP_TIMEOUT_MS}-{} ms (limit source MAX_STEP_TIMEOUT); for long test suites use a tests step or debug_run_tests with timeout_ms up to {} ms (runner budget), or split Lua work into shorter steps",
+            MAX_STEP_TIMEOUT.as_millis(),
+            super::tests::MAX_TEST_TIMEOUT_MS
+        )),
+    }
+}
+
+/// Validate all step-local budgets before any step executes.
+pub fn validate_steps_batch(steps: &[Step]) -> Result<(), String> {
+    for (index, step) in steps.iter().enumerate() {
+        match step {
+            Step::Lua {
+                timeout_ms: Some(ms),
+                ..
+            }
+            | Step::Command {
+                timeout_ms: Some(ms),
+                ..
+            } if !(MIN_STEP_TIMEOUT_MS..=MAX_STEP_TIMEOUT.as_millis() as u64).contains(ms) => {
+                return Err(format!(
+                    "step {index} ({}): timeout_ms {ms} is outside the per-step budget range {MIN_STEP_TIMEOUT_MS}-{} ms (limit source MAX_STEP_TIMEOUT); use a tests step or debug_run_tests (runner budget up to {} ms) for long suites",
+                    step_kind(step),
+                    MAX_STEP_TIMEOUT.as_millis(),
+                    super::tests::MAX_TEST_TIMEOUT_MS
+                ));
+            }
+            Step::Tests {
+                timeout_ms: Some(ms),
+                ..
+            } if !(super::tests::MIN_TEST_TIMEOUT_MS..=super::tests::MAX_TEST_TIMEOUT_MS)
+                .contains(ms) =>
+            {
+                return Err(format!(
+                    "step {index} (tests): timeout_ms {ms} is outside the runner budget range {}-{} ms",
+                    super::tests::MIN_TEST_TIMEOUT_MS,
+                    super::tests::MAX_TEST_TIMEOUT_MS
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
 /// Explicit setup call allowed for a controlled reload (KTD5).
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
@@ -113,7 +171,7 @@ pub struct Locator {
 
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
     /// Open a file that lives in the experiment's private working directory.
     Open { path: String },
@@ -124,6 +182,10 @@ pub enum Step {
         /// confirmed hit-enter prompt; recorded drafts cannot carry it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auto_dismiss: Option<bool>,
+        /// Per-step RPC budget override in milliseconds (100-30000). When
+        /// omitted inherits the top-level timeout_ms (default 5000 ms).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u64>,
     },
     /// Run an Ex command.
     Command {
@@ -132,6 +194,10 @@ pub enum Step {
         /// confirmed hit-enter prompt; recorded drafts cannot carry it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auto_dismiss: Option<bool>,
+        /// Per-step RPC budget override in milliseconds (100-30000). When
+        /// omitted inherits the top-level timeout_ms (default 5000 ms).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u64>,
     },
     /// Fire an autocommand event.
     Trigger {
@@ -144,6 +210,9 @@ pub enum Step {
     /// Wait until a Lua expression is truthy.
     Wait {
         condition: String,
+        /// Condition timeout passed to vim.wait (default 5000 ms). The step RPC
+        /// budget still comes from the step default timeout and reserves RPC
+        /// return time for this controlled wait.
         #[serde(default)]
         timeout_ms: Option<u64>,
         /// Optional read-only locator resolved before waiting.
@@ -192,6 +261,8 @@ pub enum Step {
         case_id: Option<String>,
         #[serde(default)]
         line: Option<usize>,
+        /// Independent test runner budget in milliseconds (default 120000,
+        /// range 100-600000); not capped by the ordinary 30s step limit.
         #[serde(default)]
         timeout_ms: Option<u64>,
         #[serde(default)]
@@ -444,20 +515,152 @@ pub struct RunReport {
     /// Index of the step that ended the run early.
     pub failed_index: Option<usize>,
     pub messages: Vec<String>,
+    pub messages_meta: Value,
 }
 
 impl RunReport {
     pub fn to_json(&self) -> Value {
-        let failure_context = self
-            .failed_index
-            .and_then(|index| self.steps.get(index))
-            .and_then(|step| step.context.clone());
+        let failed_step = self.failed_index.and_then(|index| self.steps.get(index));
+        let failure_context = failed_step.and_then(|step| step.context.clone());
+        let error_type = failed_step
+            .and_then(|step| step.result.as_ref())
+            .and_then(|result| result.get("error_type"))
+            .and_then(Value::as_str);
+        let quarantined = failed_step
+            .and_then(|step| step.result.as_ref())
+            .and_then(|result| result.get("quarantined"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let timed_out = failed_step.is_some_and(|step| step.status == StepStatus::Timeout)
+            || self
+                .steps
+                .iter()
+                .any(|step| step.status == StepStatus::Timeout);
+        let verdict_label = match self.verdict() {
+            Verdict::Pass => "pass",
+            Verdict::Fail(_) => "fail",
+            Verdict::Invalid(_) => "invalid",
+        };
         json!({
             "completed": self.completed,
             "failed_index": self.failed_index,
             "steps": self.steps.iter().map(StepOutcome::to_json).collect::<Vec<_>>(),
             "messages": self.messages,
+            "messages_meta": self.messages_meta,
             "failure_context": failure_context,
+            "verdict": verdict_label,
+            "timed_out": timed_out,
+            "error_type": error_type,
+            "quarantined": quarantined,
+            "execution_certainty": if timed_out && failed_step.is_some_and(|step| step.kind == "lua" || step.kind == "command") {
+                "unknown_side_effects"
+            } else {
+                "deterministic"
+            },
+            "next_step": if quarantined {
+                json!("Read-only probes and destroy remain available; further writes are refused until the timed-out write reaches a confirmed terminal state (or destroy and recreate the experiment)")
+            } else {
+                Value::Null
+            },
+        })
+    }
+
+    /// Compact run representation (opt-in): keeps step results, failure
+    /// evidence and recovery guidance once, omits duplicated per-step context
+    /// copies and reduces fixed policy prose to deduplicated gap codes.
+    pub fn to_compact_json(&self) -> Value {
+        let steps: Vec<Value> = self
+            .steps
+            .iter()
+            .map(|step| {
+                let mut value = step.to_json();
+                if let Some(map) = value.as_object_mut() {
+                    map.remove("context");
+                }
+                value
+            })
+            .collect();
+        let failed_step = self.failed_index.and_then(|index| self.steps.get(index));
+        let compact_fc = self
+            .failed_index
+            .and_then(|index| self.steps.get(index))
+            .and_then(|step| step.context.as_ref())
+            .map(|ctx| {
+                let pick = |key: &str| ctx.get(key).cloned().unwrap_or(Value::Null);
+                let step_result = failed_step.and_then(|s| s.result.as_ref());
+                let pick_step = |key: &str| {
+                    step_result
+                        .and_then(|r| r.get(key))
+                        .cloned()
+                        .unwrap_or(Value::Null)
+                };
+                let mut gap_codes: std::collections::BTreeSet<String> =
+                    std::collections::BTreeSet::new();
+                if let Some(gaps) = ctx.get("event_gaps").and_then(Value::as_array) {
+                    for gap in gaps {
+                        if let Some(kind) = gap.get("kind").and_then(Value::as_str) {
+                            gap_codes.insert(kind.to_string());
+                        }
+                    }
+                }
+                let traceback = ctx
+                    .get("traceback")
+                    .and_then(Value::as_str)
+                    .map(|text| super::truncate_string(text, 1500));
+                let mut out = json!({
+                    "step": pick("step"),
+                    "kind": pick("kind"),
+                    "status": pick("status"),
+                    "error_type": pick("error_type"),
+                    "message": pick("message"),
+                    "expected": pick("expected"),
+                    "actual": pick("actual"),
+                    "line": pick("line"),
+                    "traceback": traceback.map_or(Value::Null, |s| json!(s)),
+                    "source_location": pick("source_location"),
+                    "editor_state": pick("editor_state"),
+                    "lua_messages": pick("lua_messages"),
+                    "lua_messages_truncated": ctx.pointer("/lua_messages_meta/truncated").cloned().unwrap_or(json!(false)),
+                    "side_effects": pick_step("side_effects"),
+                    "executed": pick_step("executed"),
+                    "quarantined": pick_step("quarantined"),
+                    "timed_out": pick_step("timed_out"),
+                    "causal_inference": false,
+                    "gap_codes": gap_codes.into_iter().collect::<Vec<_>>(),
+                });
+                if let Some(rel) = ctx.get("relations").and_then(Value::as_object)
+                    && !rel.is_empty()
+                    && let Some(map) = out.as_object_mut()
+                {
+                    map.insert("relations".to_string(), Value::Object(rel.clone()));
+                }
+                out
+            })
+            .unwrap_or(Value::Null);
+        let mut msg_gap_codes: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        if let Some(gaps) = self.messages_meta.get("gaps").and_then(Value::as_array) {
+            for gap in gaps {
+                if let Some(kind) = gap.get("kind").and_then(Value::as_str) {
+                    msg_gap_codes.insert(kind.to_string());
+                }
+            }
+        }
+        let full = self.to_json();
+        json!({
+            "completed": self.completed,
+            "failed_index": self.failed_index,
+            "verdict": full.get("verdict").cloned().unwrap_or(Value::Null),
+            "timed_out": full.get("timed_out").cloned().unwrap_or(Value::Bool(false)),
+            "error_type": full.get("error_type").cloned().unwrap_or(Value::Null),
+            "quarantined": full.get("quarantined").cloned().unwrap_or(Value::Bool(false)),
+            "execution_certainty": full.get("execution_certainty").cloned().unwrap_or(Value::Null),
+            "next_step": full.get("next_step").cloned().unwrap_or(Value::Null),
+            "messages": self.messages,
+            "messages_truncated": self.messages_meta.get("truncated").and_then(Value::as_bool).unwrap_or(false),
+            "messages_gap_codes": msg_gap_codes.into_iter().collect::<Vec<_>>(),
+            "steps": steps,
+            "failure_context": compact_fc,
         })
     }
 
@@ -526,20 +729,159 @@ vim.cmd("edit " .. vim.fn.fnameescape(path))
 return { data = { path = path, filetype = vim.bo.filetype, line_count = vim.api.nvim_buf_line_count(0) } }
 "#;
 
-const LUA_STEP: &str = r#"
+const LUA_STEP: &str = r##"
 local params = vim.json.decode(...)
-local function pack(...)
-    local values = { ... }
-    values.n = select('#', ...)
-    return values
+local MAX_DEPTH = 16
+local MAX_NODES = 10000
+local MAX_BYTES = 256 * 1024
+
+local function finish_encode(envelope)
+    local ok, encoded = pcall(vim.json.encode, envelope)
+    if ok and type(encoded) == "string" then
+        return encoded
+    end
+    return '{"error":{"code":"result_encode_failed","message":"step envelope could not be encoded","executed":true,"side_effects":"possible"}}'
 end
-local chunk, err = loadstring(params.code)
+
+local function child_path(path, key)
+    if type(key) == "number" then
+        return string.format("%s[%d]", path, key)
+    end
+    return path .. "." .. tostring(key)
+end
+
+-- Path-based ancestor tracking: shared non-cyclic subtables pass, only actual
+-- ancestor cycles fail. Non-JSON types and non-finite numbers are rejected
+-- before Neovim's RPC MessagePack encoder ever sees them (no E1502).
+local function validate_data(value, depth, path, ancestors, budget)
+    if value == vim.NIL then
+        return true
+    end
+    budget.nodes = budget.nodes + 1
+    if budget.nodes > MAX_NODES then
+        return nil, { code = "return_value_not_encodable", message = "node limit " .. MAX_NODES .. " exceeded at " .. path, path = path }
+    end
+    local vt = type(value)
+    if vt == "nil" or vt == "boolean" or vt == "string" then
+        return true
+    end
+    if vt == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then
+            return nil, { code = "return_value_not_encodable", message = "non-finite number at " .. path, path = path }
+        end
+        return true
+    end
+    if vt ~= "table" then
+        return nil, { code = "return_value_not_encodable", message = "unsupported Lua type '" .. vt .. "' at " .. path, path = path }
+    end
+    if depth >= MAX_DEPTH then
+        return nil, { code = "return_value_not_encodable", message = "maximum depth " .. MAX_DEPTH .. " exceeded at " .. path, path = path }
+    end
+    if ancestors[value] then
+        return nil, { code = "return_value_not_encodable", message = "cyclic table reference at " .. path, path = path }
+    end
+    ancestors[value] = true
+    for k, v in pairs(value) do
+        local kt = type(k)
+        if kt ~= "string" and kt ~= "number" then
+            ancestors[value] = nil
+            return nil, { code = "return_value_not_encodable", message = "unsupported key type '" .. kt .. "' at " .. path, path = path }
+        end
+        local ok, err = validate_data(v, depth + 1, child_path(path, k), ancestors, budget)
+        if not ok then
+            ancestors[value] = nil
+            return nil, err
+        end
+    end
+    ancestors[value] = nil
+    return true
+end
+
+local chunk, load_err = loadstring(params.code)
 if not chunk then
-    return { error = { code = "syntax_error", message = tostring(err) } }
+    local msg = tostring(load_err)
+    local line = tonumber(msg:match(":(%d+):")) or 1
+    local clean = msg
+    local _, stop = msg:find("^%[string [^\n]-%]:%d+:%s*")
+    if stop then clean = msg:sub(stop + 1) end
+    return finish_encode({
+        error = {
+            code = "syntax_error",
+            message = clean,
+            line = line,
+            executed = false,
+            side_effects = "none",
+            side_effects_hint = "chunk failed to compile and never executed",
+        },
+    })
 end
-local results = pack(chunk())
-return { data = { returned = results[1], count = results.n } }
-"#;
+
+local function pack_values(...) return { n = select("#", ...), ... } end
+local packed = pack_values(xpcall(chunk, function(err)
+    local raw = tostring(err)
+    local ok_tb, tb = pcall(debug.traceback, "", 2)
+    if not ok_tb then tb = "" end
+    tb = tostring(tb)
+    if #tb > 4000 then tb = tb:sub(1, 4000) .. "\n...[traceback truncated]" end
+    return { message = raw, traceback = tb }
+end))
+
+if not packed[1] then
+    local err_obj = type(packed[2]) == "table" and packed[2] or { message = tostring(packed[2]) }
+    local raw = err_obj.message or tostring(err_obj.message)
+    local line = tonumber(raw:match(":(%d+):"))
+    local clean = raw
+    local _, stop = raw:find("^%[string [^\n]-%]:%d+:%s*")
+    if stop then clean = raw:sub(stop + 1) end
+    return finish_encode({
+        error = {
+            code = "runtime_error",
+            message = clean,
+            line = line,
+            traceback = err_obj.traceback,
+            executed = true,
+            side_effects = "possible",
+            side_effects_hint = "Lua chunk raised an error after starting; statements before the error may already have modified state",
+        },
+    })
+end
+
+local count = packed.n - 1
+local returned = packed[2]
+if returned == nil then
+    returned = vim.NIL
+end
+
+local ok_check, val_err = validate_data(returned, 1, "returned", {}, { nodes = 0 })
+if not ok_check then
+    val_err.executed = true
+    val_err.side_effects = "possible"
+    val_err.side_effects_hint = "the chunk ran to completion but its return value failed JSON data validation; side effects before return are not rolled back"
+    return finish_encode({ error = val_err })
+end
+
+local ok_first, encoded_first = pcall(vim.json.encode, returned)
+if not ok_first or #encoded_first > MAX_BYTES then
+    return finish_encode({
+        error = {
+            code = "return_value_not_encodable",
+            message = (not ok_first) and "value could not be JSON-encoded" or ("encoded return value exceeds " .. MAX_BYTES .. " bytes (256 KiB)"),
+            path = "returned",
+            encoded_bytes = ok_first and #encoded_first or 0,
+            executed = true,
+            side_effects = "possible",
+            side_effects_hint = "the chunk ran to completion but its return value exceeded encoding bounds; side effects before return are not rolled back",
+        },
+    })
+end
+
+return finish_encode({
+    data = {
+        returned = returned,
+        count = count,
+    },
+})
+"##;
 
 const COMMAND_LUA: &str = r#"
 local params = vim.json.decode(...)
@@ -591,7 +933,19 @@ return { data = { value = value } }
 
 const MESSAGES_LUA: &str = r#"
 local output = vim.api.nvim_exec2("messages", { output = true }).output or ""
-return { data = { text = output } }
+local lines = {}
+for line in tostring(output):gmatch("[^\r\n]+") do
+    if line ~= "" then
+        table.insert(lines, line)
+    end
+end
+local n = #lines
+local start = math.max(1, n - 799)
+local tail = {}
+for i = start, n do
+    table.insert(tail, lines[i])
+end
+return { data = { lines = tail, total_lines = n, window_truncated = n > #tail } }
 "#;
 
 const KEYS_LUA: &str = r#"
@@ -883,19 +1237,120 @@ pub fn compare(
     }
 }
 
-async fn messages_tail(sandbox: &Sandbox) -> Vec<String> {
-    match sandbox
-        .eval(MESSAGES_LUA, &json!({}), DEFAULT_STEP_TIMEOUT)
-        .await
-    {
-        Ok(result) => result
-            .get("data")
-            .and_then(|data| data.get("text"))
-            .and_then(Value::as_str)
-            .map(|text| text.lines().rev().take(20).map(str::to_string).collect())
-            .unwrap_or_default(),
-        Err(_) => Vec::new(),
+/// Group raw `:messages` lines into message blocks so multi-line tracebacks
+/// stay attached to their message (leading whitespace continues a block).
+/// Returns oldest -> newest order.
+fn group_message_blocks(lines: &[String]) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for line in lines {
+        let continuation = line.starts_with('\t') || line.starts_with(' ');
+        if continuation && !groups.is_empty() {
+            if let Some(last) = groups.last_mut() {
+                last.push('\n');
+                last.push_str(line);
+            }
+        } else {
+            groups.push(line.clone());
+        }
     }
+    groups
+}
+
+/// Read a bounded suffix of `:messages` as grouped blocks (never clears
+/// history). Returns None when reading failed so callers can declare a gap.
+async fn read_message_blocks(sandbox: &Sandbox) -> Option<(Vec<String>, bool)> {
+    let result = sandbox
+        .eval(MESSAGES_LUA, &json!({}), Duration::from_secs(2))
+        .await
+        .ok()?;
+    let data = result.get("data").cloned().unwrap_or(Value::Null);
+    let lines: Vec<String> = data
+        .get("lines")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let window_truncated = data
+        .get("window_truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some((group_message_blocks(&lines), window_truncated))
+}
+
+fn last_n_blocks(blocks: &[String], n: usize) -> Vec<String> {
+    let start = blocks.len().saturating_sub(n);
+    blocks[start..].to_vec()
+}
+
+/// Locate new message blocks after `before` via longest suffix-of-before to
+/// prefix-of-after overlap. Repeated identical lines are handled by matching
+/// the longest overlap first (full prefix equality = before.len() overlap).
+fn compute_message_delta(
+    before: &[String],
+    after: &[String],
+    window_truncated: bool,
+    read_ok: bool,
+) -> (Vec<String>, Vec<Value>) {
+    let mut gaps = Vec::new();
+    if !read_ok {
+        gaps.push(json!({
+            "kind": "messages_unavailable",
+            "reason": "reading :messages failed; message delta is unavailable and not inferred",
+            "partial": true,
+        }));
+        return (Vec::new(), gaps);
+    }
+    let mut delta = if before.is_empty() {
+        after.to_vec()
+    } else {
+        let max_k = before.len().min(after.len());
+        let mut matched: Option<usize> = None;
+        for k in (1..=max_k).rev() {
+            if before[before.len() - k..] == after[..k] {
+                matched = Some(k);
+                break;
+            }
+        }
+        match matched {
+            Some(k) if k == before.len() => after[k..].to_vec(),
+            Some(k) => {
+                gaps.push(json!({
+                    "kind": "messages_window_evicted",
+                    "reason": format!(
+                        "{} older baseline message block(s) left the bounded window; anchored on {k} overlapping block(s)",
+                        before.len() - k
+                    ),
+                    "overlapped_blocks": k,
+                    "partial": true,
+                }));
+                after[k..].to_vec()
+            }
+            None => {
+                gaps.push(json!({
+                    "kind": "messages_history_unanchored",
+                    "reason": "baseline messages were cleared or scrolled past the bounded overlap window; returning bounded post-read suffix only, with no causal inference",
+                    "baseline_blocks": before.len(),
+                    "after_blocks": after.len(),
+                    "partial": true,
+                }));
+                after.to_vec()
+            }
+        }
+    };
+    if window_truncated {
+        gaps.push(json!({
+            "kind": "messages_window_truncated",
+            "reason": "new message volume exceeded the bounded read window; oldest new blocks may be missing",
+            "partial": true,
+        }));
+    }
+    if delta.is_empty() && !gaps.is_empty() && window_truncated {
+        delta.clear();
+    }
+    (delta, gaps)
 }
 
 async fn eval_step(
@@ -951,14 +1406,195 @@ fn resolve_reload_dirs(sandbox: &Sandbox, requested: &[String]) -> Result<Vec<St
 
 /// Run the controlled reload Lua and return `{ reloaded, skipped, errors }`.
 pub async fn reload_sandbox(sandbox: &Sandbox, params: &ReloadParams) -> Result<Value, String> {
-    let plugin_dirs = resolve_reload_dirs(sandbox, &params.plugin_dirs)?;
+    reload_sandbox_typed(sandbox, params)
+        .await
+        .map_err(|error| error.message)
+}
+
+async fn reload_sandbox_typed(
+    sandbox: &Sandbox,
+    params: &ReloadParams,
+) -> Result<Value, SandboxEvalError> {
+    let plugin_dirs =
+        resolve_reload_dirs(sandbox, &params.plugin_dirs).map_err(|message| SandboxEvalError {
+            kind: "api_error",
+            message,
+            quarantined: false,
+            operation_id: None,
+        })?;
     let request = json!({
         "plugin_dirs": plugin_dirs,
         "module_prefixes": params.module_prefixes,
         "setup": params.setup,
     });
-    let value = sandbox.eval(LUA_RELOAD, &request, RELOAD_TIMEOUT).await?;
-    probe_data(value).map_err(|(_, message)| message)
+    let value = sandbox
+        .eval_write(LUA_RELOAD, &request, RELOAD_TIMEOUT, "reload")
+        .await?;
+    probe_data(value).map_err(|(_, message)| SandboxEvalError {
+        kind: "api_error",
+        message,
+        quarantined: false,
+        operation_id: None,
+    })
+}
+
+const TIMEOUT_EDITOR_PROBE_LUA: &str = r#"
+local ok_mode, mode_info = pcall(vim.api.nvim_get_mode)
+local mode = ok_mode and mode_info.mode or "unknown"
+local blocking = ok_mode and mode_info.blocking or false
+local ok_buf, buf = pcall(vim.api.nvim_get_current_buf)
+local buf_name, buftype = "", ""
+if ok_buf then
+    local ok_name, name = pcall(vim.api.nvim_buf_get_name, buf)
+    if ok_name then buf_name = name end
+    local ok_bt, bt = pcall(function() return vim.bo[buf].buftype end)
+    if ok_bt then buftype = bt end
+end
+local ok_win, win_rel = pcall(function() return vim.api.nvim_win_get_config(0).relative end)
+return { data = {
+    mode = mode,
+    blocking = blocking,
+    buf = ok_buf and buf or 0,
+    buf_name = buf_name,
+    buftype = buftype,
+    win_relative = (ok_win and type(win_rel) == "string" and win_rel ~= "") and win_rel or "not_float",
+} }
+"#;
+
+/// One bounded read-only editor state snapshot with its own budget after a
+/// timeout. Never sends keys and never replaces the original error.
+async fn timeout_editor_state(sandbox: &Sandbox) -> Value {
+    match sandbox
+        .eval_typed(
+            TIMEOUT_EDITOR_PROBE_LUA,
+            &json!({}),
+            Duration::from_millis(300),
+        )
+        .await
+    {
+        Ok(value) => match probe_data(value) {
+            Ok(data) => {
+                let mode = data
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                let blocking = data
+                    .get("blocking")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                json!({
+                    "status": "observed",
+                    "source": "nvim_get_mode",
+                    "mode": mode,
+                    "blocking": blocking,
+                    "interpretation": crate::server::tools::interpret_editor_mode(mode, blocking),
+                    "buf": data.get("buf"),
+                    "buf_name": data.get("buf_name"),
+                    "buftype": data.get("buftype"),
+                    "win_relative": data.get("win_relative"),
+                    "keys_sent": 0,
+                    "probe_budget_ms": 300,
+                })
+            }
+            Err((_, message)) => json!({
+                "status": "unavailable",
+                "source": "nvim_get_mode",
+                "message": message,
+                "keys_sent": 0,
+            }),
+        },
+        Err(error) => json!({
+            "status": "unavailable",
+            "source": "nvim_get_mode",
+            "error_type": error.kind,
+            "message": error.message,
+            "keys_sent": 0,
+            "probe_budget_ms": 300,
+        }),
+    }
+}
+
+/// Evaluate a write-producing step Lua wrapper under write quarantine and
+/// return structured evidence on failure.
+fn sandbox_error_evidence_parts(
+    error: &SandboxEvalError,
+    include_timeout_hints: bool,
+) -> (StepStatus, String, Value) {
+    let status = if error.is_timeout() {
+        StepStatus::Timeout
+    } else {
+        StepStatus::Error
+    };
+    let timed_out = error.is_timeout();
+    let mut evidence = json!({
+        "error_type": error.kind,
+        "message": error.message,
+        "timed_out": timed_out,
+        "quarantined": error.quarantined,
+        "auto_retry": false,
+    });
+    if let Some(map) = evidence.as_object_mut() {
+        if let Some(op) = error.operation_id {
+            map.insert("operation_id".to_string(), json!(op));
+        }
+        if timed_out && include_timeout_hints {
+            map.insert("may_have_side_effects".to_string(), json!(true));
+            map.insert("side_effects".to_string(), json!("unknown"));
+            map.insert(
+                "execution_certainty".to_string(),
+                json!("unknown_side_effects"),
+            );
+            map.insert(
+                "next_step".to_string(),
+                json!("Do not retry writes automatically; use read-only diagnostics or destroy and recreate the experiment"),
+            );
+        }
+    }
+    (status, error.message.clone(), evidence)
+}
+
+async fn eval_write_step_probe(
+    sandbox: &Sandbox,
+    lua: &str,
+    params: Value,
+    timeout: Duration,
+    kind: &str,
+) -> Result<Value, (StepStatus, String, Value)> {
+    let raw = sandbox.eval_write(lua, &params, timeout, kind).await;
+    match raw {
+        Ok(value) => match probe_data(value) {
+            Ok(data) => Ok(data),
+            Err((status, message)) => {
+                let error_type = if status == StepStatus::Timeout {
+                    "step_timeout"
+                } else if status == StepStatus::Failed {
+                    "assertion_failed"
+                } else {
+                    "lua_error"
+                };
+                Err((
+                    status,
+                    message.clone(),
+                    json!({
+                        "error_type": error_type,
+                        "message": message,
+                        "quarantined": false,
+                        "auto_retry": false,
+                    }),
+                ))
+            }
+        },
+        Err(error) => {
+            let (status, message, mut evidence) = sandbox_error_evidence_parts(&error, true);
+            if error.is_timeout() {
+                let editor_state = timeout_editor_state(sandbox).await;
+                if let Some(map) = evidence.as_object_mut() {
+                    map.insert("editor_state".to_string(), editor_state);
+                }
+            }
+            Err((status, message, evidence))
+        }
+    }
 }
 
 fn screen_dimensions(width: Option<u16>, height: Option<u16>, defaults: (u16, u16)) -> (u16, u16) {
@@ -1024,12 +1660,12 @@ async fn capture_temporary_screen(
             Some(json!({ "error_type": "ui_channel_unavailable" })),
         )
     })?;
-    let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
+    let timeout = timeout.min(MAX_STEP_TIMEOUT);
     let deadline = Instant::now() + timeout;
     let (generation, before_seq) = sandbox.ui.prepare_temporary_attach(width, height);
     let remaining = deadline.saturating_duration_since(Instant::now());
     match tokio::time::timeout(
-        remaining.max(Duration::from_millis(50)),
+        remaining,
         client.ui_attach(i64::from(width), i64::from(height)),
     )
     .await
@@ -1247,7 +1883,7 @@ async fn resize_persistent_screen(
             )
         })?;
     sandbox.ui.set_attached_size(width, height);
-    let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
+    let timeout = timeout.min(MAX_STEP_TIMEOUT);
     match sandbox
         .ui
         .wait_for_frame(
@@ -1320,7 +1956,7 @@ async fn ensure_persistent_readable(
                 })),
             )
         })?;
-    let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
+    let timeout = timeout.min(MAX_STEP_TIMEOUT);
     sandbox
         .ui
         .wait_for_frame(
@@ -1364,7 +2000,7 @@ async fn refresh_persistent_screen(
                 .map(|store| store.last_seq())
                 .unwrap_or(0)
         });
-    let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
+    let timeout = timeout.min(MAX_STEP_TIMEOUT);
     let deadline = Instant::now() + timeout;
     let eval_budget = timeout.min(Duration::from_secs(2));
     let eval_result = tokio::time::timeout(
@@ -3746,6 +4382,20 @@ async fn run_monitored_step(
     params: Value,
     timeout: Duration,
 ) -> Result<(Value, Value), (StepStatus, String, Value)> {
+    if let Err(error) = sandbox.ensure_write_allowed() {
+        return Err((
+            StepStatus::Error,
+            error.message.clone(),
+            json!({
+                "error_type": "experiment_quarantined",
+                "message": error.message,
+                "status": "not_started",
+                "quarantined": true,
+                "auto_retry": false,
+                "action": experiment_refusal_action("experiment_quarantined", "experiment_monitor"),
+            }),
+        ));
+    }
     if !sandbox.has_exclusive_prompt_ui() {
         let action = experiment_refusal_action("manual_required", "experiment_monitor");
         return Err((
@@ -3820,7 +4470,8 @@ async fn run_monitored_step(
         }
     }
 
-    let mut rpc = Box::pin(sandbox.eval(lua, &params, timeout));
+    let mut rpc = Box::pin(sandbox.eval_write(lua, &params, timeout, "monitored_step"));
+    let is_lua_step = lua == LUA_STEP;
     let started = tokio::time::Instant::now();
     let mut next_probe = started + Duration::from_millis(500);
     let mut candidate: Option<(String, bool, tokio::time::Instant, Option<Value>)> = None;
@@ -3902,32 +4553,58 @@ async fn run_monitored_step(
         }
     });
     match rpc_result {
-        Ok(value) => match probe_data(value) {
+        Ok(value) => match if is_lua_step {
+            decode_lua_step_envelope(value)
+        } else {
+            probe_data(value).map_err(|(status, message)| {
+                (
+                    status,
+                    message.clone(),
+                    json!({ "error_type": "step_error", "message": message }),
+                )
+            })
+        } {
             Ok(data) => Ok((data, final_action)),
-            Err((status, message)) => Err((
-                status,
-                message.clone(),
-                json!({
-                    "error_type": match status {
-                        StepStatus::Failed => "assertion_failed",
-                        StepStatus::Timeout => "timeout",
-                        StepStatus::Error => "step_error",
-                        StepStatus::Ok => "ok",
-                    },
-                    "message": message,
-                    "action": final_action,
-                }),
-            )),
+            Err((status, message, mut evidence)) => {
+                if let Some(map) = evidence.as_object_mut() {
+                    map.insert("action".to_string(), final_action.clone());
+                    map.entry("error_type".to_string()).or_insert_with(|| {
+                        json!(match status {
+                            StepStatus::Failed => "assertion_failed",
+                            StepStatus::Timeout => "step_timeout",
+                            StepStatus::Error => "step_error",
+                            StepStatus::Ok => "ok",
+                        })
+                    });
+                    map.entry("message".to_string())
+                        .or_insert_with(|| json!(message));
+                }
+                Err((status, message, evidence))
+            }
         },
-        Err(message) => Err((
-            StepStatus::Error,
-            message.clone(),
-            json!({
-                "error_type": "step_error",
-                "message": message,
+        Err(error) => {
+            let status = if error.is_timeout() {
+                StepStatus::Timeout
+            } else {
+                StepStatus::Error
+            };
+            let mut evidence = json!({
+                "error_type": error.kind,
+                "message": error.message,
+                "quarantined": error.quarantined,
+                "timed_out": error.is_timeout(),
+                "auto_retry": false,
                 "action": final_action,
-            }),
-        )),
+            });
+            if error.is_timeout() && is_lua_step {
+                let editor_state = timeout_editor_state(sandbox).await;
+                if let Some(map) = evidence.as_object_mut() {
+                    map.insert("editor_state".to_string(), editor_state);
+                    map.insert("side_effects".to_string(), json!("unknown"));
+                }
+            }
+            Err((status, error.message, evidence))
+        }
     }
 }
 
@@ -4380,6 +5057,7 @@ async fn build_failure_context(
     index: usize,
     outcome: &StepOutcome,
     messages: &[String],
+    message_meta: &Value,
     run_context: Option<&RunContext>,
     execution_id: Option<&str>,
     event_seqs: &[u64],
@@ -4499,10 +5177,11 @@ async fn build_failure_context(
         .and_then(|result| result.get("actual"))
         .cloned()
         .unwrap_or(Value::Null);
-    let lua_messages: Vec<String> = messages
+    // `messages` is this failed step's own new message blocks in chronological
+    // order (oldest first); take the newest 8 WITHOUT reversing the result.
+    let lua_start = messages.len().saturating_sub(8);
+    let lua_messages: Vec<String> = messages[lua_start..]
         .iter()
-        .rev()
-        .take(8)
         .map(|message| sanitize(message))
         .collect();
     let sanitized_message = outcome.message.as_deref().map(sanitize).unwrap_or_default();
@@ -4511,10 +5190,20 @@ async fn build_failure_context(
         "kind": outcome.kind,
         "status": outcome.status.as_str(),
         "message": sanitized_message,
+        "error_type": outcome.result.as_ref().and_then(|r| r.get("error_type")).cloned().unwrap_or(Value::Null),
+        "line": outcome.result.as_ref().and_then(|r| r.get("line")).cloned().unwrap_or(Value::Null),
+        "traceback": outcome.result.as_ref().and_then(|r| r.get("traceback")).cloned().unwrap_or(Value::Null),
         "expected": expected,
         "actual": actual,
         "source_location": source_location,
         "lua_messages": lua_messages,
+        "lua_messages_meta": message_meta,
+        "editor_state": outcome
+            .result
+            .as_ref()
+            .and_then(|result| result.get("editor_state"))
+            .cloned()
+            .unwrap_or(Value::Null),
         "event_evidence": event_evidence,
         "relations": Value::Object(relations),
         "relations_policy": "only explicitly supplied identifiers are linked; no call edges are inferred",
@@ -4533,8 +5222,19 @@ async fn execute_step(
     sandbox: &Sandbox,
     index: usize,
     step: &Step,
-    timeout: Duration,
+    default_timeout: Duration,
 ) -> StepOutcome {
+    let timeout = match step {
+        Step::Lua {
+            timeout_ms: Some(ms),
+            ..
+        }
+        | Step::Command {
+            timeout_ms: Some(ms),
+            ..
+        } => Duration::from_millis(*ms).min(MAX_STEP_TIMEOUT),
+        _ => default_timeout.min(MAX_STEP_TIMEOUT),
+    };
     let started = Instant::now();
     let mut outcome = StepOutcome {
         index,
@@ -4561,14 +5261,27 @@ async fn execute_step(
         Step::Open { path } => match sandbox.resolve_experiment_file(path) {
             Ok(resolved) => {
                 let resolved = resolved.display().to_string();
-                match eval_step(sandbox, OPEN_LUA, json!({ "path": resolved }), timeout).await {
-                    Ok(value) => probe_data(value),
-                    Err(e) => Err((StepStatus::Error, e)),
+                match eval_write_step_probe(
+                    sandbox,
+                    OPEN_LUA,
+                    json!({ "path": resolved }),
+                    timeout,
+                    "open",
+                )
+                .await
+                {
+                    Ok(data) => Ok(data),
+                    Err((status, message, evidence)) => {
+                        outcome.result = Some(evidence);
+                        Err((status, message))
+                    }
                 }
             }
             Err(e) => Err((StepStatus::Error, e)),
         },
-        Step::Lua { code, auto_dismiss } => {
+        Step::Lua {
+            code, auto_dismiss, ..
+        } => {
             if auto_dismiss == &Some(true) {
                 match run_monitored_step(sandbox, LUA_STEP, json!({ "code": code }), timeout).await
                 {
@@ -4582,15 +5295,36 @@ async fn execute_step(
                     }
                 }
             } else {
-                match eval_step(sandbox, LUA_STEP, json!({ "code": code }), timeout).await {
-                    Ok(value) => probe_data(value),
-                    Err(e) => Err((StepStatus::Error, e)),
+                match sandbox
+                    .eval_write(LUA_STEP, &json!({ "code": code }), timeout, "lua")
+                    .await
+                {
+                    Ok(value) => match decode_lua_step_envelope(value) {
+                        Ok(data) => Ok(data),
+                        Err((status, message, evidence)) => {
+                            outcome.result = Some(evidence);
+                            Err((status, message))
+                        }
+                    },
+                    Err(error) => {
+                        let (status, message, mut evidence) =
+                            sandbox_error_evidence_parts(&error, true);
+                        if status == StepStatus::Timeout {
+                            let editor_state = timeout_editor_state(sandbox).await;
+                            if let Some(map) = evidence.as_object_mut() {
+                                map.insert("editor_state".to_string(), editor_state);
+                            }
+                        }
+                        outcome.result = Some(evidence);
+                        Err((status, message))
+                    }
                 }
             }
         }
         Step::Command {
             command,
             auto_dismiss,
+            ..
         } => {
             if auto_dismiss == &Some(true) {
                 match run_monitored_step(
@@ -4611,10 +5345,20 @@ async fn execute_step(
                     }
                 }
             } else {
-                match eval_step(sandbox, COMMAND_LUA, json!({ "command": command }), timeout).await
+                match eval_write_step_probe(
+                    sandbox,
+                    COMMAND_LUA,
+                    json!({ "command": command }),
+                    timeout,
+                    "command",
+                )
+                .await
                 {
-                    Ok(value) => probe_data(value),
-                    Err(e) => Err((StepStatus::Error, e)),
+                    Ok(data) => Ok(data),
+                    Err((status, message, evidence)) => {
+                        outcome.result = Some(evidence);
+                        Err((status, message))
+                    }
                 }
             }
         }
@@ -4624,9 +5368,12 @@ async fn execute_step(
             data,
         } => {
             let params = json!({ "event": event, "pattern": pattern, "data": data });
-            match eval_step(sandbox, TRIGGER_LUA, params, timeout).await {
-                Ok(value) => probe_data(value),
-                Err(e) => Err((StepStatus::Error, e)),
+            match eval_write_step_probe(sandbox, TRIGGER_LUA, params, timeout, "trigger").await {
+                Ok(data) => Ok(data),
+                Err((status, message, evidence)) => {
+                    outcome.result = Some(evidence);
+                    Err((status, message))
+                }
             }
         }
         Step::Wait {
@@ -4641,17 +5388,9 @@ async fn execute_step(
                     Err((status, message, evidence)) => fail_step!(status, message, evidence),
                 }
             }
-            let remaining_ms = deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis() as u64;
-            let wait_ms = timeout_ms
-                .unwrap_or(DEFAULT_WAIT_MS)
-                .min(MAX_STEP_TIMEOUT.as_millis() as u64)
-                .min(remaining_ms.max(1));
-            let wait_limit = deadline.saturating_duration_since(Instant::now());
-            let limit = wait_limit
-                .min(Duration::from_millis(wait_ms).saturating_add(Duration::from_millis(250)));
-            if limit.is_zero() {
+            let remaining_budget = deadline.saturating_duration_since(Instant::now());
+            let remaining_ms = remaining_budget.as_millis() as u64;
+            if remaining_budget.is_zero() || remaining_ms == 0 {
                 fail_step!(
                     StepStatus::Timeout,
                     "wait deadline expired before the condition could be evaluated".to_string(),
@@ -4662,13 +5401,19 @@ async fn execute_step(
                     }))
                 );
             }
-            match eval_step(
-                sandbox,
-                WAIT_LUA,
-                json!({ "condition": condition, "timeout_ms": wait_ms }),
-                limit,
-            )
-            .await
+            let requested_wait_ms = timeout_ms.unwrap_or(DEFAULT_WAIT_MS);
+            let wait_ms = requested_wait_ms.min(remaining_ms).max(1);
+            // Only a controlled wait reserves RPC return time, and never beyond
+            // the caller's remaining step budget (no 100ms floor expansion).
+            let limit = remaining_budget
+                .min(Duration::from_millis(wait_ms).saturating_add(Duration::from_millis(250)));
+            match sandbox
+                .eval_typed(
+                    WAIT_LUA,
+                    &json!({ "condition": condition, "timeout_ms": wait_ms }),
+                    limit,
+                )
+                .await
             {
                 Ok(value) => match probe_data(value) {
                     Ok(mut data) => {
@@ -4680,6 +5425,9 @@ async fn execute_step(
                             map.insert("timeout_ms".to_string(), json!(wait_ms));
                             map.insert("remaining_step_ms".to_string(), json!(remaining_ms));
                             map.insert("observation_source".to_string(), json!("rpc_semantic"));
+                            if !satisfied {
+                                map.insert("error_type".to_string(), json!("wait_timeout"));
+                            }
                         }
                         outcome.result = Some(data);
                         if satisfied {
@@ -4693,7 +5441,23 @@ async fn execute_step(
                     }
                     Err(e) => Err(e),
                 },
-                Err(e) => Err((StepStatus::Error, e)),
+                Err(error) => {
+                    let status = if error.is_timeout() {
+                        StepStatus::Timeout
+                    } else {
+                        StepStatus::Error
+                    };
+                    let message = error.message.clone();
+                    outcome.result = Some(json!({
+                        "error_type": error.kind,
+                        "message": message,
+                        "timed_out": error.is_timeout(),
+                        "condition_timeout": false,
+                        "quarantined": false,
+                        "auto_retry": false,
+                    }));
+                    Err((status, message))
+                }
             }
         }
         Step::Query {
@@ -4745,9 +5509,24 @@ async fn execute_step(
                 module_prefixes: module_prefixes.clone(),
                 setup: setup.clone(),
             };
-            match reload_sandbox(sandbox, &params).await {
+            match reload_sandbox_typed(sandbox, &params).await {
                 Ok(data) => Ok(data),
-                Err(message) => Err((StepStatus::Error, message)),
+                Err(error) => {
+                    let status = if error.is_timeout() {
+                        StepStatus::Timeout
+                    } else {
+                        StepStatus::Error
+                    };
+                    let message = error.message.clone();
+                    outcome.result = Some(json!({
+                        "error_type": error.kind,
+                        "message": message,
+                        "quarantined": error.quarantined,
+                        "timed_out": error.is_timeout(),
+                        "auto_retry": false,
+                    }));
+                    Err((status, message))
+                }
             }
         }
         Step::Keys {
@@ -4926,15 +5705,7 @@ async fn execute_step(
                                 report.timeout_ms
                             ),
                         ))
-                    } else if status == "error" || !report.parsed {
-                        Err((
-                            StepStatus::Error,
-                            format!(
-                                "test run ended with status {status}: {}; see result for details",
-                                report.reason
-                            ),
-                        ))
-                    } else if status == "failed" {
+                    } else if status == "failed" || status == "skipped" {
                         Err((
                             StepStatus::Failed,
                             format!(
@@ -4943,10 +5714,13 @@ async fn execute_step(
                             ),
                         ))
                     } else if status != "passed" {
+                        // Infrastructure errors, cleanup_unconfirmed, empty,
+                        // incomplete and unparsed runs are never business
+                        // failures and must not reduce as reproducible fails.
                         Err((
-                            StepStatus::Failed,
+                            StepStatus::Error,
                             format!(
-                                "test run did not pass (status {status}, reason {}); {} pass, {} skip",
+                                "test run did not produce a complete pass (status {status}, reason {}); {} pass, {} skip",
                                 report.reason, report.counts.pass, report.counts.skip
                             ),
                         ))
@@ -5059,6 +5833,11 @@ async fn execute_step(
             timeout_ms,
             idle_ms,
         } => {
+            let step_budget_ms = timeout.as_millis() as u64;
+            let effective_wait_ms = timeout_ms
+                .unwrap_or(step_budget_ms)
+                .min(step_budget_ms)
+                .max(1);
             let wait_result = if let Some(session) = sandbox.agent_tty_session() {
                 agent_tty_wait_step(
                     sandbox,
@@ -5069,7 +5848,7 @@ async fn execute_step(
                     pattern.as_deref(),
                     *region,
                     since.as_deref(),
-                    *timeout_ms,
+                    Some(effective_wait_ms),
                     *idle_ms,
                 )
                 .await
@@ -5082,7 +5861,7 @@ async fn execute_step(
                     pattern.as_deref(),
                     *region,
                     since.as_deref(),
-                    *timeout_ms,
+                    Some(effective_wait_ms),
                     *idle_ms,
                 )
                 .await
@@ -5475,6 +6254,19 @@ async fn execute_step(
             outcome.message = Some(message);
         }
     }
+    if let Some(Value::Object(map)) = outcome.result.as_mut() {
+        match outcome.status {
+            StepStatus::Failed => {
+                map.entry("error_type".to_string())
+                    .or_insert_with(|| json!("assertion_failed"));
+            }
+            StepStatus::Timeout => {
+                map.entry("error_type".to_string())
+                    .or_insert_with(|| json!("step_timeout"));
+            }
+            _ => {}
+        }
+    }
     attach_locator_resolution(&mut outcome, locator_resolution.as_ref());
     if let Some(Value::Object(map)) = outcome.result.as_mut() {
         match step {
@@ -5497,15 +6289,59 @@ async fn execute_step(
 }
 
 pub(crate) fn probe_data(value: Value) -> Result<Value, (StepStatus, String)> {
+    probe_data_detailed(value).map_err(|(status, message, _)| (status, message))
+}
+
+/// Rich probe error preserving structured code, line, traceback and side
+/// effect fields in the returned evidence value.
+pub(crate) fn probe_data_detailed(value: Value) -> Result<Value, (StepStatus, String, Value)> {
     if let Some(error) = value.get("error") {
+        let code = error
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("step_error")
+            .to_string();
         let message = error
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("step failed")
             .to_string();
-        return Err((StepStatus::Error, message));
+        let status = match code.as_str() {
+            "timeout" | "step_timeout" => StepStatus::Timeout,
+            _ => StepStatus::Error,
+        };
+        let error_type = error
+            .get("error_type")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| code.clone());
+        let mut evidence = error.clone();
+        if let Some(map) = evidence.as_object_mut() {
+            map.insert("error_type".to_string(), json!(error_type));
+            map.entry("code".to_string()).or_insert_with(|| json!(code));
+        }
+        return Err((status, message, evidence));
     }
     Ok(value.get("data").cloned().unwrap_or(Value::Null))
+}
+
+/// Decode the single JSON string envelope returned by `LUA_STEP` (encoded in
+/// Lua so C MessagePack never sees unvalidated Lua values).
+fn decode_lua_step_envelope(value: Value) -> Result<Value, (StepStatus, String, Value)> {
+    let decoded = match value {
+        Value::String(text) => serde_json::from_str::<Value>(&text).unwrap_or_else(|err| {
+            json!({
+                "error": {
+                    "code": "result_encode_failed",
+                    "message": format!("Lua step envelope JSON parse failed: {err}"),
+                    "executed": true,
+                    "side_effects": "unknown",
+                }
+            })
+        }),
+        other => other,
+    };
+    probe_data_detailed(decoded)
 }
 
 fn resolve_step_reference(
@@ -5606,11 +6442,31 @@ pub async fn run_steps_with_context(
     timeout: Duration,
     run_context: Option<&RunContext>,
 ) -> RunReport {
-    let timeout = timeout.clamp(Duration::from_millis(100), MAX_STEP_TIMEOUT);
+    let timeout = timeout.min(MAX_STEP_TIMEOUT);
+    if let Err(message) = validate_steps_batch(steps) {
+        let outcome = StepOutcome {
+            index: 0,
+            kind: "validation",
+            status: StepStatus::Error,
+            message: Some(message.clone()),
+            result: Some(json!({ "error_type": "invalid_step_timeout", "message": message })),
+            duration_ms: 0,
+            context: None,
+        };
+        return RunReport {
+            steps: vec![outcome],
+            completed: false,
+            failed_index: Some(0),
+            messages: Vec::new(),
+            messages_meta: json!({ "truncated": false, "gaps": [] }),
+        };
+    }
     let mut outcomes = Vec::new();
     let mut failed_index = None;
     let mut step_frames: std::collections::HashMap<usize, String> =
         std::collections::HashMap::new();
+    let run_before_snapshot = read_message_blocks(sandbox).await;
+    let mut failed_step_before_snapshot = run_before_snapshot.clone();
 
     let recorder = sandbox.trace_recorder();
     let execution_id = recorder
@@ -5670,6 +6526,7 @@ pub async fn run_steps_with_context(
         let before_identity = before_frame
             .as_ref()
             .map(|frame| (frame.frame_id.clone(), frame.seq, frame.generation));
+        failed_step_before_snapshot = read_message_blocks(sandbox).await;
         let outcome = execute_step(sandbox, index, &step, timeout).await;
         if let (Some(recorder), Some(execution_id)) = (recorder.as_ref(), execution_id.as_deref())
             && recorder.is_active()
@@ -5744,18 +6601,78 @@ pub async fn run_steps_with_context(
         }
     }
 
-    let messages = messages_tail(sandbox).await;
+    let after_snapshot = read_message_blocks(sandbox).await;
+    let (run_before, run_window_truncated, run_read_ok) = match &run_before_snapshot {
+        Some((blocks, win)) => (blocks.clone(), *win, true),
+        None => (Vec::new(), false, false),
+    };
+    let (after_blocks, after_window_truncated) = match &after_snapshot {
+        Some((blocks, win)) => (blocks.clone(), *win),
+        None => (Vec::new(), false),
+    };
+    let after_ok = after_snapshot.is_some();
+    let (run_delta, mut run_gaps) = compute_message_delta(
+        &run_before,
+        &after_blocks,
+        run_window_truncated || after_window_truncated,
+        run_read_ok && after_ok,
+    );
+    // Run messages are strictly this run's new message blocks (never prior
+    // runs' history); a run with no new messages has an empty array even on
+    // failure, and a run with new callback messages keeps them on success.
+    let messages = last_n_blocks(&run_delta, 20);
+    if messages.iter().any(|m| m.contains('\n')) {
+        run_gaps.push(json!({
+            "kind": "messages_multiline_blocks",
+            "reason": "message blocks retain their full multi-line text; counts are per message block, not per physical line",
+            "partial": false,
+        }));
+    }
+    let messages_meta = json!({
+        "order": "oldest_first",
+        "truncated": run_delta.len() > 20 || run_window_truncated,
+        "returned": messages.len(),
+        "total_new_blocks": run_delta.len(),
+        "limit_blocks": 20,
+        "gaps": run_gaps,
+    });
     if let Some(index) = failed_index {
         let event_seqs: Vec<u64> = match (recorder.as_ref(), execution_id.as_deref()) {
             (Some(recorder), Some(execution_id)) => recorder.event_seqs_for_execution(execution_id),
             _ => Vec::new(),
         };
         let context = if let Some(outcome) = outcomes.get(index) {
+            let (failed_step_delta, mut step_gaps) = match &failed_step_before_snapshot {
+                Some((before_blocks, before_win)) => compute_message_delta(
+                    before_blocks,
+                    &after_blocks,
+                    *before_win || after_window_truncated,
+                    after_ok,
+                ),
+                None => compute_message_delta(
+                    &run_before,
+                    &after_blocks,
+                    after_window_truncated,
+                    after_ok,
+                ),
+            };
+            step_gaps.retain(|gap| {
+                gap.get("kind").and_then(Value::as_str) != Some("messages_multiline_blocks")
+            });
+            let step_delta_meta = json!({
+                "order": "oldest_first",
+                "truncated": failed_step_delta.len() > 8,
+                "returned": failed_step_delta.len().min(8),
+                "total_new_blocks": failed_step_delta.len(),
+                "limit_blocks": 8,
+                "gaps": step_gaps,
+            });
             build_failure_context(
                 sandbox,
                 index,
                 outcome,
-                &messages,
+                &failed_step_delta,
+                &step_delta_meta,
                 effective_context,
                 execution_id.as_deref(),
                 &event_seqs,
@@ -5776,6 +6693,7 @@ pub async fn run_steps_with_context(
         completed: failed_index.is_none(),
         failed_index,
         messages,
+        messages_meta,
     }
 }
 
@@ -6408,12 +7326,55 @@ mod tests {
     }
 
     #[test]
+    fn message_delta_handles_duplicates_clear_scroll_and_order() {
+        let s = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Exact prefix + repeated lines: 2 new blocks appended.
+        let (d, g) = compute_message_delta(
+            &s(&["A", "DUP"]),
+            &s(&["A", "DUP", "DUP", "B"]),
+            false,
+            true,
+        );
+        assert_eq!(d, s(&["DUP", "B"]));
+        assert!(g.is_empty());
+
+        // Eviction with suffix overlap keeps order and declares partial gap.
+        let (d2, g2) = compute_message_delta(
+            &s(&["old1", "old2", "anchor"]),
+            &s(&["anchor", "n1", "n2", "n3"]),
+            false,
+            true,
+        );
+        assert_eq!(d2, s(&["n1", "n2", "n3"]));
+        assert!(!g2.is_empty());
+
+        // Clear with no overlap declares unanchored gap rather than old history.
+        let (d3, g3) =
+            compute_message_delta(&s(&["stale1", "stale2"]), &s(&["after-clear"]), false, true);
+        assert_eq!(d3, s(&["after-clear"]));
+        assert_eq!(g3[0]["kind"], json!("messages_history_unanchored"));
+
+        // Read failure declares unavailable gap and returns empty, never stale.
+        let (d4, g4) = compute_message_delta(&s(&["stale"]), &s(&["after"]), false, false);
+        assert!(d4.is_empty());
+        assert_eq!(g4[0]["kind"], json!("messages_unavailable"));
+
+        // Multi-line grouping and last-n tail order.
+        let lines = s(&["head line", "\tframe1", "\tframe2", "next head"]);
+        let grouped = group_message_blocks(&lines);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0], "head line\n\tframe1\n\tframe2");
+        assert_eq!(last_n_blocks(&s(&["1", "2", "3"]), 2), s(&["2", "3"]));
+    }
+
+    #[test]
     fn test_verdict_distinguishes_assertion_failure_from_invalid_trial() {
         let pass = RunReport {
             steps: vec![outcome(0, StepStatus::Ok)],
             completed: true,
             failed_index: None,
             messages: vec![],
+            messages_meta: Value::Null,
         };
         assert_eq!(pass.verdict(), Verdict::Pass);
 
@@ -6422,6 +7383,7 @@ mod tests {
             completed: false,
             failed_index: Some(1),
             messages: vec![],
+            messages_meta: Value::Null,
         };
         assert!(matches!(failed.verdict(), Verdict::Fail(_)));
         // The failure identity changes when a different step or message fails.
@@ -6434,6 +7396,7 @@ mod tests {
             completed: false,
             failed_index: Some(0),
             messages: vec![],
+            messages_meta: Value::Null,
         };
         assert!(matches!(timed_out.verdict(), Verdict::Invalid(_)));
 
@@ -6442,6 +7405,7 @@ mod tests {
             completed: false,
             failed_index: Some(1),
             messages: vec![],
+            messages_meta: Value::Null,
         };
         assert!(matches!(errored.verdict(), Verdict::Invalid(_)));
     }

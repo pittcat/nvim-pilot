@@ -40,10 +40,111 @@ The same operations are available from the CLI with the bundled Forge routes
 (`nvim-pilot templates`, `new`, `init`, `sync`, `doctor`, `test`, `verify`).
 Machine mode uses `--json` (one `nvim-forge/v1` document); do not retry after a
 timeout, corrupt JSON or protocol mismatch — inspect the project state
-read-only first. If the runtime assets are missing, run
+read-only first. Bridge timeouts kill and verify the outer process group and
+report `cleanup` (`cleanup_confirmed`, `direct_child_reaped`) plus
+`inner_cleanup` (`reported`, `confirmed`) in the MCP error data (CLI stderr
+summarizes the same flags). Python adapters run inner commands in their own
+session groups and clean them on SIGTERM; an unconfirmed inner group means an
+inner process may still be running — never retry a mutating command
+automatically, and never kill by process name or host-shared PGID. If the runtime assets are missing, run
 `nvim-pilot resources status --json` and ask the user to install matching
 resources (`nvim-pilot resources install --from <archive-or-checkout>`); never
 point Forge at another `nvim-pilot` found on `PATH`.
+
+## Sandbox, test runner and compact response contracts
+
+- Step budgets: top-level `debug_sandbox` `run` `timeout_ms` is the per-step
+  default budget (default `5000` ms, explicit range `100`–`30000` ms). `lua`
+  and `command` steps accept per-step `timeout_ms` overrides in
+  `100`–`30000` ms. Long test suites belong in `debug_run_tests` or a `tests`
+  step with its own runner budget (`timeout_ms` default `120000`, range
+  `100`–`600000` ms — never capped at 30 s). Explicit out-of-range budgets,
+  unknown step fields (for example a misspelled `cod`) and unsupported variant
+  fields such as `Trigger` `timeout_ms` are rejected before any step runs
+  (step 0 writes never execute). Do not run 60–200 s Go suites via `vim.system`
+  inside a 30 s `lua` step.
+- Mode parameters: `plugins` is only for `bisect`; non-bisect modes (such as
+  `custom`) with a non-empty `plugins` array are rejected in both `plan` and
+  `create` — pass `plugin_dirs` instead (`plugins: []` remains accepted).
+- Test runner statuses: Plenary runs `require('plenary.busted').run(file)` in
+  the same headless test process using the experiment `runtimepath` (plugin
+  modules and declared `plugin_dirs` load in-process). Non-Mini `status`
+  values are `passed`, `failed` (case assertion failures only), `timeout`,
+  `empty` (zero cases, never passing), `incomplete` (missing summary),
+  `unparsed` (unparseable output) and `error` (runner/startup/load errors or
+  `cleanup_unconfirmed`). `cleanup_confirmed: false` never reports passing.
+  Test process groups are verified and cleaned after the leader exits or is
+  killed; a timeout keeps already completed partial counts. Only `failed`
+  reduces as a business failure in `tests` steps; `empty`, `incomplete`,
+  `unparsed`, `error` and `timeout` are non-business (`error`/`timeout` step
+  status and `invalid` verdict).
+- Write timeout quarantine: when a write Lua RPC (`lua`, `command`, `trigger`,
+  `reload`, `open`) times out, step `status` is `timeout`, `result.error_type`
+  is `step_timeout`, `result.quarantined` and `result.may_have_side_effects`
+  are `true`, `result.side_effects` is `"unknown"` and top-level
+  `run.timed_out` and `data.timed_out` are `true` while `verdict` is
+  `invalid` (never business `fail`). `result.editor_state` holds one bounded
+  read-only snapshot (`status: "observed"` with `mode`, `blocking`,
+  `interpretation` and `keys_sent: 0`, or `status: "unavailable"` if the
+  probe itself timed out — the original timeout error is preserved). While
+  quarantined, further write steps fail with `error_type:
+  "experiment_quarantined"` and zero writes sent; read-only `query`/`assert`
+  probes and `destroy` stay available. Writes unlock automatically only after
+  the same operation reaches a clean terminal answer on the same instance
+  identity; otherwise `destroy` and recreate. Ordinary `query` or `wait`
+  condition timeouts (`error_type: "wait_timeout"`, `status: "timeout"`) do
+  not quarantine writes.
+- Lua result and error fields: `result.returned` is always present (`null`
+  when nil; `result.count` is `0` for no return, `1` for `return nil`). Return
+  values are validated in Lua before RPC encoding (depth ≤ 16, ≤ 10000
+  visited values, ≤ 256 KiB encoded, finite numbers only, no functions or
+  cycles) and returned in a JSON envelope: unencodable returns fail with
+  `error_type: "return_value_not_encodable"` and a `path`, without triggering
+  `E1502` in `:messages`. Syntax errors report `error_type: "syntax_error"`,
+  `executed: false`, `side_effects: "none"`; runtime `error()` reports
+  `error_type: "runtime_error"`, `executed: true`, `line`, bounded
+  `traceback` and `side_effects: "possible"` without nested `API error:`
+  wrappers. Reduction `failure_signature.kind` separates `assertion`,
+  `timeout` (with `error_type`), `syntax_error`, `exception` (runtime) and
+  `encoding_error`.
+- Message attribution: `:messages` history is never cleared by `run`.
+  `run.messages` contains only new message blocks from this run's window
+  (chronological, oldest first, at most 20 blocks) and is `[]` whenever the
+  run produced no new messages (including a quiet success). `failure_context.lua_messages` contains only the failed
+  step's own new message blocks (last 8, still chronological oldest first,
+  never reversed twice). `messages_meta` and `lua_messages_meta` report
+  `truncated`, `order` and `gaps` (`kind` codes such as
+  `messages_history_unanchored` when history was cleared or scrolled past
+  the overlap window); independent environment diagnostic tools keep their
+  own full-history semantics.
+- Compact responses: pass `compact: true` on `debug_sandbox` `create` or
+  `run` in routine loops. Compact `create` keeps one `capabilities` block,
+  experiment identity, `risks` once, `recovery` and a slim `managed`
+  (`{name, target_ref, source_mode, trigger, preflight_ok, resource_version}`,
+  no `plan` and no duplicated capability/resource blocks; fetch full plan via
+  `action: "plan"`). Compact `run` keeps `steps`, `verdict`, `timed_out`,
+  `error_type` and one deduplicated `failure_context` (with `gap_codes` and a
+  single `causal_inference: false`) without per-step `context` duplicates.
+  Omitting `compact` keeps the full legacy shape.
+- Cockpit run business evidence: `iterate` `probe` and `cockpit` `action:
+  "run"` `result.business_probe` both read the business snapshot frozen at
+  `verify` and stored on that specific run record after health, cache and
+  commit succeeded (`source: "run_record"`, with `run_id`/`generation`/
+  `revision` from the record). `iterate` no longer re-requires the current
+  entry module or calls `snapshot()` again after the run. `action: "run"`
+  returns `result.run` (clean record without embedded snapshot, plus
+  `has_business_evidence`), `result.business_probe`, and current live
+  `result.target`/`result.resources` labeled `target_source:
+  "current_live_status"` and `resources_source: "current_live_resources"`
+  with sampling timestamps. A lost `iterate` response is recovered by
+  read-only `status`/`run` queries by `run_id` (or resending the same
+  `request_id` for the recorded outcome, never blind replay). `run` query
+  rejects a mismatched explicit `target` with `target_mismatch` and a
+  missing or evicted `run_id` with `unknown_run` — never borrow current
+  module state. When a run fails health/recovery or its snapshot exceeds
+  256 KiB encoded (`evidence_limit_exceeded`), `business_probe.available`
+  is `false` with a `reason` and `iterate` marker assertion fails even if
+  `run.status` is `ok` (or `run_status_*` when not).
 
 ## 2. Choose one trigger mode
 
@@ -135,9 +236,12 @@ After the external edit batch, submit one iteration:
   resend of an in-flight `request_id`); `request_in_progress` is emitted by
   the underlying request registry layer. Both mean no overwrite happened.
 - `marker` is matched by recursive substring search across string values in
-  the target's business probe (`snapshot()`) on the new generation — it is
-  not exact field equality. Every managed target must provide `snapshot()` as
-  a plain-data table; a missing probe fails with `business_probe_missing`.
+  the target's business probe on the new generation — it is not exact field
+  equality. The `probe` (`source: "run_record"`) is read from the frozen
+  `snapshot()` evidence persisted on that run's record rather than a second
+  post-run sample. Every managed target must provide `snapshot()` as a
+  plain-data table; unavailable or missing probe evidence fails with
+  `business_probe_missing` (or the specific `probe.reason` in the run record).
   When a UI is declared, pass `visible_marker`; it is asserted on one newly
   produced frame with a same-frame `screen_assert`. An old frame containing
   the same text does not satisfy the new marker

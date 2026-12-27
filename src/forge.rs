@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
@@ -64,6 +64,7 @@ pub struct ForgeBridgeError {
     pub message: String,
     pub hint: Option<String>,
     pub exit_code: u8,
+    pub cleanup: Option<Value>,
 }
 
 impl ForgeBridgeError {
@@ -73,11 +74,17 @@ impl ForgeBridgeError {
             message: message.into(),
             hint: None,
             exit_code,
+            cleanup: None,
         }
     }
 
     fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    fn with_cleanup(mut self, cleanup: Value) -> Self {
+        self.cleanup = Some(cleanup);
         self
     }
 }
@@ -383,40 +390,100 @@ fn isolate_process_group(_cmd: &mut Command) {}
 fn kill_process_group(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
-        // SAFETY: killpg only signals the process group created by setsid for
-        // the child this function spawned; a negative pid is never a caller
-        // supplied value.
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
+        use crate::server::debug::process::signal_owned_group;
+        let _ = signal_owned_group(pid, libc::SIGKILL);
     }
     #[cfg(not(unix))]
     let _ = pid;
 }
 
-async fn read_limited<R: tokio::io::AsyncRead + Unpin>(
-    mut reader: R,
-    limit: usize,
-) -> (Vec<u8>, bool) {
-    let mut buffer = Vec::new();
-    let mut chunk = [0u8; 8192];
-    let mut exceeded = false;
-    loop {
-        match reader.read(&mut chunk).await {
-            Ok(0) => break,
-            Ok(read) => {
-                if buffer.len() + read > limit {
-                    let remaining = limit.saturating_sub(buffer.len());
-                    buffer.extend_from_slice(&chunk[..remaining]);
-                    exceeded = true;
-                    break;
-                }
-                buffer.extend_from_slice(&chunk[..read]);
-            }
-            Err(_) => break,
+/// Guards an isolated child session group so dropping the caller future also
+/// signals the group rather than orphaning descendants.
+struct ForgeGroupGuard {
+    pgid: Option<u32>,
+}
+
+impl Drop for ForgeGroupGuard {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.pgid.take() {
+            kill_process_group(Some(pgid));
         }
     }
-    (buffer, exceeded)
+}
+
+async fn terminate_and_reap(
+    child: &mut tokio::process::Child,
+    pgid: Option<u32>,
+    grace: Duration,
+) -> (Option<std::process::ExitStatus>, Value) {
+    use crate::server::debug::process::cleanup_owned_group;
+    let group = match pgid {
+        Some(pgid) => cleanup_owned_group(pgid, grace).await,
+        None => crate::server::debug::process::GroupCleanupReport {
+            confirmed: true,
+            ..Default::default()
+        },
+    };
+    let reaped = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+    let (status, mut confirmed) = match reaped {
+        Ok(Ok(status)) => (Some(status), group.confirmed),
+        Ok(Err(_)) | Err(_) => {
+            let _ = child.start_kill();
+            let second = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+            match second {
+                Ok(Ok(status)) => (Some(status), false),
+                _ => (None, false),
+            }
+        }
+    };
+    confirmed = confirmed && status.is_some();
+    let value = serde_json::json!({
+        "pgid": pgid,
+        "group_term_sent": group.term_sent,
+        "group_kill_sent": group.kill_sent,
+        "direct_child_reaped": status.is_some(),
+        "group_remaining_pids": group.remaining_pids,
+        "process_group_cleanup": group.confirmed,
+        "cleanup_confirmed": confirmed,
+        "notes": group.notes,
+        "inner_session_cleanup": "inner sessions created by Forge adapters have their own session ids; inner cleanup is confirmed only when the Python adapter reports it before exiting",
+    });
+    (status, value)
+}
+
+async fn drain_stream<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    limit: usize,
+    shared: std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>,
+) {
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                let mut guard = shared.lock().unwrap_or_else(|p| p.into_inner());
+                let would_overflow = guard.0.len() + read > limit;
+                if guard.0.len() < limit {
+                    let keep = (limit - guard.0.len()).min(read);
+                    guard.0.extend_from_slice(&chunk[..keep]);
+                }
+                if would_overflow {
+                    guard.1 = true;
+                }
+            }
+        }
+    }
+}
+
+fn inner_cleanup_marker(
+    stderr: &std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>,
+) -> Option<Value> {
+    let text =
+        String::from_utf8_lossy(&stderr.lock().unwrap_or_else(|p| p.into_inner()).0).into_owned();
+    text.lines().rev().find_map(|line| {
+        let payload = line.trim().strip_prefix("NVIM_FORGE_INNER_CLEANUP:")?;
+        serde_json::from_str(payload).ok()
+    })
 }
 
 async fn wait_for_exit(
@@ -424,30 +491,36 @@ async fn wait_for_exit(
     timeout: Option<Duration>,
 ) -> Result<std::process::ExitStatus, ForgeBridgeError> {
     let pid = child.id();
-    match timeout {
-        Some(duration) => {
-            let status = tokio::time::timeout(duration, child.wait()).await;
-            match status {
-                Ok(Ok(status)) => Ok(status),
-                Ok(Err(error)) => Err(ForgeBridgeError::new(
+    let mut group_guard = ForgeGroupGuard { pgid: pid };
+    let outcome = match timeout {
+        Some(duration) => match tokio::time::timeout(duration, child.wait()).await {
+            Ok(Ok(status)) => Ok(status),
+            Ok(Err(error)) => {
+                kill_process_group(pid);
+                Err(ForgeBridgeError::new(
                     "spawn_failed",
                     format!("failed to wait for nvim-forge: {error}"),
                     1,
-                )),
-                Err(_) => {
-                    kill_process_group(pid);
-                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
-                    Err(ForgeBridgeError::new(
-                        "timeout",
-                        format!(
-                            "nvim-forge did not finish within {} ms; process tree was killed",
-                            duration.as_millis()
-                        ),
-                        1,
-                    ))
-                }
+                ))
             }
-        }
+            Err(_) => {
+                let (_status, cleanup) =
+                    terminate_and_reap(&mut child, pid, Duration::from_millis(350)).await;
+                let confirmed = cleanup
+                    .get("cleanup_confirmed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Err(ForgeBridgeError::new(
+                    "timeout",
+                    format!(
+                        "nvim-forge did not finish within {} ms; process group cleanup confirmed={confirmed}",
+                        duration.as_millis()
+                    ),
+                    1,
+                )
+                .with_cleanup(cleanup))
+            }
+        },
         None => child.wait().await.map_err(|error| {
             ForgeBridgeError::new(
                 "spawn_failed",
@@ -455,7 +528,11 @@ async fn wait_for_exit(
                 1,
             )
         }),
+    };
+    if outcome.is_ok() {
+        group_guard.pgid = None;
     }
+    outcome
 }
 
 /// Outcome of a machine-mode Forge invocation.
@@ -504,7 +581,8 @@ async fn execute_json(
     }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     isolate_process_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|error| {
         ForgeBridgeError::new(
@@ -514,6 +592,7 @@ async fn execute_json(
         )
     })?;
     let pid = child.id();
+    let mut group_guard = ForgeGroupGuard { pgid: pid };
     let stdout = child
         .stdout
         .take()
@@ -523,38 +602,96 @@ async fn execute_json(
         .take()
         .ok_or_else(|| ForgeBridgeError::new("spawn_failed", "missing stderr pipe", 1))?;
     let timeout = machine_timeout();
-    let io_future = async {
-        let (stdout_bytes, stdout_exceeded) = read_limited(stdout, MAX_JSON_BYTES).await;
-        let (stderr_bytes, stderr_exceeded) = read_limited(stderr, MAX_STDERR_BYTES).await;
-        let status = child.wait().await;
-        (
-            stdout_bytes,
-            stdout_exceeded,
-            stderr_bytes,
-            stderr_exceeded,
-            status,
-        )
-    };
-    let outcome = match timeout {
-        Some(duration) => match tokio::time::timeout(duration, io_future).await {
-            Ok(value) => value,
+    // Drain stdout and stderr concurrently with child.wait(); sequential reads
+    // deadlock when stderr fills its pipe before stdout is produced. Reader
+    // tasks write into shared buffers and drain past their retention cap so
+    // verbose children never block or receive early SIGPIPE, and the timeout
+    // branch can still read the inner cleanup marker emitted on SIGTERM.
+    let stdout_shared = std::sync::Arc::new(std::sync::Mutex::new((Vec::new(), false)));
+    let stderr_shared = std::sync::Arc::new(std::sync::Mutex::new((Vec::new(), false)));
+    let mut stdout_task = tokio::spawn(drain_stream(
+        stdout,
+        MAX_JSON_BYTES,
+        std::sync::Arc::clone(&stdout_shared),
+    ));
+    let mut stderr_task = tokio::spawn(drain_stream(
+        stderr,
+        MAX_STDERR_BYTES,
+        std::sync::Arc::clone(&stderr_shared),
+    ));
+    let mut io_future =
+        Box::pin(async { tokio::join!(child.wait(), &mut stdout_task, &mut stderr_task) });
+    let status = match timeout {
+        Some(duration) => match tokio::time::timeout(duration, &mut io_future).await {
+            Ok((status, _, _)) => {
+                group_guard.pgid = None;
+                status
+            }
             Err(_) => {
-                kill_process_group(pid);
-                let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                drop(io_future);
+                let (_status, mut cleanup) =
+                    terminate_and_reap(&mut child, pid, Duration::from_millis(1500)).await;
+                group_guard.pgid = None;
+                for task in [&mut stdout_task, &mut stderr_task] {
+                    if tokio::time::timeout(Duration::from_secs(2), &mut *task)
+                        .await
+                        .is_err()
+                    {
+                        task.abort();
+                        let _ = task.await;
+                    }
+                }
+                let inner_marker = inner_cleanup_marker(&stderr_shared);
+                let inner_confirmed = inner_marker
+                    .as_ref()
+                    .and_then(|m| m.get("cleanup_confirmed"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if let Some(map) = cleanup.as_object_mut() {
+                    map.insert(
+                        "inner_cleanup".to_string(),
+                        serde_json::json!({
+                            "reported": inner_marker.is_some(),
+                            "confirmed": inner_marker.is_some() && inner_confirmed,
+                            "detail": inner_marker,
+                        }),
+                    );
+                }
+                let confirmed = cleanup
+                    .get("cleanup_confirmed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    && inner_confirmed;
+                if let Some(map) = cleanup.as_object_mut() {
+                    map.insert("cleanup_confirmed".to_string(), json!(confirmed));
+                }
                 return Err(ForgeBridgeError::new(
                     "timeout",
                     format!(
-                        "nvim-forge {command} did not finish within {} ms; process tree was killed",
-                        duration.as_millis()
+                        "nvim-forge {command} did not finish within {} ms; process group cleanup confirmed={confirmed} (inner cleanup reported={})",
+                        duration.as_millis(),
+                        cleanup.get("inner_cleanup").and_then(|v| v.get("reported")).and_then(Value::as_bool).unwrap_or(false)
                     ),
                     1,
                 )
+                .with_cleanup(cleanup)
                 .with_hint("The operation may have been interrupted before completion; inspect the target state read-only before retrying"));
             }
         },
-        None => io_future.await,
+        None => {
+            let (status, _, _) = (&mut io_future).await;
+            group_guard.pgid = None;
+            status
+        }
     };
-    let (stdout_bytes, stdout_exceeded, stderr_bytes, _stderr_exceeded, status) = outcome;
+    let (stdout_bytes, stdout_exceeded) = stdout_shared
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let (stderr_bytes, _stderr_exceeded) = stderr_shared
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     if !stderr_bytes.is_empty() {
         let _ = tokio::io::AsyncWriteExt::write_all(&mut tokio::io::stderr(), &stderr_bytes).await;
         let _ = tokio::io::AsyncWriteExt::write_all(&mut tokio::io::stderr(), b"\n").await;

@@ -79,6 +79,9 @@ pub struct DiscoveryOptions {
     pub all_projects: bool,
     /// Explicit addresses supplied by the caller (for example `--listen`).
     pub explicit: Vec<String>,
+    /// Only probe `explicit`: skip `$NVIM`, plugin directories and runtime
+    /// directory enumeration before reading environment or directories.
+    pub restrict_to_targets: bool,
     /// Directories to scan for plugin sockets; defaults to the plugin's
     /// platform directory.
     pub plugin_dirs: Option<Vec<PathBuf>>,
@@ -96,6 +99,7 @@ impl Default for DiscoveryOptions {
             project_root: None,
             all_projects: false,
             explicit: Vec::new(),
+            restrict_to_targets: false,
             plugin_dirs: None,
             runtime_dirs: None,
             per_target_timeout: DEFAULT_PROBE_TIMEOUT,
@@ -343,6 +347,13 @@ pub fn candidate_targets(options: &DiscoveryOptions) -> (Vec<Candidate>, Vec<Str
 
     for target in &options.explicit {
         push(target.clone(), DiscoverySource::Explicit);
+    }
+    if options.restrict_to_targets {
+        if candidates.is_empty() {
+            warnings
+                .push("No candidate addresses were supplied for restricted discovery".to_string());
+        }
+        return (candidates, warnings);
     }
     if let Ok(nvim) = std::env::var("NVIM")
         && !nvim.is_empty()
@@ -870,6 +881,29 @@ mod tests {
             "the budget should be reported: {:?}",
             report.warnings
         );
+    }
+
+    #[test]
+    fn restricted_candidates_skip_env_plugin_and_runtime_sources() {
+        let (candidates, _) = candidate_targets(&DiscoveryOptions {
+            explicit: vec![
+                "/tmp/np-restrict-a.sock".to_string(),
+                "/tmp/np-restrict-b.sock".to_string(),
+                "/tmp/np-restrict-a.sock".to_string(),
+            ],
+            restrict_to_targets: true,
+            plugin_dirs: None,
+            runtime_dirs: None,
+            ..Default::default()
+        });
+        assert_eq!(candidates.len(), 2);
+        assert!(
+            candidates
+                .iter()
+                .all(|c| c.source == DiscoverySource::Explicit)
+        );
+        assert_eq!(candidates[0].target, "/tmp/np-restrict-a.sock");
+        assert_eq!(candidates[1].target, "/tmp/np-restrict-b.sock");
     }
 
     #[test]

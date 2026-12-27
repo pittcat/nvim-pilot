@@ -990,4 +990,98 @@ T["AD3 recovery under vim.loader on and off serves old cache revision"] = functi
     end
 end
 
+local function u7_manual_reload_info()
+    return child.lua_get([[(function()
+        local c = require('nvim-pilot.cockpit')
+        local runs = require('nvim-pilot.cockpit.runs')
+        local id, err = c.reload('demo_panel')
+        if not id then return { error = tostring(err) } end
+        return { run_id = id, run = runs.get(id), probe = runs.probe(id, { target = 'demo_panel' }) }
+    end)()]])
+end
+
+T["U7 verify snapshot is frozen once and survives later commits without resampling"] = function()
+    local root = make_root()
+    setup(root)
+    child.lua("require('nvim-pilot.cockpit').watch('demo_panel', false)")
+
+    local ra = u7_manual_reload_info()
+    expect.equality(ra.error, nil)
+    expect.equality(ra.run.status, "ok")
+    expect.equality(ra.run.business_probe, nil)
+    expect.equality(ra.run.has_business_evidence, true)
+    expect.equality(ra.probe.available, true)
+    expect.equality(ra.probe.ok, true)
+    local frozen_title = ra.probe.snapshot.title
+    local a_id = ra.run_id
+
+    local reads = child.lua_get([[(function()
+        local runs = require('nvim-pilot.cockpit.runs')
+        local m = require('demo_panel')
+        local orig = m.snapshot
+        _G.__u7_calls = 0
+        m.snapshot = function() _G.__u7_calls = _G.__u7_calls + 1; return orig() end
+        local expected_title = ]] .. string.format("%q", frozen_title) .. [[
+        local same = true
+        for _ = 1, 3 do
+            local p = runs.probe(]] .. tostring(a_id) .. [[, { target = 'demo_panel' })
+            if p.snapshot.title ~= expected_title then same = false end
+            runs.get(]] .. tostring(a_id) .. [[)
+        end
+        local p_mut = runs.probe(]] .. tostring(a_id) .. [[, { target = 'demo_panel' })
+        p_mut.snapshot.title = 'MUTATED'
+        local still = runs.probe(]] .. tostring(a_id) .. [[, { target = 'demo_panel' }).snapshot.title
+        m.snapshot = orig
+        return { calls = _G.__u7_calls, same = same, after_mut = still }
+    end)()]])
+    expect.equality(reads.calls, 0)
+    expect.equality(reads.same, true)
+    expect.equality(reads.after_mut, frozen_title)
+
+    local content = helpers.read_file(root .. "/lua/demo_panel/init.lua")
+    content = content:gsub('M.default_title = "Alpha"', 'M.default_title = "U7-B-Title"', 1)
+    write_raw(root, "lua/demo_panel/init.lua", content)
+    local rb = u7_manual_reload_info()
+    expect.equality(rb.error, nil)
+    expect.equality(rb.run.status, "ok")
+    expect.equality(rb.probe.snapshot.title, "U7-B-Title")
+    expect.equality(rb.run_id ~= a_id, true)
+
+    local a_again = child.lua_get(
+        ("require('nvim-pilot.cockpit.runs').probe(%d, { target = 'demo_panel' }).snapshot.title"):format(a_id)
+    )
+    expect.equality(a_again, frozen_title)
+    local mismatch_reason =
+        child.lua_get(("require('nvim-pilot.cockpit.runs').probe(%d, { target = 'other' }).reason"):format(a_id))
+    expect.equality(mismatch_reason, "target_mismatch")
+end
+
+T["U7 health failure after verify never records a passing business probe"] = function()
+    local root = make_root()
+    setup(root)
+    child.lua("require('nvim-pilot.cockpit').watch('demo_panel', false)")
+
+    local good = u7_manual_reload_info()
+    expect.equality(good.error, nil)
+    expect.equality(good.probe.available, true)
+
+    local content = helpers.read_file(root .. "/lua/demo_panel/init.lua")
+    content = content:gsub('M.default_title = "Alpha"', 'M.default_title = "U7-Health-Bad"', 1)
+    content =
+        content:gsub("return M", 'M.health = function() return { ok = false, reason = "u7-forced" } end\nreturn M', 1)
+    write_raw(root, "lua/demo_panel/init.lua", content)
+    local bad = u7_manual_reload_info()
+    expect.equality(bad.error, nil)
+    expect.equality(bad.run.status ~= "ok", true)
+    expect.equality(bad.run.has_business_evidence, false)
+    expect.equality(bad.probe.available, false)
+    expect.equality(bad.probe.ok, false)
+    expect.equality(bad.probe.reason:sub(1, 11), "run_status_")
+
+    local good_still = child.lua_get(
+        ("require('nvim-pilot.cockpit.runs').probe(%d, { target = 'demo_panel' }).available"):format(good.run_id)
+    )
+    expect.equality(good_still, true)
+end
+
 return T

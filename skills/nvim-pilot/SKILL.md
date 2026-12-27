@@ -63,9 +63,14 @@ For authorized repair handoff and asynchronous plugin completion read
      process set. It works without a plugin and without an existing
      connection. A known custom socket path (for example the user's
      `--listen` address) may not be auto-discovered: pass it in `targets`, or
-     call `resolve_instance` with `target` directly. Omitting `targets` or
-     passing `[]` keeps default discovery, and `all` only controls the
-     project filter.
+     call `resolve_instance` with `target` directly. By default `targets` are
+     added to default discovery candidates and `all` only controls the project
+     filter. When you only want those explicit addresses probed (never `$NVIM`
+     or socket directories), pass `restrict_to_targets: true` together with a
+     non-empty `targets` (`restrict_to_targets: true` with empty `targets` is
+     an `invalid_params` error; `all: true` then only relaxes project filter).
+     With an exact `target`, `resolve_instance` and `inspect_instance` also
+     probe only that address and never scan default candidates.
    - Read `nvim-connections://` or call `connection_status` for this
      session's bindings.
    - Call `resolve_instance` with the pid, target, project or file the user
@@ -73,6 +78,19 @@ For authorized repair handoff and asynchronous plugin completion read
      registers a connection.
    - Call `inspect_instance` for the identity and loaded-buffer summary of one
      process.
+   - To verify that two addresses belong to the same PID, pass both to
+     `list_instances` with `restrict_to_targets: true` (and `all: true` if
+     needed) and require one record containing both addresses across `target`
+     and `aliases`. On an older server without `restrict_to_targets` stop
+     automatic handoff — never fall back to a machine-wide `targets` +
+     `all: true` scan (`references/connection-safety.md`).
+   - For sandbox runs pass `compact: true` on `create`/`run` in routine loops to
+     avoid duplicated capability/plan and failure-context blocks (use `plan` or
+     omit `compact` for full details). A timed-out write step (`step_timeout`,
+     `quarantined: true`) blocks further writes (`experiment_quarantined`) until
+     same-operation terminal confirmation; never auto-retry or send `<CR>` —
+     use read-only probes or `destroy` (`references/managed-development.md` and
+     `references/interaction-state.md`).
 3. **Select by evidence.** Compare the working directory, project root, pid
    and current buffer with the project. Ask the user when the evidence is
    ambiguous; do not use the first connection by default.

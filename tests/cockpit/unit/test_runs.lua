@@ -112,4 +112,79 @@ T["default cap 100 running visibility last_for eviction and double finish safety
     runs_mod.configure({ max_completed = 100 })
 end
 
+T["U7 business probe evidence is private, matched and immutable per read"] = function()
+    local run = runs.start({ target = "t", generation = 3, revision = "r3" })
+    runs.finish(run.run_id, "ok", { generation = 3, revision = "r3" }, {
+        state = "ok",
+        snapshot = { marker = "A", nested = { value = 1 } },
+    })
+
+    local public_record = runs.get(run.run_id)
+    expect.equality(public_record.has_business_evidence, true)
+    expect.equality(public_record.business_probe, nil)
+
+    local probe1 = runs.probe(run.run_id, { target = "t", generation = 3, revision = "r3", entry = "mod.t" })
+    expect.equality(probe1.available, true)
+    expect.equality(probe1.ok, true)
+    expect.equality(probe1.source, "run_record")
+    expect.equality(probe1.entry, "mod.t")
+    expect.equality(probe1.snapshot.marker, "A")
+
+    probe1.snapshot.marker = "MUTATED"
+    probe1.snapshot.nested.value = 99
+    local probe2 = runs.probe(run.run_id, { target = "t" })
+    expect.equality(probe2.snapshot.marker, "A")
+    expect.equality(probe2.snapshot.nested.value, 1)
+
+    local mismatch_cases = {
+        { opts = { target = "other" }, reason = "target_mismatch" },
+        { opts = { generation = 99 }, reason = "generation_mismatch" },
+        { opts = { revision = "old" }, reason = "revision_mismatch" },
+    }
+    for _, item in ipairs(mismatch_cases) do
+        local p = runs.probe(run.run_id, item.opts)
+        expect.equality(p.available, false)
+        expect.equality(p.ok, false)
+        expect.equality(p.reason, item.reason)
+    end
+end
+
+T["U7 non-ok, unavailable-limit, not-found and evicted probes never borrow success"] = function()
+    runs.configure({ max_completed = 2 })
+    local r1 = runs.start({ target = "t" })
+    runs.finish(r1.run_id, "ok", {}, { state = "ok", snapshot = { marker = "A" } })
+
+    local r2 = runs.start({ target = "t" })
+    runs.finish(r2.run_id, "recovered", {}, { state = "ok", snapshot = { marker = "B" } })
+    local p_rec = runs.probe(r2.run_id, { target = "t" })
+    expect.equality(p_rec.available, false)
+    expect.equality(p_rec.ok, false)
+    expect.equality(p_rec.reason, "run_status_recovered")
+
+    local r3 = runs.start({ target = "t" })
+    runs.finish(
+        r3.run_id,
+        "ok",
+        {},
+        { state = "unavailable", reason = "evidence_limit_exceeded", encoded_bytes = 300000 }
+    )
+    local p_lim = runs.probe(r3.run_id, { target = "t" })
+    expect.equality(p_lim.available, false)
+    expect.equality(p_lim.ok, false)
+    expect.equality(p_lim.reason, "evidence_limit_exceeded")
+
+    local missing = runs.probe(99999, { target = "t" })
+    expect.equality(missing.available, false)
+    expect.equality(missing.reason, "run_not_found")
+
+    -- Evict r1 (completed oldest beyond max_completed=2 once another finishes).
+    local r4 = runs.start({ target = "t" })
+    runs.finish(r4.run_id, "ok", {}, { state = "ok", snapshot = { marker = "D" } })
+    expect.equality(runs.get(r1.run_id).found, false)
+    local p_evicted = runs.probe(r1.run_id, { target = "t" })
+    expect.equality(p_evicted.available, false)
+    expect.equality(p_evicted.ok, false)
+    expect.equality(p_evicted.reason, "run_not_found")
+end
+
 return T

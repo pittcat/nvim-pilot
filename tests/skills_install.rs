@@ -1,3 +1,5 @@
+mod common;
+
 use std::{
     fs,
     io::Write,
@@ -1137,4 +1139,346 @@ fn installed_skills_receive_handoff_rules_on_fresh_install_and_force_upgrade() {
             .join("nvim-context/references/connection-safety.md")
             .is_file()
     );
+}
+
+#[test]
+fn u8_install_and_upgrade_sync_updated_shared_references() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let target = temp.path().join("installed skills");
+    assert_ok(&install(&target, &[]));
+    // Simulate a stale local edit then run an offline upgrade with --force.
+    let safety_path = target.join("nvim-pilot/references/connection-safety.md");
+    fs::write(&safety_path, b"stale pre-upgrade copy").unwrap();
+    assert_ok(&install(&target, &["--force"]));
+
+    for skill in [
+        "nvim-pilot",
+        "nvim-plugin-dev",
+        "nvim-debug",
+        "nvim-performance",
+    ] {
+        let installed =
+            fs::read_to_string(target.join(skill).join("references/connection-safety.md")).unwrap();
+        let source = fs::read_to_string(source_root().join("shared/connection-safety.md")).unwrap();
+        assert_eq!(
+            installed, source,
+            "installed {skill} connection-safety differs"
+        );
+    }
+    for skill in ["nvim-pilot", "nvim-plugin-dev", "nvim-debug"] {
+        let installed =
+            fs::read_to_string(target.join(skill).join("references/managed-development.md"))
+                .unwrap();
+        assert!(
+            installed.contains("business_probe") && installed.contains("experiment_quarantined")
+        );
+    }
+    for (relative, source) in expected_installed("nvim-forge") {
+        let path = target.join("nvim-forge").join(&relative);
+        assert!(
+            path.exists(),
+            "missing installed forge file {}",
+            path.display()
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            fs::read(&source).unwrap(),
+            "{}",
+            relative.display()
+        );
+    }
+}
+
+#[tokio::test]
+async fn u8_installed_skill_examples_drive_real_tool_success_timeout_alias_and_loss_workflows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let target = temp.path().join("skills");
+    assert_ok(&install(
+        &target,
+        &["nvim-pilot", "nvim-plugin-dev", "nvim-debug"],
+    ));
+
+    // Extract the restricted alias JSON example from the installed reference.
+    let installed_safety =
+        fs::read_to_string(target.join("nvim-pilot/references/connection-safety.md"))?;
+    assert!(
+        installed_safety.contains("restrict_to_targets: true")
+            && installed_safety.contains("targets")
+    );
+
+    let isolated = common::cockpit::Isolated::new()?;
+    let mut session = common::cockpit::start_session(&isolated).await?;
+
+    // 1. One successful test using compact create/run shapes from managed-development.md.
+    let comp_create = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({ "action": "create", "mode": "minimal", "compact": true }),
+        )
+        .await?;
+    assert_eq!(comp_create["data"]["compact"], serde_json::json!(true));
+    assert!(comp_create["data"]["capabilities"].is_object());
+    let exp_id = comp_create["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // One successful Lua test runner job in-process + compact run check.
+    let copy = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({
+                "action": "run", "experiment_id": exp_id, "compact": true,
+                "steps": [{ "type": "lua", "code": "local f = assert(io.open('t_spec.lua', 'w')); f:write([[print(vim.json.encode({ pass = 1, fail = 0 }))]]); f:close(); return vim.fn.filereadable('t_spec.lua')" }]
+            }),
+        )
+        .await?;
+    assert_eq!(
+        copy["data"]["run"]["completed"],
+        serde_json::json!(true),
+        "{copy}"
+    );
+    let run_test = session
+        .call(
+            "debug_run_tests",
+            serde_json::json!({
+                "experiment_id": exp_id, "runner": "lua", "file": "t_spec.lua", "timeout_ms": 120000
+            }),
+        )
+        .await?;
+    assert_eq!(
+        run_test["data"]["status"],
+        serde_json::json!("passed"),
+        "{run_test}"
+    );
+
+    // 2. One timeout recovery following interaction-state/managed-development guidance:
+    // timeout write -> quarantined -> second write refused -> destroy recovers cleanly.
+    let timeout_res = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({
+                "action": "run", "experiment_id": exp_id,
+                "steps": [{ "type": "lua", "code": "vim.wait(5000, function() return false end, 20)", "timeout_ms": 200 }]
+            }),
+        )
+        .await?;
+    assert_eq!(
+        timeout_res["data"]["run"]["steps"][0]["status"],
+        serde_json::json!("timeout"),
+        "{timeout_res}"
+    );
+    assert_eq!(
+        timeout_res["data"]["run"]["steps"][0]["result"]["quarantined"],
+        serde_json::json!(true)
+    );
+    let blocked_write = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({
+                "action": "run", "experiment_id": exp_id,
+                "steps": [{ "type": "lua", "code": "return 2" }]
+            }),
+        )
+        .await?;
+    assert_eq!(
+        blocked_write["data"]["run"]["steps"][0]["result"]["error_type"],
+        serde_json::json!("experiment_quarantined"),
+        "{blocked_write}"
+    );
+    let destroyed = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({ "action": "destroy", "experiment_id": exp_id }),
+        )
+        .await?;
+    assert_eq!(
+        destroyed["data"]["cleanup"]["process_reaped"],
+        serde_json::json!(true),
+        "{destroyed}"
+    );
+
+    // 3. Alias conflict / distinct-PID rejection using installed JSON template shape.
+    let tpl = serde_json::json!({"targets": ["<bound>", "<pasted>"], "all": true, "restrict_to_targets": true});
+    assert_eq!(tpl["restrict_to_targets"], serde_json::json!(true));
+    // Use two addresses belonging to different PIDs via sandbox instances:
+    // create two minimal sandboxes and use their rpc.sock paths as targets.
+    let s_a = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({ "action": "create", "mode": "minimal" }),
+        )
+        .await?;
+    let s_b = session
+        .call(
+            "debug_sandbox",
+            serde_json::json!({ "action": "create", "mode": "minimal" }),
+        )
+        .await?;
+    let sock_a =
+        std::path::PathBuf::from(s_a["data"]["private_root"].as_str().unwrap()).join("rpc.sock");
+    let sock_b =
+        std::path::PathBuf::from(s_b["data"]["private_root"].as_str().unwrap()).join("rpc.sock");
+    // Discovery skips debug-sandbox paths by design, so verify alias semantics
+    // via two ordinary headless nvim sockets below instead.
+    let sock_a_str = sock_a.display().to_string();
+    let sock_b_str = sock_b.display().to_string();
+    let restricted_list = session
+        .call("list_instances", {
+            let mut v = tpl.clone();
+            v["targets"] = serde_json::json!([sock_a_str, sock_b_str]);
+            v["all"] = serde_json::json!(true);
+            v
+        })
+        .await?;
+    assert_eq!(
+        restricted_list["instances"],
+        serde_json::json!([]),
+        "debug sandbox addresses stay excluded: {restricted_list}"
+    );
+    session.call("debug_sandbox", serde_json::json!({ "action": "destroy", "experiment_id": s_a["data"]["experiment_id"] })).await?;
+    session.call("debug_sandbox", serde_json::json!({ "action": "destroy", "experiment_id": s_b["data"]["experiment_id"] })).await?;
+
+    // Real two-PID alias check with ordinary Neovim instances on private sockets.
+    let n1_dir = isolated.tmp_root.join("n1");
+    let n2_dir = isolated.tmp_root.join("n2");
+    fs::create_dir_all(&n1_dir)?;
+    fs::create_dir_all(&n2_dir)?;
+    struct NvimGuard(std::process::Child);
+    impl Drop for NvimGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let nv1 = NvimGuard(
+        std::process::Command::new("nvim")
+            .args(["--headless", "-n", "-i", "NONE", "-u", "NONE", "--listen"])
+            .arg(n1_dir.join("s.sock"))
+            .current_dir(&n1_dir)
+            .env_remove("NVIM_PILOT_DISABLE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    let nv2 = NvimGuard(
+        std::process::Command::new("nvim")
+            .args(["--headless", "-n", "-i", "NONE", "-u", "NONE", "--listen"])
+            .arg(n2_dir.join("s.sock"))
+            .current_dir(&n2_dir)
+            .env_remove("NVIM_PILOT_DISABLE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    let s1p = n1_dir.join("s.sock");
+    let s2p = n2_dir.join("s.sock");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while (std::os::unix::net::UnixStream::connect(&s1p).is_err()
+        || std::os::unix::net::UnixStream::connect(&s2p).is_err())
+        && std::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let a_str = s1p.display().to_string();
+    let b_str = s2p.display().to_string();
+    let mut list_args = tpl.clone();
+    list_args["targets"] = serde_json::json!([a_str, b_str]);
+    let two_list = session.call("list_instances", list_args).await?;
+    let two_items = two_list["instances"].as_array().unwrap();
+    assert_eq!(
+        two_items.len(),
+        2,
+        "distinct PIDs never become aliases: {two_list}"
+    );
+    assert!(
+        two_items
+            .iter()
+            .all(|i| i["aliases"] == serde_json::json!([]))
+    );
+
+    // Alias conflict rejection at connect level: mismatched expected pid refused.
+    let bad_bind = session
+        .call_raw(
+            "connect",
+            serde_json::json!({ "target": a_str, "expected": { "pid": 999999999u64 } }),
+        )
+        .await;
+    assert!(
+        bad_bind.is_err(),
+        "conflicting expected pid must be refused"
+    );
+
+    drop(nv1);
+    drop(nv2);
+
+    // 4. Lost-response query on Cockpit iterate + read-only run probe + dedup resend.
+    let project = common::cockpit::DemoProject::new(&isolated.tmp_root, "u8-loss")?;
+    let created = common::cockpit::plan_and_create_managed(
+        &mut session,
+        &project.path,
+        serde_json::json!({}),
+    )
+    .await
+    .map_err(std::io::Error::other)?;
+    let exp_id = common::cockpit::experiment_id(&created).map_err(std::io::Error::other)?;
+    let _pid = common::cockpit::experiment_pid(&created).map_err(std::io::Error::other)?;
+    let root = common::cockpit::private_root(&created).map_err(std::io::Error::other)?;
+
+    let args = serde_json::json!({
+        "action": "iterate", "experiment_id": exp_id, "target": "demo_panel",
+        "request_id": "u8-loss-req-1", "marker": "Alpha", "timeout_ms": 8000
+    });
+    let req_id = session
+        .send_call("cockpit", args.clone())
+        .await
+        .map_err(std::io::Error::other)?;
+    session
+        .drop_response_for(req_id)
+        .await
+        .map_err(std::io::Error::other)?;
+
+    let status = common::cockpit::cockpit_status(&mut session, &exp_id, Some("demo_panel"))
+        .await
+        .map_err(std::io::Error::other)?;
+    let committed_run_id = status["targets"]["demo_panel"]["last_run_id"]
+        .as_u64()
+        .expect("committed last_run_id");
+    let run_q = common::cockpit::cockpit(&mut session, serde_json::json!({
+        "action": "run", "experiment_id": exp_id, "run_id": committed_run_id, "target": "demo_panel"
+    })).await.map_err(std::io::Error::other)?;
+    assert_eq!(
+        run_q["result"]["run"]["status"],
+        serde_json::json!("ok"),
+        "{run_q}"
+    );
+    assert_eq!(
+        run_q["result"]["business_probe"]["available"],
+        serde_json::json!(true),
+        "{run_q}"
+    );
+    assert_eq!(
+        run_q["result"]["business_probe"]["run_id"],
+        serde_json::json!(committed_run_id)
+    );
+
+    let resend = common::cockpit::cockpit(&mut session, args)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(resend["deduplicated"], serde_json::json!(true), "{resend}");
+    assert_eq!(
+        resend["run"]["run_id"],
+        serde_json::json!(committed_run_id),
+        "{resend}"
+    );
+
+    common::cockpit::destroy_clean(&mut session, &exp_id)
+        .await
+        .map_err(std::io::Error::other)?;
+    assert!(!std::path::Path::new(&root).exists());
+    session.close().await;
+    Ok(())
 }

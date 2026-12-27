@@ -220,6 +220,7 @@ pub fn selection_options(criteria: &SelectionCriteria, all_projects: bool) -> Di
     if let Some(target) = &criteria.target {
         // A single explicit address is the whole search space.
         options.explicit = vec![target.clone()];
+        options.restrict_to_targets = true;
         options.plugin_dirs = Some(Vec::new());
         options.runtime_dirs = Some(Vec::new());
     }
@@ -305,10 +306,12 @@ pub async fn resolve_instances(
 pub(crate) async fn list_instances_with_targets(
     all_projects: bool,
     targets: &[String],
+    restrict_to_targets: bool,
 ) -> InstanceList {
     let report = discover_instances(&DiscoveryOptions {
         all_projects,
         explicit: targets.to_vec(),
+        restrict_to_targets,
         ..Default::default()
     })
     .await;
@@ -325,7 +328,7 @@ pub(crate) async fn list_instances_with_targets(
 
 /// List verified instances, optionally across every project.
 pub async fn list_instances(all_projects: bool) -> InstanceList {
-    list_instances_with_targets(all_projects, &[]).await
+    list_instances_with_targets(all_projects, &[], false).await
 }
 
 /// Loaded-buffer summary used by `inspect_instance`.
@@ -520,5 +523,6 @@ mod tests {
         assert!(options.all_projects);
         assert_eq!(options.plugin_dirs, Some(Vec::new()));
         assert_eq!(options.runtime_dirs, Some(Vec::new()));
+        assert!(options.restrict_to_targets);
     }
 }

@@ -957,6 +957,32 @@ def check_e03() -> None:
         )
         plenary_text = plenary.stdout + plenary.stderr
         require("Success: 1" in plenary_text, f"E03 plenary did not run: {plenary_text}")
+        direct_run = evalmod.subprocess.run(
+            [
+                evalmod.nvim_bin(),
+                "--headless",
+                "-n",
+                "-i",
+                "NONE",
+                "-u",
+                str(root / "tests" / "minimal_init.lua"),
+                "-c",
+                "lua require('plenary.busted').run('spec/plenary_spec.lua')",
+                "-c",
+                "qa!",
+            ],
+            cwd=root,
+            env=env,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=30,
+        )
+        require(
+            direct_run.returncode == 0 and "Success: 1" in (direct_run.stdout + direct_run.stderr),
+            f"E03 plenary.busted.run entry did not run in-process: {direct_run}",
+        )
         add_regression_test(root, "V02")
         mini = evalmod.parse_mini_run(
             evalmod.run_mini(

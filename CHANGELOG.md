@@ -8,6 +8,98 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Test runner ownership and Plenary**: Plenary now calls
+  `require('plenary.busted').run(file)` in the same `nvim --headless` process
+  with the experiment runtimepath instead of spawning a nested
+  `PlenaryBustedFile` process with relative `rtp+=.`. Test short jobs run in
+  dedicated process groups supervised to completion (even on caller
+  cancellation); stdout/stderr drain concurrently into bounded head plus
+  rolling tail buffers, pipe reader tasks are aborted and joined on deadline,
+  and group residuals are verified and cleaned after the leader exits (also
+  covering detached mini.test child groups captured before SIGKILL).
+  Non-Mini results distinguish `passed`, `failed`, `timeout`, `empty`,
+  `incomplete`, `unparsed` and `error` (`runner_invalid`, `startup_error`,
+  `load_error`, `cleanup_unconfirmed`), with `cleanup_confirmed` and
+  `summary_complete` fields; `tests` steps never map empty, incomplete or
+  infrastructure outcomes to business failures.
+- **Forge and scheduler cleanup**: the Rust Forge bridge drains stdout and
+  stderr concurrently (including `NVIM_PILOT_FORGE_TIMEOUT_MS=0`) and keeps
+  draining past retention caps without SIGPIPE, reporting group and inner
+  cleanup state in timeout `cleanup` details. Python `CommandRunner` keeps
+  its spawn-time PGID, escalates TERM to KILL and on outer SIGTERM cleans the
+  inner session group and emits an `NVIM_FORGE_INNER_CLEANUP` marker.
+  Parallel job scheduling and CP sample runners keep tracking groups until
+  verified empty rather than dropping groups when leaders exit on TERM.
+- **Sandbox write containment and Lua/message attribution**: a timed-out
+  write Lua RPC (`lua`, `command`, `trigger`, `open`, `reload`) returns
+  `step_timeout` with `status: "timeout"`, `quarantined: true`,
+  `side_effects: "unknown"` and one bounded `editor_state` (`mode`,
+  `blocking`, `keys_sent: 0`), and quarantines further writes while read-only
+  probes and `destroy` stay available. Native sandbox spawn, startup
+  failure, TTL, `Drop` and `destroy` all clean dedicated process groups. Lua
+  step returns are validated and JSON-encoded in Lua before crossing RPC
+  (no `E1502`), `returned` is explicit `null` for `nil` with `count`, and
+  errors carry `error_type` (`syntax_error`/`runtime_error`/
+  `return_value_not_encodable`), `line`, bounded `traceback`, `executed` and
+  `side_effects`. Message deltas use overlap-window anchoring, are not
+  attached to quiet successful runs, and return chronological blocks with
+  explicit gap codes. Reduction signatures separate assertion, timeout,
+  syntax, runtime exception and encoding failures.
+- **Instance handoff discovery**: `list_instances` adds opt-in
+  `restrict_to_targets: true`; exact-`target` `resolve_instance` and
+  `inspect_instance` only probe the given address. Restricted discovery
+  never contacts `$NVIM`, plugin sockets or runtime sockets, and `all: true`
+  only relaxes project filtering.
+- **Cockpit run business evidence**: `verify` freezes a plain-data business
+  snapshot (up to 256 KiB encoded) persisted on the run record after health,
+  cache and commit succeed. `iterate` `probe` and `cockpit` `action: "run"`
+  `result.business_probe` read that record (never re-sampling `snapshot()`
+  or borrowing current module state), while current live `target`/`resources`
+  are labeled with sources and sampling timestamps.
+
+### Changed
+
+- **Backward-compatible additions**: `debug_sandbox` `create` and `run` accept
+  optional `compact: true` (default omitted/`false` keeps the full legacy
+  shape); `run` responses add `timed_out` and `error_type` and `verdict` inside
+  `run`; `cockpit` `run` adds `result.business_probe` while `result.run` stays
+  the clean run record; `list_instances` adds optional `restrict_to_targets`
+  (default `false`). Skills and installed `references/` now use
+  `restrict_to_targets` for dual-address alias checks, prefer `compact` and
+  follow write-timeout quarantine and `run` business-probe recovery rules.
+
+### Compatibility and migration notes (explicit rejection of formerly ignored inputs)
+
+- Non-`bisect` non-empty `plugins` used to be silently ignored and now fails in
+  `plan`/`create` before side effects. Replace
+  `{"mode": "custom", "plugins": [{"name": "p", "dir": "/abs/p"}]}` with
+  `{"mode": "custom", "plugin_dirs": ["/abs/p"]}`.
+- Explicit per-step `timeout_ms` outside 100–30000 ms (and top-level
+  `run`/`compare`/`reproduce`/`profile`/`bisect` step `timeout_ms` outside
+  100–30000 ms) used to be silently clamped to 30000 ms and now fails before
+  any step runs. For long test suites replace
+  `{"type": "lua", "code": "vim.system({'go', 'test', './...'}):wait(200000)", "timeout_ms": 220000}`
+  with `debug_run_tests` (`{"runner": "lua", "file": "runner_spec.lua", "timeout_ms": 240000}`)
+  or `{"type": "tests", "runner": "lua", "file": "runner_spec.lua", "timeout_ms": 240000}`.
+- `Step` now uses `deny_unknown_fields`: misspelled fields such as `"cod"` and
+  `timeout_ms` on `trigger` (which never read it) now return `invalid_params`
+  instead of running with the field dropped. Move fields to a variant that
+  declares them or remove them.
+- `list_instances` with `restrict_to_targets: true` and `targets: []` returns
+  `invalid_params` (`field: "targets"`). Omit `restrict_to_targets` (or pass
+  `false`) for default discovery.
+- Step error `result.error_type` for `lua` steps now distinguishes
+  `syntax_error`, `runtime_error`, `return_value_not_encodable` and
+  `step_timeout` instead of collapsing everything into `step_error`; step
+  `status` for RPC timeouts is `timeout` (still `verdict: "invalid"`, so
+  bisect/reduction do not treat timeouts or script errors as business
+  assertion failures). Callers matching only `"step_error"` on `lua` runtime
+  errors should match specific `error_type` values (or `code`) instead.
+
 ## [0.8.0-rc.1] - 2026-12-22
 
 ### Changed

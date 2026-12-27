@@ -426,6 +426,8 @@ pub async fn run_cli(
             let _ = child.wait().await;
             stdout_task.abort();
             stderr_task.abort();
+            let _ = (&mut stdout_task).await;
+            let _ = (&mut stderr_task).await;
             return Err(AgentTtyError::new(
                 "cli_wait_failed",
                 format!("agent-tty wait failed: {error}"),
@@ -441,6 +443,8 @@ pub async fn run_cli(
     if timed_out {
         stdout_task.abort();
         stderr_task.abort();
+        let _ = (&mut stdout_task).await;
+        let _ = (&mut stderr_task).await;
         return Err(AgentTtyError::new(
             "cli_timeout",
             format!(

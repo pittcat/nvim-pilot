@@ -75,6 +75,11 @@ fn step_timeout(timeout_ms: Option<u64>) -> Duration {
     )
 }
 
+fn step_batch_timeout(timeout_ms: Option<u64>, steps: &[Step]) -> Result<Duration, McpError> {
+    super::replay::validate_steps_batch(steps).map_err(invalid_params)?;
+    super::replay::resolve_default_step_timeout(timeout_ms).map_err(invalid_params)
+}
+
 const RPC_SCREEN_LUA: &str = r#"
 local cols = vim.o.columns
 local rows = vim.o.lines
@@ -652,7 +657,8 @@ pub struct SandboxRequest {
     /// Files copied into the private working directory
     #[serde(default)]
     pub files: Vec<PathBuf>,
-    /// Local plugins a bisect experiment may load
+    /// Local plugins a bisect experiment may load (only mode=bisect; other
+    /// modes reject non-empty plugins and use plugin_dirs instead)
     #[serde(default)]
     pub plugins: Vec<PluginSpec>,
     pub label: Option<String>,
@@ -665,8 +671,16 @@ pub struct SandboxRequest {
     /// Steps for `run` and `compare`
     #[serde(default)]
     pub steps: Vec<Step>,
-    /// Per-step deadline in milliseconds
+    /// Per-step default deadline in milliseconds (default 5000, range 100-30000).
+    /// Lua/command steps may override per step; tests steps use their own runner
+    /// budget (100-600000 ms). Out-of-range values fail before any step runs.
     pub timeout_ms: Option<u64>,
+    /// Opt-in compact response for `create` and `run` (default false keeps the
+    /// full response shape). Compact create keeps one capabilities block, no
+    /// embedded plan/managed duplication and compact managed status; compact
+    /// run emits one deduplicated failure context without per-step copies.
+    #[serde(default)]
+    pub compact: Option<bool>,
     /// Host XDG data directory copied into the private XDG data directory
     #[serde(default)]
     pub seed_data_from: Option<PathBuf>,
@@ -799,6 +813,7 @@ pub struct ReproduceRequest {
     pub draft: Option<DraftConfirmation>,
     /// Snapshot sections compared before and after the steps
     pub snapshot_sections: Option<Vec<String>>,
+    /// Per-step default deadline in milliseconds (default 5000, range 100-30000).
     pub timeout_ms: Option<u64>,
 }
 
@@ -1799,7 +1814,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "debug_sandbox",
-        description = "Runs configuration: manage isolated Neovim instances owned by this server (plan/create/list/destroy/reload) and run, compare or test fixed steps in them. Data fidelity: seed_data_from copies a host XDG data directory into private XDG, data_dirs adds host data directories to the runtimepath in place (not read-only, isolation_not_guaranteed=true); network is disabled by default (allow_network=false, best-effort proxy/GIT_* boundary, not a security isolation boundary); network_allowed is reported in plan and result. Startup timeout defaults to 60000 ms (maximum 180000 ms); idle TTL defaults to 900000 ms and every successful call renews it, list reports remaining_ms and expired. custom mode config_path is optional (generated minimal entry) and plugin_source is copy (default) or link (isolation_not_guaranteed=true). Copied or linked configuration, and clean/minimal runs with seed_data_from or data_dirs, require confirm_trusted=true plus trust_digest equal to the recomputed plan digest; steps may execute arbitrary Lua and Ex commands with side effects (lua, command, reload, keys, tests, screen). Pass managed {target, config, name, trigger, modules} with mode=custom (or omitted) to start a native managed experiment through the bundled Cockpit runtime; plans report a redacted resource identity, target_ref, source mode and capabilities, and creation requires Neovim >= 0.13.0 with rxlua in the runtime .lux tree (failure reclaims the experiment while ordinary experiments keep working). After a restart, read-only action list_orphans lists leftover experiment directories with reasons and, for reclaimable ones, short-lived session-bound cleanup_digest; cleanup_orphan requires confirm_cleanup=true, candidate_id and cleanup_digest from that listing, re-verifies ownership/record/process/mount/lock, never kills processes and refuses active or ambiguous candidates. The working instance is not modified",
+        description = "Runs configuration: manage isolated Neovim instances owned by this server (plan/create/list/destroy/reload) and run, compare or test fixed steps in them. Data fidelity: seed_data_from copies a host XDG data directory into private XDG, data_dirs adds host data directories to the runtimepath in place (not read-only, isolation_not_guaranteed=true); network is disabled by default (allow_network=false, best-effort proxy/GIT_* boundary, not a security isolation boundary); network_allowed is reported in plan and result. Startup timeout defaults to 60000 ms (maximum 180000 ms); idle TTL defaults to 900000 ms and every successful call renews it, list reports remaining_ms and expired. custom mode config_path is optional (generated minimal entry) and plugin_source is copy (default) or link (isolation_not_guaranteed=true). Copied or linked configuration, and clean/minimal runs with seed_data_from or data_dirs, require confirm_trusted=true plus trust_digest equal to the recomputed plan digest; steps may execute arbitrary Lua and Ex commands with side effects (lua, command, reload, keys, tests, screen). Pass managed {target, config, name, trigger, modules} with mode=custom (or omitted) to start a native managed experiment through the bundled Cockpit runtime; plans report a redacted resource identity, target_ref, source mode and capabilities, and creation requires Neovim >= 0.13.0 with rxlua in the runtime .lux tree (failure reclaims the experiment while ordinary experiments keep working). After a restart, read-only action list_orphans lists leftover experiment directories with reasons and, for reclaimable ones, short-lived session-bound cleanup_digest; cleanup_orphan requires confirm_cleanup=true, candidate_id and cleanup_digest from that listing, re-verifies ownership/record/process/mount/lock, never kills processes and refuses active or ambiguous candidates. The working instance is not modified Timeouts: top-level timeout_ms is per-step default (default 5000, range 100-30000 ms); lua/command steps accept timeout_ms override in 100-30000 ms; tests steps/debug_run_tests use independent runner budgets up to 600000 ms (out-of-range values are rejected before step 0 runs). Step unknown fields and Trigger timeout_ms are rejected; non-bisect modes reject non-empty plugins (use plugin_dirs). A timed-out write Lua RPC returns status=timeout, error_type=step_timeout, quarantined=true and possible side effects, quarantining further writes until same-operation terminal confirmation (read-only probes and destroy stay available; never auto-retry). Lua steps return structured error_type syntax_error/runtime_error/return_value_not_encodable with line/side_effects and validate returns before msgpack. Pass compact=true on create/run for single-capability / single-failure-context smaller responses.",
         output_schema = crate::server::debug::structured_output_schema(),
         annotations(title = "Debug: sandbox", read_only_hint = false)
     )]
@@ -1823,6 +1838,7 @@ impl NvimPilotServer {
             trust_digest,
             steps,
             timeout_ms,
+            compact,
             seed_data_from,
             data_dirs,
             allow_network,
@@ -2149,24 +2165,75 @@ impl NvimPilotServer {
                     Some(plan.trust_digest.clone()),
                 );
                 self.debug_session.insert_sandbox(handle);
-                let mut created = json!({
-                    "experiment_id": id,
-                    "status": "ready",
-                    "pid": pid,
-                    "private_root": private_root,
-                    "network_allowed": plan.network_allowed,
-                    "isolation_not_guaranteed": plan.isolation_not_guaranteed,
-                    "ttl_ms": plan.ttl_ms,
-                    "ui_backend": ui_backend_name,
-                    "capabilities": plan.capabilities,
-                    "plan": plan,
-                });
-                if let Some(managed) = managed_summary
-                    && let Some(object) = created.as_object_mut()
-                {
-                    object.insert("managed".to_string(), managed);
+                if compact == Some(true) {
+                    let mut compact_created = json!({
+                        "experiment_id": id,
+                        "status": "ready",
+                        "pid": pid,
+                        "private_root": private_root,
+                        "network_allowed": plan.network_allowed,
+                        "isolation_not_guaranteed": plan.isolation_not_guaranteed,
+                        "ttl_ms": plan.ttl_ms,
+                        "ui_backend": ui_backend_name,
+                        "capabilities": plan.capabilities,
+                        "compact": true,
+                        "risks": plan.risks,
+                        "recovery": {
+                            "trust_digest": plan.trust_digest,
+                            "full_plan": "debug_sandbox action=plan (or create without compact)",
+                            "destroy_action": "destroy",
+                        },
+                    });
+                    if let Some(managed) = managed_summary.as_ref()
+                        && let Some(object) = compact_created.as_object_mut()
+                    {
+                        let preflight_ok = plan
+                            .managed
+                            .as_ref()
+                            .map(|m| m.preflight_ok)
+                            .unwrap_or(true);
+                        let mut compact_managed = json!({
+                            "name": managed.get("target_name").cloned().unwrap_or(Value::Null),
+                            "target_ref": managed.get("target_ref").cloned().unwrap_or(Value::Null),
+                            "source_mode": managed.get("target_source").cloned().unwrap_or(Value::Null),
+                            "trigger": managed.get("trigger").cloned().unwrap_or(Value::Null),
+                            "preflight_ok": preflight_ok,
+                            "resource_version": managed.pointer("/resource/version").cloned().unwrap_or(Value::Null),
+                        });
+                        if !preflight_ok && let Some(obj) = compact_managed.as_object_mut() {
+                            obj.insert(
+                                "preflight_errors".to_string(),
+                                json!(
+                                    plan.managed
+                                        .as_ref()
+                                        .map(|m| m.preflight_errors.clone())
+                                        .unwrap_or_default()
+                                ),
+                            );
+                        }
+                        object.insert("managed".to_string(), compact_managed);
+                    }
+                    tool_result(envelope(target, compact_created, Vec::new(), None))
+                } else {
+                    let mut created = json!({
+                        "experiment_id": id,
+                        "status": "ready",
+                        "pid": pid,
+                        "private_root": private_root,
+                        "network_allowed": plan.network_allowed,
+                        "isolation_not_guaranteed": plan.isolation_not_guaranteed,
+                        "ttl_ms": plan.ttl_ms,
+                        "ui_backend": ui_backend_name,
+                        "capabilities": plan.capabilities,
+                        "plan": plan,
+                    });
+                    if let Some(managed) = managed_summary
+                        && let Some(object) = created.as_object_mut()
+                    {
+                        object.insert("managed".to_string(), managed);
+                    }
+                    tool_result(envelope(target, created, Vec::new(), None))
                 }
-                tool_result(envelope(target, created, Vec::new(), None))
             }
             SandboxAction::List => tool_result(envelope(
                 session_target,
@@ -2797,6 +2864,7 @@ impl NvimPilotServer {
                 ))
             }
             SandboxAction::Run => {
+                let step_budget = step_batch_timeout(timeout_ms, &steps)?;
                 let id = experiment_id
                     .ok_or_else(|| invalid_params("experiment_id is required for run"))?;
                 let handle = self
@@ -2812,7 +2880,7 @@ impl NvimPilotServer {
                 let (target, report) = {
                     let sandbox = inner.sandbox.as_mut().expect("checked above");
                     let target = sandbox.target_value();
-                    let report = run_steps(sandbox, &steps, step_timeout(timeout_ms)).await;
+                    let report = run_steps(sandbox, &steps, step_budget).await;
                     (target, report)
                 };
                 inner.status = SandboxStatus::Ready;
@@ -2825,7 +2893,11 @@ impl NvimPilotServer {
                         report.failed_index.unwrap_or(0)
                     ));
                 }
-                let mut run_json = report.to_json();
+                let mut run_json = if compact == Some(true) {
+                    report.to_compact_json()
+                } else {
+                    report.to_json()
+                };
                 let mut failure_media: Option<Value> = None;
                 let mut evidence_gap: Option<Value> = None;
                 if capture_on_failure == Some(true)
@@ -2928,8 +3000,14 @@ impl NvimPilotServer {
                         }
                     }
                 }
+                let timed_out = run_json
+                    .get("timed_out")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let mut data = json!({
                     "run": run_json,
+                    "timed_out": timed_out,
+                    "compact": compact == Some(true),
                     "verdict": match verdict {
                         super::replay::Verdict::Pass => "pass",
                         super::replay::Verdict::Fail(_) => "fail",
@@ -2945,6 +3023,7 @@ impl NvimPilotServer {
                 tool_result(envelope(target, data, warnings, None))
             }
             SandboxAction::Compare => {
+                let step_budget = step_batch_timeout(timeout_ms, &steps)?;
                 let first = experiment_id
                     .ok_or_else(|| invalid_params("experiment_id is required for compare"))?;
                 let second = other_experiment_id
@@ -2984,8 +3063,8 @@ impl NvimPilotServer {
                     .sandbox
                     .as_mut()
                     .ok_or_else(|| invalid(format!("experiment {second} is closed")))?;
-                let report_a = run_steps(sandbox_a, &steps, step_timeout(timeout_ms)).await;
-                let report_b = run_steps(sandbox_b, &steps, step_timeout(timeout_ms)).await;
+                let report_a = run_steps(sandbox_a, &steps, step_budget).await;
+                let report_b = run_steps(sandbox_b, &steps, step_budget).await;
 
                 let differences: Vec<Value> = steps
                     .iter()
@@ -3323,7 +3402,7 @@ impl NvimPilotServer {
 
     #[tool(
         name = "debug_run_tests",
-        description = "Runs configuration: run a plenary/busted, mini.test or bare Lua test file in a separate nvim --headless child process using the experiment's XDG environment and runtimepath. Selection scope defaults to file; explicit runner mini also supports suite (project_dir, tests/**/test_*.lua), case (file + case_id) and at_location (file + 1-based line). Returns counts (pass/fail/error/skip), status, complete, reason, incomplete_reasons, skips, notes, cases, failed names with snippets, exit code, report_path and run_id; budget defaults to 120000 ms (maximum 600000 ms); output is paged with page.cursor/returned/total/next_cursor; pass run_id with cursor/limit for read-only pagination without rerunning (never combined with execution selectors); a missing runner is runner_missing, an untrusted mini.test stand-in is runner_invalid, and zero cases/all skipped are not reported as passing",
+        description = "Runs configuration: run a plenary/busted, mini.test or bare Lua test file in a separate nvim --headless child process using the experiment's XDG environment and runtimepath. Selection scope defaults to file; explicit runner mini also supports suite (project_dir, tests/**/test_*.lua), case (file + case_id) and at_location (file + 1-based line). Returns counts (pass/fail/error/skip), status, complete, reason, incomplete_reasons, skips, notes, cases, failed names with snippets, exit code, report_path and run_id; budget defaults to 120000 ms (maximum 600000 ms); output is paged with page.cursor/returned/total/next_cursor; pass run_id with cursor/limit for read-only pagination without rerunning (never combined with execution selectors); a missing runner is runner_missing, an untrusted mini.test stand-in is runner_invalid, and zero cases/all skipped are not reported as passing Plenary runs require('plenary.busted').run in the same headless process using the experiment runtimepath (no nested PlenaryBustedFile nvim). Non-Mini statuses distinguish passed, failed (business assertions), timeout, empty, incomplete, unparsed and error (startup/load/cleanup_unconfirmed); test process groups are verified after leader exit and cleanup_unconfirmed is error, never pass.",
         annotations(title = "Debug: run tests", read_only_hint = false)
     )]
     #[instrument(skip_all)]
@@ -3468,6 +3547,7 @@ impl NvimPilotServer {
             timeout_ms,
         }): Parameters<ReproduceRequest>,
     ) -> Result<CallToolResult, McpError> {
+        let step_budget = step_batch_timeout(timeout_ms, &steps)?;
         self.debug_session.reap_idle().await;
         let sections = requested_sections(snapshot_sections)?;
         let handle = self
@@ -3685,7 +3765,7 @@ impl NvimPilotServer {
         inner.status = SandboxStatus::Running;
         let report = {
             let sandbox = inner.sandbox.as_mut().expect("checked above");
-            run_steps(sandbox, &steps, step_timeout(timeout_ms)).await
+            run_steps(sandbox, &steps, step_budget).await
         };
         inner.status = SandboxStatus::Ready;
         let after = {
@@ -4008,6 +4088,7 @@ impl NvimPilotServer {
             timeout_ms,
         }): Parameters<ProfileRequest>,
     ) -> Result<CallToolResult, McpError> {
+        let step_budget = step_batch_timeout(timeout_ms, &steps)?;
         self.debug_session.reap_idle().await;
         let handle = self
             .debug_session
@@ -4028,7 +4109,7 @@ impl NvimPilotServer {
             },
             samples,
             steps,
-            timeout: step_timeout(timeout_ms),
+            timeout: step_budget,
         };
         for measure in &options.measures {
             if !["startup", "callbacks", "lua"].contains(&measure.as_str()) {
@@ -4084,6 +4165,7 @@ impl NvimPilotServer {
 
         match action {
             BisectAction::Start => {
+                let step_budget = step_batch_timeout(timeout_ms, &steps)?;
                 let experiment_id = experiment_id
                     .ok_or_else(|| invalid_params("experiment_id is required for start"))?;
                 let budget = budget.unwrap_or(DEFAULT_BUDGET);
@@ -4139,9 +4221,8 @@ impl NvimPilotServer {
                     budget,
                     self.debug_session.now_ms(),
                 );
-                let runner =
-                    SandboxTrialRunner::new(spec, resolved, steps, step_timeout(timeout_ms))
-                        .with_cancel(job.subscribe_cancel());
+                let runner = SandboxTrialRunner::new(spec, resolved, steps, step_budget)
+                    .with_cancel(job.subscribe_cancel());
                 if let Some(original_mode @ (SandboxMode::UserConfig | SandboxMode::Custom)) =
                     original_mode
                 {
@@ -4242,6 +4323,7 @@ mod tests {
             completed,
             failed_index: failed,
             messages: Vec::new(),
+            messages_meta: serde_json::Value::Null,
         }
     }
 

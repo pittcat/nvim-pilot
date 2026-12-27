@@ -1730,3 +1730,90 @@ async fn u4_resize_while_operation_lock_is_busy_keeps_visual_assertions_failed()
     session.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn u4_external_backend_verified_close_once_and_destroy_refuses_unknown()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let log = dir.path().join("commands.log");
+    let log_text = log.display().to_string();
+    let cli = fake_wrapper(
+        dir.path(),
+        "close-once-wrapper",
+        None,
+        &[
+            ("FAKE_AGENT_TTY_LOG", log_text.as_str()),
+            ("FAKE_AGENT_TTY_SPAWN", "1"),
+            ("FAKE_AGENT_TTY_SESSION", "FAKEACCEPT00000000000000000001"),
+            ("FAKE_AGENT_TTY_CHILD_PID", "0"),
+        ],
+    );
+    let mut session = start_with_cli(&cli, &[]).await;
+
+    let plan = plan_agent_tty(&mut session, 80, 24).await;
+    let digest = plan["data"]["plan"]["trust_digest"]
+        .as_str()
+        .expect("trust digest")
+        .to_string();
+    let created = create_agent_tty(&mut session, &digest, 80, 24)
+        .await
+        .map_err(|e| format!("create failed: {e}"))?;
+    let id = created["data"]["experiment_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let before_log = command_log(dir.path()).len();
+    let destroyed = session
+        .call(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id }),
+        )
+        .await?;
+    assert_eq!(destroyed["data"]["status"], json!("closed"), "{destroyed}");
+    assert_eq!(
+        destroyed["data"]["cleanup"]["process_reaped"],
+        json!(true),
+        "{destroyed}"
+    );
+    let close_cmds: Vec<String> = command_log(dir.path())[before_log..]
+        .iter()
+        .filter(|c| *c == "destroy")
+        .cloned()
+        .collect();
+    assert_eq!(
+        close_cmds.len(),
+        1,
+        "external session destroy must be called once: {close_cmds:?}"
+    );
+
+    let listed = session
+        .call("debug_sandbox", json!({ "action": "list" }))
+        .await?;
+    assert!(
+        listed["data"]["experiments"].as_array().unwrap().is_empty(),
+        "{listed}"
+    );
+    let second = session
+        .call_raw(
+            "debug_sandbox",
+            json!({ "action": "destroy", "experiment_id": id }),
+        )
+        .await;
+    assert!(
+        second.is_err(),
+        "second destroy on removed record must fail cleanly: {second:?}"
+    );
+    let after_second: Vec<String> = command_log(dir.path())
+        .into_iter()
+        .skip(before_log + close_cmds.len())
+        .filter(|c| c == "destroy")
+        .collect();
+    assert!(
+        after_second.is_empty(),
+        "second destroy must not re-close external session"
+    );
+
+    session.close().await;
+    Ok(())
+}

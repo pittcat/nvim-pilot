@@ -207,3 +207,109 @@ def test_stream_mode_rejects_stringio_without_fileno() -> None:
     )
     assert not result.ok
     assert result.failure_kind == "exec_failed"
+
+
+def _pid_gone_or_zombie(pid: int) -> bool:
+    import subprocess
+
+    proc_stat = Path(f"/proc/{pid}/stat")
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return True
+    try:
+        if proc_stat.read_text(encoding="utf-8").split()[2] == "Z":
+            return True
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(
+            ["/bin/ps", "-o", "stat=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout.strip()
+        return not out or out.startswith("Z")
+    except OSError:
+        return False
+
+
+def test_bridge_sigterm_cleans_inner_session_and_reports_marker(tmp_path: Path) -> None:
+    import json
+    import signal
+    import subprocess
+
+    inner_pid_file = tmp_path / "inner.pid"
+    grandchild_pid_file = tmp_path / "grandchild.pid"
+    inner_code = (
+        "import signal, subprocess, sys, time, os\n"
+        "g = subprocess.Popen([sys.executable, '-c', "
+        "'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'])\n"
+        "open(sys.argv[2], 'w').write(str(g.pid))\n"
+        "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+        "time.sleep(60)\n"
+    )
+    outer_code = (
+        "import sys\n"
+        "from nvim_forge.adapters.runner import CommandRunner\n"
+        "args = [sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]]\n"
+        "CommandRunner().run(args, timeout=60)\n"
+        "print('UNEXPECTED_NORMAL_RETURN')\n"
+    )
+    env = dict(os.environ)
+    forge_src = str(Path(__file__).resolve().parents[2] / "src")
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = forge_src + (os.pathsep + existing_pp if existing_pp else "")
+
+    sentinel = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    outer = subprocess.Popen(
+        [
+            PYTHON,
+            "-c",
+            outer_code,
+            inner_code,
+            str(inner_pid_file),
+            str(grandchild_pid_file),
+        ],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if inner_pid_file.exists() and grandchild_pid_file.exists():
+                break
+            time.sleep(0.05)
+        assert inner_pid_file.exists(), "inner child did not start"
+        assert grandchild_pid_file.exists(), "inner grandchild did not start"
+        inner_pid = int(inner_pid_file.read_text(encoding="utf-8").strip())
+        grandchild_pid = int(grandchild_pid_file.read_text(encoding="utf-8").strip())
+
+        # Signal ONLY the outer Python session group (as Rust bridge TERM does).
+        os.killpg(outer.pid, signal.SIGTERM)
+        _, stderr = outer.communicate(timeout=20)
+        assert "NVIM_FORGE_INNER_CLEANUP:" in stderr, stderr
+        marker_line = next(
+            line for line in stderr.splitlines() if line.startswith("NVIM_FORGE_INNER_CLEANUP:")
+        )
+        marker = json.loads(marker_line.split(":", 1)[1])
+        assert marker["cleanup_confirmed"] is True, marker
+
+        for pid in (inner_pid, grandchild_pid):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not _pid_gone_or_zombie(pid):
+                time.sleep(0.05)
+            assert _pid_gone_or_zombie(pid), f"inner process {pid} survived bridge SIGTERM"
+        assert sentinel.poll() is None, "unrelated sentinel was killed"
+    finally:
+        if outer.poll() is None:
+            outer.kill()
+            outer.wait()
+        sentinel.terminate()
+        sentinel.wait(timeout=5)

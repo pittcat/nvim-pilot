@@ -563,3 +563,70 @@ fn instance_handoff_rules_and_examples_are_consistent() {
         "expected at least one connect handoff example"
     );
 }
+
+#[test]
+fn u8_shared_guidance_matches_shipped_contracts() {
+    let safety = fs::read_to_string(source_root().join("shared/connection-safety.md")).unwrap();
+    for needle in [
+        "restrict_to_targets",
+        "restrict_to_targets: true",
+        "`list_instances`",
+        "older server",
+        "Do not silently fall back",
+        "aliases",
+    ] {
+        assert!(safety.contains(needle), "connection-safety lacks {needle}");
+    }
+
+    let managed = fs::read_to_string(source_root().join("shared/managed-development.md")).unwrap();
+    for needle in [
+        "business_probe",
+        "run_record",
+        "target_mismatch",
+        "unknown_run",
+        "step_timeout",
+        "experiment_quarantined",
+        "compact: true",
+        "return_value_not_encodable",
+        "100`–`30000",
+        "600000",
+        "cargo-nextest",
+        "test(=name)",
+        "libtest-json",
+        "--jobs",
+        "--runner cargo-test",
+    ] {
+        assert!(
+            managed.contains(needle),
+            "managed-development lacks {needle}"
+        );
+    }
+
+    let interaction =
+        fs::read_to_string(source_root().join("shared/interaction-state.md")).unwrap();
+    for needle in [
+        "keys_sent",
+        "step_timeout",
+        "experiment_quarantined",
+        "editor_state",
+    ] {
+        assert!(
+            interaction.contains(needle),
+            "interaction-state lacks {needle}"
+        );
+    }
+
+    for skill in ["nvim-pilot", "nvim-plugin-dev"] {
+        let text = fs::read_to_string(source_root().join(skill).join("SKILL.md")).unwrap();
+        assert!(
+            text.contains("compact"),
+            "{skill} SKILL.md lacks compact guidance"
+        );
+    }
+    let np = fs::read_to_string(source_root().join("nvim-pilot/SKILL.md")).unwrap();
+    assert!(np.contains("restrict_to_targets"));
+    let nd = fs::read_to_string(source_root().join("nvim-debug/SKILL.md")).unwrap();
+    assert!(nd.contains("restrict_to_targets"));
+    let nf = fs::read_to_string(source_root().join("nvim-forge/SKILL.md")).unwrap();
+    assert!(nf.contains("cleanup_confirmed") && nf.contains("inner_cleanup"));
+}

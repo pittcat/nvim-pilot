@@ -2367,3 +2367,325 @@ async fn j14_historical_basic_upgrade_user_bytes_native_cold_and_ae13_combined()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn u4_ttl_expiry_and_disconnect_drop_reap_owned_group_members()
+-> Result<(), Box<dyn std::error::Error>> {
+    let isolated = tempfile::tempdir()?;
+    let token = isolated
+        .path()
+        .to_string_lossy()
+        .trim_end_matches('/')
+        .to_string();
+    let temp_env = [("TMPDIR", token.as_str())];
+    let mut session =
+        McpSession::start_with_options(&["--connect", "manual"], &temp_env, Some(isolated.path()))
+            .await?;
+
+    let spawn_bg = "os.execute('sleep 40 & echo $! > ttl_bg.pid'); local d = vim.uv.now() + 1500; while not vim.uv.fs_stat('ttl_bg.pid') and vim.uv.now() < d do vim.wait(10) end; return true";
+
+    // 1. TTL expiry path reaps sandbox and group members (including Lua-spawned sleep).
+    let c1 = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "create", "mode": "minimal", "ttl_ms": 1000 }),
+    )
+    .await?;
+    let id1 = c1["data"]["experiment_id"].as_str().unwrap().to_string();
+    let pid1 = c1["data"]["pid"].as_u64().unwrap() as u32;
+    let root1 = PathBuf::from(c1["data"]["private_root"].as_str().unwrap());
+    let r1 = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "run", "experiment_id": id1, "steps": [{ "type": "lua", "code": spawn_bg }] }),
+    )
+    .await?;
+    assert_eq!(r1["data"]["verdict"], json!("pass"), "{r1}");
+    let bg1: u32 = std::fs::read_to_string(root1.join("work/ttl_bg.pid"))?
+        .trim()
+        .parse()?;
+
+    // Trigger idle reaping via list calls until closed/expired and directories removed.
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        let listed = raw_call(&mut session, "debug_sandbox", json!({ "action": "list" })).await?;
+        let exps = listed["data"]["experiments"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let closed = exps
+            .iter()
+            .find(|e| e["experiment_id"] == json!(id1))
+            .is_none_or(|e| {
+                e["expired"] == json!(true)
+                    || e["status"] == json!("expired")
+                    || e["reclaimed"] == json!(true)
+            });
+        let dirs = sandbox_dirs(isolated.path())?;
+        if closed && dirs.is_empty() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err(
+                format!("TTL reaper did not reclaim group/dir: {listed}, dirs={dirs:?}").into(),
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!process_exists(pid1), "TTL sandbox leader still alive");
+    for _ in 0..40 {
+        if !process_exists(bg1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !process_exists(bg1),
+        "TTL group background child {bg1} survived"
+    );
+
+    // 2. Server stdin EOF / Drop path reaps sandbox group and child too.
+    let c2 = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "create", "mode": "minimal" }),
+    )
+    .await?;
+    let pid2 = c2["data"]["pid"].as_u64().unwrap() as u32;
+    let root2 = PathBuf::from(c2["data"]["private_root"].as_str().unwrap());
+    raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "run", "experiment_id": c2["data"]["experiment_id"], "steps": [{ "type": "lua", "code": spawn_bg }] }),
+    )
+    .await?;
+    let bg2: u32 = std::fs::read_to_string(root2.join("work/ttl_bg.pid"))?
+        .trim()
+        .parse()?;
+    assert!(process_exists(pid2) && process_exists(bg2));
+
+    let status = session.close_stdin_and_wait().await?;
+    assert!(status.success(), "server exit status: {status}");
+    assert!(
+        !process_exists(pid2),
+        "Drop cleanup left sandbox process alive"
+    );
+    let mut bg2_gone = false;
+    for _ in 0..40 {
+        if !process_exists(bg2) {
+            bg2_gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        bg2_gone,
+        "Drop cleanup left group background child {bg2} alive"
+    );
+    assert!(
+        sandbox_dirs(isolated.path())?.is_empty(),
+        "Drop left sandbox dirs"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn u8_compact_create_and_run_are_smaller_and_legacy_shape_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
+    let isolated = tempfile::tempdir()?;
+    let tmp = isolated.path().to_string_lossy().to_string();
+    let temp_env = [("TMPDIR", tmp.as_str())];
+    let mut session =
+        McpSession::start_with_options(&["--connect", "manual"], &temp_env, Some(isolated.path()))
+            .await?;
+
+    // Ordinary fixture: create full vs create compact.
+    let ord_args = json!({ "mode": "minimal" });
+    let full = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "create", "mode": "minimal" }),
+    )
+    .await?;
+    let mut compact_args = ord_args;
+    compact_args["action"] = json!("create");
+    compact_args["compact"] = json!(true);
+    let comp = raw_call(&mut session, "debug_sandbox", compact_args).await?;
+    assert!(
+        comp["data"]["plan"].is_null(),
+        "compact create must omit full plan: {}",
+        comp["data"]["plan"]
+    );
+    assert!(comp["data"]["capabilities"].is_object(), "{comp}");
+    assert_eq!(comp["data"]["compact"], json!(true));
+    let cap_occurrences = comp["data"]
+        .to_string()
+        .matches("\"capabilities\":")
+        .count();
+    assert_eq!(
+        cap_occurrences, 1,
+        "compact create must have exactly one capabilities block: {}",
+        comp["data"]
+    );
+    let full_len = full["data"].to_string().len();
+    let comp_len = comp["data"].to_string().len();
+    assert!(
+        comp_len + 500 < full_len,
+        "compact ({comp_len}) must be meaningfully smaller than full ({full_len})"
+    );
+
+    // Legacy fields still present on default create; both experiments usable.
+    assert!(full["data"]["plan"].is_object());
+    assert!(full["data"]["capabilities"].is_object());
+    let id_full = full["data"]["experiment_id"].as_str().unwrap().to_string();
+    let id_comp = comp["data"]["experiment_id"].as_str().unwrap().to_string();
+
+    // Run failure full vs compact on same sandbox (non-quarantining runtime error).
+    let fail_code = "for i = 1, 6 do vim.cmd('echomsg ' .. vim.fn.string('u8 msg ' .. i)) end; error('u8 context body')";
+    let full_run = raw_call(&mut session, "debug_sandbox", json!({
+        "action": "run", "experiment_id": id_comp, "steps": [{ "type": "lua", "code": fail_code }]
+    })).await?;
+    let comp_run = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({
+            "action": "run", "experiment_id": id_comp, "compact": true,
+            "steps": [{ "type": "lua", "code": fail_code }]
+        }),
+    )
+    .await?;
+    let frun = &full_run["data"]["run"];
+    let crun = &comp_run["data"]["run"];
+    assert!(
+        frun["steps"][0].get("context").is_some(),
+        "full run keeps per-step context"
+    );
+    assert!(
+        frun["failure_context"]["relations_policy"].is_string(),
+        "full run keeps policy template"
+    );
+    assert!(
+        crun["steps"][0].get("context").is_none(),
+        "compact run omits per-step duplicate context"
+    );
+    assert_eq!(
+        crun["failure_context"]["error_type"],
+        json!("runtime_error")
+    );
+    assert_eq!(crun["failure_context"]["causal_inference"], json!(false));
+    assert!(crun["failure_context"]["gap_codes"].is_array());
+    assert!(crun["failure_context"]["lua_messages"].is_array());
+    assert_eq!(crun["verdict"], json!("invalid"));
+    assert_eq!(crun["completed"], json!(false));
+    let frun_len = full_run["data"].to_string().len();
+    let crun_len = comp_run["data"].to_string().len();
+    assert!(
+        crun_len < frun_len,
+        "compact run ({crun_len}) must be smaller than full run ({frun_len})"
+    );
+
+    // Managed fixture comparison when local preflight allows (Neovim >=0.13 + rxlua).
+    let project = common::cockpit::DemoProject::new(isolated.path(), "u8-managed")?;
+    let managed_spec = json!({
+        "mode": "custom", "plugin_source": "link", "ui_backend": "persistent",
+        "managed": { "target": project.path }
+    });
+    let plan = raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({
+            "action": "plan", "mode": managed_spec["mode"], "plugin_source": "link",
+            "ui_backend": "persistent", "managed": managed_spec["managed"]
+        }),
+    )
+    .await?;
+    let preflight_ok = plan["data"]["plan"]["managed"]["preflight_ok"]
+        .as_bool()
+        .unwrap_or(false);
+    if preflight_ok {
+        let digest = plan["data"]["plan"]["trust_digest"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mf_full = raw_call(
+            &mut session,
+            "debug_sandbox",
+            json!({
+                "mode": "custom", "plugin_source": "link", "ui_backend": "persistent",
+                "managed": managed_spec["managed"], "action": "create",
+                "confirm_trusted": true, "trust_digest": digest
+            }),
+        )
+        .await?;
+        let mf_comp = raw_call(
+            &mut session,
+            "debug_sandbox",
+            json!({
+                "mode": "custom", "plugin_source": "link", "ui_backend": "persistent",
+                "managed": managed_spec["managed"], "action": "create",
+                "confirm_trusted": true, "trust_digest": digest, "compact": true
+            }),
+        )
+        .await?;
+        assert!(
+            mf_full["data"]["managed"].get("capabilities").is_some(),
+            "legacy managed full summary kept"
+        );
+        assert!(mf_full["data"]["plan"].is_object());
+        assert!(mf_comp["data"]["plan"].is_null(), "{mf_comp}");
+        assert_eq!(
+            mf_comp["data"]["managed"]["capabilities"],
+            Value::Null,
+            "{mf_comp}"
+        );
+        assert!(mf_comp["data"]["managed"]["name"].is_string(), "{mf_comp}");
+        assert!(
+            mf_comp["data"]["managed"]["resource_version"].is_string(),
+            "{mf_comp}"
+        );
+        assert!(
+            mf_comp["data"]["managed"]["preflight_ok"].is_boolean(),
+            "{mf_comp}"
+        );
+        assert_eq!(
+            mf_comp["data"]
+                .to_string()
+                .matches("\"capabilities\":")
+                .count(),
+            1,
+            "managed compact must have one capabilities block: {}",
+            mf_comp["data"]
+        );
+        assert!(mf_comp["data"].to_string().len() < mf_full["data"].to_string().len());
+        for exp in [
+            mf_full["data"]["experiment_id"].as_str().unwrap(),
+            mf_comp["data"]["experiment_id"].as_str().unwrap(),
+        ] {
+            raw_call(
+                &mut session,
+                "debug_sandbox",
+                json!({ "action": "destroy", "experiment_id": exp }),
+            )
+            .await?;
+        }
+    } else {
+        eprintln!(
+            "managed compact comparison skipped: managed preflight not available on this host"
+        );
+    }
+
+    raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "destroy", "experiment_id": id_full }),
+    )
+    .await?;
+    raw_call(
+        &mut session,
+        "debug_sandbox",
+        json!({ "action": "destroy", "experiment_id": id_comp }),
+    )
+    .await?;
+    let _ = session.close_stdin_and_wait().await?;
+    Ok(())
+}

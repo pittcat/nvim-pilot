@@ -28,7 +28,7 @@ stale/busy/expired/timeout states; missing rxlua/0.13 reported
    evidence across instances. A pasted `@nvim-pilot` identifier overrides
    listing-based choice: verify it by the handoff rules in
    `references/connection-safety.md` (always pass its `connection_id`), and
-   stop on conflict or failed verification.
+   stop on conflict or failed verification (aliases use `restrict_to_targets: true`).
 2. **Read messages first.** Call `debug_get_messages` with a small `limit`.
 3. **Select the probe.** Follow `references/symptoms.md` and ask the narrowest
    question that confirms or rejects the user's hypothesis.

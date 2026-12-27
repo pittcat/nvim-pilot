@@ -218,8 +218,10 @@ Parameter rules:
   - Expired or evicted `request_id` returns `request_expired` and is never
     replayed: inspect `status`/`run` read-only, then use a fresh `request_id`.
 - `marker` (required, non-empty): matched by **recursive substring search**
-  across string values in `snapshot()` on the new generation (`"JointV2"`
-  also matches `"JointV20"`). It is not exact field equality.
+  across string values in the run's frozen business probe (`probe.snapshot`,
+  `probe.source == "run_record"`) on the new generation (`"JointV2"` also
+  matches `"JointV20"`). It is not exact field equality, and unavailable
+  probe evidence never satisfies the marker assertion.
 - `base_run_id` (optional): expected current `last_run_id`. If it does not
   match at pre-check time, `iterate` returns an error with code
   `stale_baseline` and **zero reload**; read `status` again and decide.
@@ -256,8 +258,19 @@ not a cross-process write lock.
 
 Other `cockpit` actions are read-only inspection helpers:
 `{"action":"run","experiment_id":"...","target":"{{ namespace }}","run_id":2}`
-(exact `runs.get` record), `{"action":"events","experiment_id":"...","after_seq":0,"limit":50}`
+returns `result.run` (the run record without embedded snapshot),
+`result.business_probe` (the business snapshot frozen at `verify` and stored
+on that run's record after health/cache/commit succeeded, `source:
+"run_record"`, or `available: false` with `reason` such as
+`evidence_limit_exceeded`/`run_status_*`), plus current live `result.target`
+and `result.resources` labeled with `target_source`/`resources_source` and
+sampling timestamps. A mismatched explicit `target` fails with
+`target_mismatch` and an evicted or unknown `run_id` fails with `unknown_run`;
+never substitute current module state for another run's evidence. Also:
+`{"action":"events","experiment_id":"...","after_seq":0,"limit":50}`
 (bounded blackbox events), `{"action":"resources","experiment_id":"...","target":"{{ namespace }}"}`.
+`iterate`'s `probe` (`source: "run_record"`) also comes from that frozen run
+record rather than re-sampling `snapshot()` after the run.
 
 ## Use Cockpit from the CLI (CLI-owned session)
 

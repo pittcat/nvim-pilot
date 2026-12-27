@@ -956,3 +956,257 @@ async fn mcp_exec_lua_drives_copy_commands_against_target_instance()
     assert_ne!(inner["second"], inner["first"]);
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn restricted_list_and_exact_target_never_probe_env_third_address()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let a_dir = dir.path().join("project-a");
+    let b_dir = dir.path().join("project-b");
+    std::fs::create_dir_all(&a_dir)?;
+    std::fs::create_dir_all(&b_dir)?;
+
+    // A single Neovim instance listening on two unix sockets.
+    let a_sock = dir.path().join("a.sock");
+    let b_sock = dir.path().join("b-alias.sock");
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut nvim_a = ChildGuard(
+        Command::new(find_binary("nvim"))
+            .args(["--headless", "-n", "-i", "NONE", "-u", "NONE", "--listen"])
+            .arg(&a_sock)
+            .current_dir(&a_dir)
+            .env_remove("NVIM_PILOT_DISABLE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    let started = std::time::Instant::now();
+    while std::os::unix::net::UnixStream::connect(&a_sock).is_err() {
+        if started.elapsed() > std::time::Duration::from_secs(10) {
+            let _ = nvim_a.0.kill();
+            let _ = nvim_a.0.wait();
+            return Err("nvim_a did not listen".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    // Start the second socket on the same instance over RPC.
+    let a_str = a_sock.to_string_lossy().to_string();
+    let b_str = b_sock.to_string_lossy().to_string();
+    let rpc_out = Command::new(find_binary("nvim"))
+        .args(["--server", &a_str, "--remote-expr"])
+        .arg(format!("serverstart('{b_str}')"))
+        .output()?;
+    assert!(
+        rpc_out.status.success(),
+        "serverstart failed: {:?}",
+        rpc_out
+    );
+    let started_b = std::time::Instant::now();
+    while std::os::unix::net::UnixStream::connect(&b_sock).is_err() {
+        if started_b.elapsed() > std::time::Duration::from_secs(5) {
+            let _ = nvim_a.0.kill();
+            let _ = nvim_a.0.wait();
+            return Err("alias socket did not listen".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    // Second distinct Neovim instance in another project.
+    let other_sock = dir.path().join("other.sock");
+    let mut nvim_other = ChildGuard(
+        Command::new(find_binary("nvim"))
+            .args(["--headless", "-n", "-i", "NONE", "-u", "NONE", "--listen"])
+            .arg(&other_sock)
+            .current_dir(&b_dir)
+            .env_remove("NVIM_PILOT_DISABLE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    let started2 = std::time::Instant::now();
+    while std::os::unix::net::UnixStream::connect(&other_sock).is_err() {
+        if started2.elapsed() > std::time::Duration::from_secs(10) {
+            let _ = nvim_other.0.kill();
+            let _ = nvim_other.0.wait();
+            let _ = nvim_a.0.kill();
+            let _ = nvim_a.0.wait();
+            return Err("nvim_other did not listen".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    // Counting listener for third address (`$NVIM`): any TCP connect to it is
+    // recorded, whether or not the probe later fails RPC handshake.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let third_addr = listener.local_addr()?.to_string();
+    let accepts = Arc::new(AtomicUsize::new(0));
+    let accepts_task = accepts.clone();
+    let accept_task = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            accepts_task.fetch_add(1, Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+
+    let empty_data = dir.path().join("empty-xdg");
+    std::fs::create_dir_all(&empty_data)?;
+    let other_str = other_sock.to_string_lossy().to_string();
+    let empty_str = empty_data.to_string_lossy().to_string();
+
+    let result = async {
+        let mut session = McpSession::start_with_env(&[
+            ("NVIM", &third_addr),
+            ("XDG_DATA_HOME", &empty_str),
+            ("XDG_RUNTIME_DIR", &empty_str),
+        ])
+        .await?;
+
+        // 1. Exact resolve_instance and inspect_instance never touch $NVIM.
+        let resolved = session
+            .call("resolve_instance", serde_json::json!({"target": a_str}))
+            .await?;
+        assert_eq!(resolved["status"], "unique", "{resolved}");
+        let inspected = session
+            .call("inspect_instance", serde_json::json!({"target": a_str}))
+            .await?;
+        assert_eq!(inspected["status"], "unique", "{inspected}");
+        assert_eq!(
+            accepts.load(Ordering::SeqCst),
+            0,
+            "exact target resolution/inspect connected to $NVIM"
+        );
+
+        // 2. Restricted list with two aliases merges one verified instance and
+        // zero contact with $NVIM (even with all=true).
+        let listed = session
+            .call(
+                "list_instances",
+                serde_json::json!({
+                    "targets": [a_str, b_str],
+                    "all": true,
+                    "restrict_to_targets": true
+                }),
+            )
+            .await?;
+        let items = listed["instances"].as_array().expect("instances array");
+        assert_eq!(items.len(), 1, "{listed}");
+        assert!(items[0]["target"].is_string(), "{listed}");
+        let all_addrs: Vec<&str> = std::iter::once(items[0]["target"].as_str().unwrap_or(""))
+            .chain(
+                items[0]["aliases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str()),
+            )
+            .collect();
+        assert!(all_addrs.contains(&a_str.as_str()), "{listed}");
+        assert!(all_addrs.contains(&b_str.as_str()), "{listed}");
+        assert_eq!(
+            accepts.load(Ordering::SeqCst),
+            0,
+            "restricted list touched $NVIM"
+        );
+
+        // 3. Two different PIDs are never merged as aliases; stale address
+        // does not produce a fabricated alias.
+        let two_pids = session
+            .call(
+                "list_instances",
+                serde_json::json!({
+                    "targets": [a_str, other_str],
+                    "all": true,
+                    "restrict_to_targets": true
+                }),
+            )
+            .await?;
+        let two_items = two_pids["instances"].as_array().unwrap();
+        assert_eq!(two_items.len(), 2, "{two_pids}");
+        assert_ne!(two_items[0]["pid"], two_items[1]["pid"], "{two_pids}");
+        assert_eq!(two_items[0]["aliases"], serde_json::json!([]), "{two_pids}");
+        assert_eq!(two_items[1]["aliases"], serde_json::json!([]), "{two_pids}");
+
+        let stale = dir.path().join("stale.sock");
+        let _ = std::os::unix::net::UnixListener::bind(&stale)?;
+        std::fs::remove_file(&stale)?;
+        let _listener = std::os::unix::net::UnixListener::bind(&stale)?;
+        drop(_listener);
+        std::fs::remove_file(&stale)?;
+        let with_stale = session
+            .call(
+                "list_instances",
+                serde_json::json!({
+                    "targets": [a_str, stale.to_string_lossy()],
+                    "all": true,
+                    "restrict_to_targets": true
+                }),
+            )
+            .await?;
+        assert_eq!(
+            with_stale["instances"].as_array().unwrap().len(),
+            1,
+            "{with_stale}"
+        );
+        assert_eq!(
+            with_stale["instances"][0]["aliases"],
+            serde_json::json!([]),
+            "{with_stale}"
+        );
+        assert_eq!(
+            accepts.load(Ordering::SeqCst),
+            0,
+            "still zero $NVIM connections"
+        );
+
+        // 4. Restricted with empty targets is rejected before discovery.
+        let empty_err = session
+            .call_raw(
+                "list_instances",
+                serde_json::json!({"targets": [], "restrict_to_targets": true}),
+            )
+            .await
+            .expect_err("restrict_to_targets with empty targets must fail");
+        assert!(empty_err.contains("non-empty targets"), "{empty_err}");
+        assert_eq!(accepts.load(Ordering::SeqCst), 0);
+
+        // 5. Default list (no restriction) still enumerates $NVIM env candidate
+        // and keeps additive targets behavior.
+        let default_list = session
+            .call("list_instances", serde_json::json!({"all": true}))
+            .await?;
+        let _ = default_list;
+        let wait_start = std::time::Instant::now();
+        while accepts.load(Ordering::SeqCst) == 0
+            && wait_start.elapsed() < std::time::Duration::from_secs(1)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(
+            accepts.load(Ordering::SeqCst) >= 1,
+            "default list should still probe $NVIM candidate"
+        );
+
+        session.close().await;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }
+    .await;
+
+    accept_task.abort();
+    let _ = nvim_a.0.kill();
+    let _ = nvim_a.0.wait();
+    let _ = nvim_other.0.kill();
+    let _ = nvim_other.0.wait();
+    result
+}

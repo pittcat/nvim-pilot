@@ -1322,18 +1322,41 @@ fn failure_signature(report: &RunReport, steps: &[ReduceStep]) -> Option<Value> 
                 "message": normalized_message,
             })
         }
-        StepStatus::Timeout => json!({
-            "kind": "timeout",
-            "checkpoint": step.id,
-            "step_kind": outcome.kind,
-            "category": normalized_message,
-        }),
-        StepStatus::Error => json!({
-            "kind": "exception",
-            "checkpoint": step.id,
-            "step_kind": outcome.kind,
-            "category": normalized_message,
-        }),
+        StepStatus::Timeout => {
+            let err_type = outcome
+                .result
+                .as_ref()
+                .and_then(|value| value.get("error_type"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("step_timeout");
+            json!({
+                "kind": "timeout",
+                "error_type": err_type,
+                "checkpoint": step.id,
+                "step_kind": outcome.kind,
+                "category": normalized_message,
+            })
+        }
+        StepStatus::Error => {
+            let err_type = outcome
+                .result
+                .as_ref()
+                .and_then(|value| value.get("error_type"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("step_error");
+            let kind = match err_type {
+                "syntax_error" => "syntax_error",
+                "return_value_not_encodable" => "encoding_error",
+                _ => "exception",
+            };
+            json!({
+                "kind": kind,
+                "error_type": err_type,
+                "checkpoint": step.id,
+                "step_kind": outcome.kind,
+                "category": normalized_message,
+            })
+        }
         StepStatus::Ok => return None,
     })
 }
@@ -4284,4 +4307,78 @@ impl NvimPilotServer {
 
 pub fn build_reduction_tool_router() -> ToolRouter<NvimPilotServer> {
     NvimPilotServer::reduction_tool_router()
+}
+
+#[cfg(test)]
+mod failure_kind_tests {
+    use super::*;
+    use crate::server::debug::replay::{StepOutcome, StepStatus};
+
+    fn step_for(status: StepStatus, error_type: &str) -> RunReport {
+        RunReport {
+            steps: vec![StepOutcome {
+                index: 0,
+                kind: "lua",
+                status,
+                message: Some("sample failure".to_string()),
+                result: Some(serde_json::json!({ "error_type": error_type })),
+                duration_ms: 1,
+                context: None,
+            }],
+            completed: false,
+            failed_index: Some(0),
+            messages: Vec::new(),
+            messages_meta: serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn failure_signatures_separate_assertion_timeout_syntax_runtime_and_encoding() {
+        let steps = vec![ReduceStep {
+            id: "s0".to_string(),
+            original_index: 0,
+            step: crate::server::debug::replay::Step::Open {
+                path: "x".to_string(),
+            },
+            locked: true,
+            removable: false,
+            group: None,
+            depends_on: Vec::new(),
+        }];
+        let r_assert = RunReport {
+            steps: vec![StepOutcome {
+                index: 0,
+                kind: "assert",
+                status: StepStatus::Failed,
+                message: Some("assertion failed".to_string()),
+                result: Some(serde_json::json!({ "expected": 2, "actual": 1 })),
+                duration_ms: 1,
+                context: None,
+            }],
+            completed: false,
+            failed_index: Some(0),
+            messages: Vec::new(),
+            messages_meta: serde_json::Value::Null,
+        };
+        let r_timeout = step_for(StepStatus::Timeout, "step_timeout");
+        let r_syntax = step_for(StepStatus::Error, "syntax_error");
+        let r_runtime = step_for(StepStatus::Error, "runtime_error");
+        let r_encoding = step_for(StepStatus::Error, "return_value_not_encodable");
+        let sigs: Vec<Value> = [&r_assert, &r_timeout, &r_syntax, &r_runtime, &r_encoding]
+            .iter()
+            .map(|r| failure_signature(r, &steps).unwrap())
+            .collect();
+        let kinds: std::collections::HashSet<&str> = sigs
+            .iter()
+            .filter_map(|s| s.get("kind").and_then(Value::as_str))
+            .collect();
+        assert_eq!(kinds.len(), 5, "signature kinds collapsed: {sigs:?}");
+        assert!(
+            sigs.iter()
+                .all(|s| s != &sigs[0] || s["kind"] == "assertion")
+        );
+        for pair in sigs.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+    }
 }

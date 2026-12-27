@@ -60,6 +60,16 @@ case "$mode" in
     sleep 20
     exit 0
     ;;
+  stderr_first)
+    /usr/bin/awk 'BEGIN { for (i = 0; i < 262144; i++) printf "eeeeeeee" }' >&2
+    printf '%s\n' '{"schema_version":"nvim-forge/v1","command":"templates","status":"ok","data":{"templates":[{"id":"basic"}]},"diagnostics":[],"error":null,"message":"ok"}'
+    exit 0
+    ;;
+  term_marker)
+    trap 'printf "%s\n" "NVIM_FORGE_INNER_CLEANUP:{\"pgid\":0,\"cleanup_confirmed\":true}" >&2; trap - TERM; kill -TERM $$' TERM
+    sleep 20
+    exit 0
+    ;;
   passthrough)
     IFS= read -r line
     printf 'ECHO:%s\n' "$line"
@@ -399,6 +409,68 @@ fn bridge_rejects_corrupt_oversized_protocol_mismatch_and_timeout_without_retry(
     assert!(stderr.contains("inspect"), "{stderr}");
     assert_eq!(count_lines(&sink.join("count")), 1);
     assert!(!tmp.path().join("never-written.nvim").exists());
+}
+
+#[test]
+fn bridge_drains_large_stderr_concurrently_and_reports_inner_timeout_cleanup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sink = tmp.path().join("sink");
+    fs::create_dir_all(&sink).unwrap();
+    setup_fake(tmp.path());
+
+    // stderr exceeds both pipe buffer and retention limit before stdout is
+    // written; also verify machine_timeout=None (env 0) still drains both pipes.
+    for timeout_ms in ["0", "10000"] {
+        let _ = fs::remove_file(sink.join("count"));
+        let output = run_pilot_fake(
+            tmp.path(),
+            &["templates", "--json"],
+            &[
+                ("FAKE_UV_MODE", "stderr_first"),
+                ("NVIM_PILOT_FORGE_TIMEOUT_MS", timeout_ms),
+            ],
+            &sink,
+        );
+        assert!(
+            output.status.success(),
+            "stderr_first failed with timeout_ms={timeout_ms}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(parsed["command"], "templates");
+        assert_eq!(count_lines(&sink.join("count")), 1);
+    }
+
+    // Bridge TERM on timeout triggers inner cleanup; inner marker on stderr is
+    // collected even though the original IO future timed out.
+    let output = run_pilot_fake(
+        tmp.path(),
+        &["templates", "--json"],
+        &[
+            ("FAKE_UV_MODE", "term_marker"),
+            ("NVIM_PILOT_FORGE_TIMEOUT_MS", "600"),
+        ],
+        &sink,
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("timeout"), "{stderr}");
+    assert!(
+        stderr.contains("inner cleanup reported=true"),
+        "inner cleanup marker was not captured: {stderr}"
+    );
+
+    let unreported = run_pilot_fake(
+        tmp.path(),
+        &["templates", "--json"],
+        &[
+            ("FAKE_UV_MODE", "timeout"),
+            ("NVIM_PILOT_FORGE_TIMEOUT_MS", "600"),
+        ],
+        &sink,
+    );
+    assert!(!unreported.status.success());
+    assert!(String::from_utf8_lossy(&unreported.stderr).contains("inner cleanup reported=false"));
 }
 
 #[test]

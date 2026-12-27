@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TextIO, cast
+from typing import Any, TextIO, cast
 
 from nvim_forge.adapters.base import CommandResult
 
@@ -70,8 +72,74 @@ def minimal_env(
     return env
 
 
-def _terminate_process_tree(proc: subprocess.Popen[str]) -> None:
-    """Kill the child and its descendants using platform-specific mechanisms."""
+INNER_CLEANUP_MARKER = "NVIM_FORGE_INNER_CLEANUP:"
+
+
+class _BridgeTermination(BaseException):
+    """SIGTERM from the outer bridge; run inner cleanup before exiting."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"signal {signum}")
+        self.signum = signum
+
+
+def _group_live_pids(pgid: int) -> list[int]:
+    """Non-zombie member PIDs of a dedicated child group; never group 0/1/self."""
+    if pgid <= 1 or pgid == os.getpgrp():
+        return []
+    if os.name == "nt":  # pragma: no cover - Windows uses taskkill
+        return []
+    try:
+        import shutil
+
+        ps_path = shutil.which("ps") or "/bin/ps"
+        out = subprocess.run(  # noqa: S603
+            [ps_path, "-axo", "pgid=,stat=,pid="],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(pgid, 0)
+            return [0]
+        return []
+    pids: list[int] = []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) < 3:
+            continue
+        try:
+            group = int(fields[0])
+            pid = int(fields[2])
+        except ValueError:
+            continue
+        if group == pgid and not fields[1].startswith("Z"):
+            pids.append(pid)
+    return pids
+
+
+def _safe_owned_pgid(pgid: int) -> bool:
+    return pgid > 1 and pgid != os.getpgrp()
+
+
+def _terminate_process_tree(
+    proc: subprocess.Popen[str],
+    *,
+    pgid: int | None = None,
+    grace: float = 1.0,
+) -> bool:
+    """Terminate the child's session group (TERM grace then KILL) and reap.
+
+    Returns True only when the process group has no live non-zombie members and
+    the direct child has been reaped. Uses the pgid captured at spawn time, never
+    a fresh os.getpgid on a possibly reaped PID.
+    """
+    target_pgid = pgid if pgid is not None else proc.pid
+    confirmed = False
     if os.name == "nt":  # pragma: no cover - exercised on Windows CI
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(  # noqa: S603
@@ -80,13 +148,44 @@ def _terminate_process_tree(proc: subprocess.Popen[str]) -> None:
                 timeout=10,
                 check=False,
             )
-    else:
+    elif _safe_owned_pgid(target_pgid):
         with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            os.killpg(target_pgid, signal.SIGTERM)
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            proc.poll()
+            if not _group_live_pids(target_pgid):
+                break
+            time.sleep(0.05)
+        if _group_live_pids(target_pgid):
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.killpg(target_pgid, signal.SIGKILL)
+            kill_deadline = time.monotonic() + grace
+            while time.monotonic() < kill_deadline:
+                proc.poll()
+                if not _group_live_pids(target_pgid):
+                    break
+                time.sleep(0.05)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+        confirmed = not _group_live_pids(target_pgid) and proc.returncode is not None
     with contextlib.suppress(OSError):
         proc.kill()
-    with contextlib.suppress(subprocess.TimeoutExpired):  # pragma: no cover - stubborn child
+    with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=5)
+    if os.name != "nt":
+        confirmed = confirmed and not _group_live_pids(target_pgid)
+    return confirmed and proc.returncode is not None
+
+
+def _emit_inner_cleanup(pgid: int | None, confirmed: bool, returncode: int) -> None:
+    line = INNER_CLEANUP_MARKER + json.dumps(
+        {"pgid": pgid, "cleanup_confirmed": confirmed, "returncode": returncode}
+    )
+    stderr_text = f"{line}\n"
+    with contextlib.suppress(OSError, ValueError):
+        sys.stderr.write(stderr_text)
+        sys.stderr.flush()
 
 
 class CommandRunner:
@@ -214,18 +313,49 @@ class CommandRunner:
             )
 
         timed_out = False
+        terminated_by_signal = False
+        cleanup_confirmed: bool | None = None
+        pgid = proc.pid if os.name != "nt" else None
+        previous_sigterm: Any | None = None
+        can_handle_sigterm = (
+            os.name != "nt" and threading.current_thread() is threading.main_thread()
+        )
+        if can_handle_sigterm:
+
+            def _on_sigterm(signum: int, _frame: object) -> None:
+                raise _BridgeTermination(signum)
+
+            previous_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
         try:
-            out, err = proc.communicate(input=stdin_text, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _terminate_process_tree(proc)
             try:
-                out, err = proc.communicate(timeout=5)
-            except (subprocess.TimeoutExpired, ValueError):  # pragma: no cover
-                out, err = None, None
-        except KeyboardInterrupt:
-            _terminate_process_tree(proc)
-            raise
+                out, err = proc.communicate(input=stdin_text, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                cleanup_confirmed = _terminate_process_tree(proc, pgid=pgid)
+                try:
+                    out, err = proc.communicate(timeout=5)
+                except (subprocess.TimeoutExpired, ValueError):  # pragma: no cover
+                    out, err = None, None
+            except _BridgeTermination:
+                terminated_by_signal = True
+                cleanup_confirmed = _terminate_process_tree(proc, pgid=pgid)
+                try:
+                    out, err = proc.communicate(timeout=5)
+                except (subprocess.TimeoutExpired, ValueError):  # pragma: no cover
+                    out, err = None, None
+            except KeyboardInterrupt:
+                _terminate_process_tree(proc, pgid=pgid)
+                raise
+        finally:
+            if previous_sigterm is not None:
+                signal.signal(signal.SIGTERM, previous_sigterm)
+        if terminated_by_signal:
+            returncode = proc.returncode if proc.returncode is not None else -15
+            _emit_inner_cleanup(pgid, bool(cleanup_confirmed), returncode)
+            if os.name != "nt":
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                os.kill(os.getpid(), signal.SIGTERM)
+            raise SystemExit(143)
         duration = time.monotonic() - started
         returncode = proc.returncode if proc.returncode is not None else -9
         stderr_text = err or "" if isinstance(err, str) else ""
@@ -241,4 +371,6 @@ class CommandRunner:
             timed_out=timed_out,
             duration_seconds=duration,
             failure_kind="timeout" if timed_out else None,
+            cleanup_confirmed=cleanup_confirmed,
+            pgid=pgid,
         )
