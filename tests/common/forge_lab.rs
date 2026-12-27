@@ -691,6 +691,7 @@ io.write(vim.json.encode({{ name = status.name, version = status.version, enable
 pub fn process_alive(pid: u32) -> bool {
     std::process::Command::new("kill")
         .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
         .status()
         .map(|s| s.success())
         .unwrap_or(false)

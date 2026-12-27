@@ -2038,7 +2038,7 @@ async fn j4_mcp_link_editor_interleaved_saves_mixed_batch_and_debounce_windows()
     // (1) Two saves inside debounce window (30ms) merge into ONE auto run -> A/A or final values.
     let within_a = lua_save_buffer_file(&dep_path, &j4_dep_source("A2"));
     let within_b = lua_save_buffer_file(&entry_path, &j4_entry_source(&ns, "A2", "JointA2", false));
-    let combo = format!("{within_a}\n{within_b}\nreturn true");
+    let combo = format!("{within_a}\n;\n{within_b}\nreturn true");
     cpc::lua_eval(&mut session, &id, &combo)
         .await
         .map_err(std::io::Error::other)?;
