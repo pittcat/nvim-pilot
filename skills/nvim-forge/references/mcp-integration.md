@@ -36,6 +36,7 @@ as installed.
 | `nvim-pilot` | core | Connect to verified Neovim instances, list tools and manage authorized interaction |
 | `nvim-plugin-dev` | core | Reproduce and verify a plugin fix in an isolated instance |
 | `nvim-debug` | core | Diagnose editor behavior, commands, keymaps and plugin state read-only |
+| `nvim-chaos-test` | optional | Explore plugin behavior with bounded chaos variants and convert failures to native regressions |
 | `nvim-context` | optional | Show live cursor, selection, unsaved content and marked locations |
 | `nvim-theme-dev` | optional | Inspect theme colors/highlights and check contrast in a sandbox |
 | `nvim-config-fix` | optional | Diagnose configuration read-only and suggest a sandbox-verified diff |
@@ -68,8 +69,9 @@ their limits.
 
 1. Read the project's `AGENTS.md` / `CLAUDE.md`, `.agents/rules/testing.md` and
    `.agents/rules/debugging.md`, and locate the applicable
-   `tests/scenarios/*.md` scenario when one exists (`tui`:
-   `tests/scenarios/panel.md`, `agent`: `tests/scenarios/stream.md`).
+   `tests/scenarios/*.md` scenario when one exists (all templates:
+   `tests/scenarios/chaos.md` with `chaos.json`; `tui` also
+   `tests/scenarios/panel.md`, `agent` also `tests/scenarios/stream.md`).
 2. If `.mcp.json` / `.codex/config.toml` and the upstream skills are present
    and the client has authorized the project and tool calls, use the installed
    `nvim-plugin-dev` skill for isolated reproduction and `nvim-debug` for

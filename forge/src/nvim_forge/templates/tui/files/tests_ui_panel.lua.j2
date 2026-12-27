@@ -101,4 +101,83 @@ T["panel screen reflects keys and matches the reference screenshot"] = function(
   expect.equality(third_text:find("Count: 1", 1, true), nil)
 end
 
+T["reopened panel shows reset count on the current screen"] = function()
+  local state = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(state.open, true)
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
+  local incremented = screen_text(child.get_screenshot())
+  expect.equality(incremented:find("Count: 1", 1, true) ~= nil, true)
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).is_open()"):format(namespace)) == false
+    end),
+    true
+  )
+  local closed_text = screen_text(child.get_screenshot())
+  expect.equality(closed_text:find("Count: 1", 1, true), nil)
+
+  local reopened = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(reopened.open, true)
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(reopened.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  local reopened_text = screen_text(child.get_screenshot())
+  expect.equality(reopened_text:find("Count: 0", 1, true) ~= nil, true)
+  expect.equality(reopened_text:find("Count: 1", 1, true), nil)
+  expect.equality(reopened_text:find("Parity: even", 1, true) ~= nil, true)
+end
+
+T["shrunk screen keeps count visible in the current frame"] = function()
+  local state = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(state.open, true)
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count:", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("+")
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      local lines = child.api.nvim_buf_get_lines(state.bufnr, 0, -1, false)
+      return table.concat(lines, "\n"):find("Count: 2", 1, true) ~= nil
+    end),
+    true
+  )
+  child.cmd("set lines=12 columns=50")
+  child.lua([[vim.api.nvim_exec_autocmds("VimResized", {})]])
+  local shrunk = screen_text(child.get_screenshot())
+  expect.equality(shrunk:find("Count: 2", 1, true) ~= nil, true)
+  expect.equality(shrunk:find("Parity: even", 1, true) ~= nil, true)
+  expect.equality(child.api.nvim_win_is_valid(state.winid), true)
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).is_open()"):format(namespace)) == false
+    end),
+    true
+  )
+end
+
 return T

@@ -411,7 +411,7 @@ def test_tui_mcp_sandbox_reproduce_fix_and_cleanup(tmp_path: Path) -> None:
         assert broken_data["status"] == "failed"
         assert broken_data["runner"] == "mini"
         assert broken_data["counts"]["fail"] >= 1
-        assert broken_data["counts"]["total"] == 7
+        assert broken_data["counts"]["total"] == 14
         assert broken_data["failure_names"]
         assert broken_data["exit_code"] != 0
         assert broken_data["timed_out"] is False
@@ -530,7 +530,7 @@ def test_tui_mcp_sandbox_reproduce_fix_and_cleanup(tmp_path: Path) -> None:
         fixed_data = fixed_tests.data
         assert fixed_data["status"] == "passed"
         assert fixed_data["complete"] is True
-        assert fixed_data["counts"]["pass"] == 7
+        assert fixed_data["counts"]["pass"] == 14
         assert fixed_data["counts"]["fail"] == 0
         assert fixed_data["failures"] == []
         assert fixed_data["exit_code"] == 0

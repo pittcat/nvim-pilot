@@ -9,6 +9,7 @@ from nvim_forge.scaffolding.manifest import list_templates, load_template
 from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.scaffolding.render import render_project
 from nvim_forge.workflows.scaffold import run_templates
+from tests.support.chaos_matrix import validate_chaos_files
 
 TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc", "cli"]
 SORTED_TEMPLATE_IDS = sorted(TEMPLATE_IDS)
@@ -95,10 +96,17 @@ def test_template_exposes_local_rules_and_expected_scenarios(template_id: str) -
 
     scenario_paths = sorted(path for path in files if path.startswith("tests/scenarios/"))
     if template_id == "tui":
-        assert scenario_paths == ["tests/scenarios/panel.md"]
-        assert names.command_name in files[scenario_paths[0]]
-        assert names.namespace in files[scenario_paths[0]]
+        assert scenario_paths == [
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+            "tests/scenarios/panel.md",
+        ]
+        assert names.command_name in files["tests/scenarios/panel.md"]
+        assert names.namespace in files["tests/scenarios/panel.md"]
+        assert names.command_name in files["tests/scenarios/chaos.md"]
+        assert names.namespace in files["tests/scenarios/chaos.md"]
         assert names.command_name in files["AGENTS.md"]
+        assert validate_chaos_files("tui", files) == []
     elif template_id == "agent":
         assert scenario_paths == ["tests/scenarios/stream.md"]
         assert names.command_name in files[scenario_paths[0]]
@@ -110,8 +118,8 @@ def test_template_exposes_local_rules_and_expected_scenarios(template_id: str) -
         assert "tests/scenarios/" not in files["CLAUDE.md"]
 
     for path in scenario_paths:
-        assert path.endswith(".md")
-        assert not path.startswith(("tests/unit/", "tests/integration/", "tests/ui/"))
+        if path.endswith(".md"):
+            assert not path.startswith(("tests/unit/", "tests/integration/", "tests/ui/"))
         assert path not in files["scripts/test.lua"]
     assert "tests/scenarios" not in files["scripts/test.lua"]
     assert "interactive-testing.md" not in files["AGENTS.md"]
@@ -305,3 +313,18 @@ def test_templates_package_verify_scripts_and_manager_guides(template_id: str) -
         assert 'name = "health"' in feature
         assert 'cmd = "' in readme
         assert 'main = "' in readme
+
+
+def test_chaos_criteria_report_deleted_assertion_as_coverage_gap() -> None:
+    manifest = load_template("tui")
+    rendered = render_project(manifest, normalize_names("coverage-gap.nvim"))
+    files = {item.path: item.content for item in rendered.files}
+    assert validate_chaos_files("tui", files) == []
+
+    opened = dict(files)
+    broken_case = "reopen resets default count and reapplies configured initial count"
+    opened["tests/integration/test_panel.lua"] = files["tests/integration/test_panel.lua"].replace(
+        f'T["{broken_case}"] = function()', f'T["removed-{broken_case}"] = function()'
+    )
+    problems = validate_chaos_files("tui", opened)
+    assert any(broken_case in problem for problem in problems), problems

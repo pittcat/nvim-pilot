@@ -222,6 +222,11 @@
       "role": "engineering"
     },
     {
+      "source": "files/tests_support_barrier_transport.lua.j2",
+      "output": "tests/support/barrier_transport.lua",
+      "role": "engineering"
+    },
+    {
       "source": "files/scripts_verify_feature.lua.j2",
       "output": "scripts/verify/feature.lua",
       "role": "engineering"

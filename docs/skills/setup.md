@@ -18,13 +18,13 @@ path. `nvim-pilot skills install --help` explains file operations.
 
 ## 1. Install the skills
 
-The binary contains all eleven skills, including the global-only
+The binary contains all twelve skills, including the global-only
 `nvim-forge` workflow skill. Listing, previewing and installing do not need
-the source tree or the network. Generated projects only receive the ten
+the source tree or the network. Generated projects only receive the eleven
 project-level skills; `nvim-forge` stays in the global directory.
 
 ```bash
-# List the eleven entries and their purpose
+# List the twelve entries and their purpose
 nvim-pilot skills list
 
 # Install everything for Codex
@@ -37,11 +37,13 @@ nvim-pilot skills install nvim-debug --dir "$HOME/.claude/skills" --dry-run
 Remove `--dry-run` to write. Each entry is installed as
 `DIR/<name>/SKILL.md` plus its bundled auxiliary files (`references/`,
 `templates/` for `nvim-plugin-dev`, and `lint_rules.py` / `templates.json`
-for the two Lua skills). Omit the names to install all eleven. Installing
+for the two Lua skills). Omit the names to install all twelve. Installing
 `nvim-plugin-dev` alone provides the main guide, its ten references (the
 shared safety/debug/UI references plus `exploration.md`, `ui-testing.md`,
 `mini-test.md` and `regression.md`) and four templates (`minimal_init.lua`,
-`test_plugin.lua`, `test_ui.lua` and `run_regression.lua`). All of it is
+`test_plugin.lua`, `test_ui.lua` and `run_regression.lua`). `nvim-chaos-test`
+adds its capability, seven-layer, template, evidence and regression
+references plus the shared safety/operation/UI references. All of it is
 embedded in the binary and needs neither the source tree nor Neovim.
 
 The skill is documentation plus templates. It does not bundle mini.test or

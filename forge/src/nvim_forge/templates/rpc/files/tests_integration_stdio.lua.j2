@@ -143,9 +143,6 @@ T["timeout and cancellation with slow server method"] = function()
         cancel_done = true
       end,
     })
-    vim.wait(25, function()
-      return false
-    end)
     expect.equality(client:cancel(id, "test cancel"), true)
     expect.equality(
       wait_until(function()
@@ -154,12 +151,14 @@ T["timeout and cancellation with slow server method"] = function()
       true
     )
     expect.equality(cancel_err.code, ERRORS.CANCELLED)
-    -- Wait for the server to finish the slow call before shutdown.
-    vim.wait(450, function()
-      return false
-    end)
     local _, shutdown_err = client:shutdown()
     expect.equality(shutdown_err, nil)
+    expect.equality(
+      wait_until(function()
+        return #client:late_responses() >= 2
+      end, 1500),
+      true
+    )
   end)
   close_if_needed(client)
   if not ok then
@@ -179,6 +178,195 @@ T["malformed server frame is reported and request still resolves"] = function()
     expect.equality(shutdown_err, nil)
   end)
   close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["out of order, duplicate and split responses match request ids"] = function()
+  local client = start_client(2000)
+  local ok, test_err = pcall(function()
+    local results = {}
+    local call_order = {}
+    local id_defer, id_echo, id_flush
+    id_defer = client:request("defer", { label = "first" }, function(err, result)
+      call_order[#call_order + 1] = "defer"
+      results.defer = { err = err, result = result }
+    end)
+    id_echo = client:request("echo", { label = "second" }, function(err, result)
+      call_order[#call_order + 1] = "echo"
+      results.echo = { err = err, result = result }
+    end)
+    id_flush = client:request("flush", nil, function(err, result)
+      call_order[#call_order + 1] = "flush"
+      results.flush = { err = err, result = result }
+    end)
+    expect.equality(id_defer ~= id_echo and id_echo ~= id_flush, true)
+    expect.equality(
+      wait_until(function()
+        return results.defer ~= nil and results.echo ~= nil and results.flush ~= nil
+      end, 2000),
+      true
+    )
+    expect.equality(results.defer.err, nil)
+    expect.equality(results.echo.err, nil)
+    expect.equality(results.flush.err, nil)
+    expect.equality(results.defer.result.label, "first")
+    expect.equality(results.echo.result.label, "second")
+    expect.equality(results.flush.result.flushed, 1)
+    expect.equality(call_order[1], "echo")
+    expect.equality(call_order[2], "defer")
+    expect.equality(call_order[3], "flush")
+
+    local duplicate_calls = 0
+    local duplicate_done = false
+    local duplicate_result = nil
+    client:request("duplicate", { value = 7 }, function(dup_err, dup_result)
+      duplicate_calls = duplicate_calls + 1
+      duplicate_done = dup_err == nil
+      duplicate_result = dup_result
+    end)
+    expect.equality(
+      wait_until(function()
+        return duplicate_done
+      end, 1500),
+      true
+    )
+    expect.equality(duplicate_calls, 1)
+    expect.equality(duplicate_result.value, 7)
+    expect.equality(
+      wait_until(function()
+        return #client:late_responses() >= 1
+      end, 1500),
+      true
+    )
+
+    local split_done = false
+    local split_err, split_result = nil, nil
+    client:request("split", { text = "中文-split", n = 3 }, function(err, result)
+      split_err = err
+      split_result = result
+      split_done = true
+    end)
+    expect.equality(
+      wait_until(function()
+        return split_done
+      end, 2000),
+      true
+    )
+    expect.equality(split_err, nil)
+    expect.equality(split_result.text, "中文-split")
+    expect.equality(split_result.n, 3)
+
+    local _, shutdown_err = client:shutdown()
+    expect.equality(shutdown_err, nil)
+  end)
+  close_if_needed(client)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["shutdown releases resources and a new client serves requests"] = function()
+  local client = start_client(1000)
+  local second = nil
+  local ok, test_err = pcall(function()
+    local echoed, echo_err = client:request_sync("echo", { round = 1 }, 1000)
+    expect.equality(echo_err, nil)
+    expect.equality(echoed.round, 1)
+    local pid = client:pid()
+    expect.equality(type(pid), "number")
+    local _, shutdown_err = client:shutdown()
+    expect.equality(shutdown_err, nil)
+    expect.equality(
+      wait_until(function()
+        return client:is_exited()
+      end, 1500),
+      true
+    )
+    expect.equality(
+      wait_until(function()
+        return vim.uv.kill(pid, 0) == nil
+      end, 1500),
+      true
+    )
+    expect.equality(next(client._pending) == nil, true)
+    expect.equality(client._transport:pipes_closed(), true)
+    client:close()
+    expect.equality(client:is_closed(), true)
+
+    second = start_client(1000)
+    local echoed_again, second_err = second:request_sync("echo", { round = 2 }, 1000)
+    expect.equality(second_err, nil)
+    expect.equality(echoed_again.round, 2)
+    local second_pid = second:pid()
+    local _, second_shutdown = second:shutdown()
+    expect.equality(second_shutdown, nil)
+    expect.equality(
+      wait_until(function()
+        return second:is_exited() and vim.uv.kill(second_pid, 0) == nil
+      end, 1500),
+      true
+    )
+    second:close()
+  end)
+  close_if_needed(client)
+  close_if_needed(second)
+  if not ok then
+    error(test_err, 0)
+  end
+end
+
+T["early server exit resolves pending requests and a new client recovers"] = function()
+  local client = start_client(1000)
+  local second = nil
+  local ok, test_err = pcall(function()
+    local done = false
+    local got_err = nil
+    local got_result = "unset"
+    local id = client:request("crash", nil, function(err, result)
+      got_err = err
+      got_result = result
+      done = true
+    end)
+    expect.equality(type(id), "number")
+    expect.equality(
+      wait_until(function()
+        return done
+      end, 1500),
+      true
+    )
+    expect.equality(got_result, nil)
+    expect.equality(got_err ~= nil, true)
+    expect.equality(got_err.code, ERRORS.TRANSPORT)
+    expect.equality(got_err.message:find("transport exited", 1, true) ~= nil, true)
+    expect.equality(
+      wait_until(function()
+        return client:is_exited()
+      end, 1500),
+      true
+    )
+    local pid = client:pid()
+    client:close()
+    expect.equality(next(client._pending) == nil, true)
+    expect.equality(client._transport:pipes_closed(), true)
+    expect.equality(
+      wait_until(function()
+        return vim.uv.kill(pid, 0) == nil
+      end, 1500),
+      true
+    )
+
+    second = start_client(1000)
+    local echoed, second_err = second:request_sync("echo", { after = "crash" }, 1000)
+    expect.equality(second_err, nil)
+    expect.equality(echoed.after, "crash")
+    local _, second_shutdown = second:shutdown()
+    expect.equality(second_shutdown, nil)
+    second:close()
+  end)
+  close_if_needed(client)
+  close_if_needed(second)
   if not ok then
     error(test_err, 0)
   end

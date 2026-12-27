@@ -35,6 +35,7 @@ OPTIONAL_SKILLS: tuple[str, ...] = (
     "nvim-performance",
     "generate-safe-nvim-lua",
     "rewrite-unsafe-nvim-lua",
+    "nvim-chaos-test",
 )
 KNOWN_SKILLS: tuple[str, ...] = (
     "nvim-pilot",
@@ -47,6 +48,7 @@ KNOWN_SKILLS: tuple[str, ...] = (
     "nvim-performance",
     "generate-safe-nvim-lua",
     "rewrite-unsafe-nvim-lua",
+    "nvim-chaos-test",
 )
 # Skills that belong only to the global user-level skill directory and must not
 # be copied into generated projects. `nvim-forge` is bundled with nvim-pilot
@@ -63,6 +65,7 @@ SKILL_PURPOSES: dict[str, str] = {
     "nvim-performance": "measure startup, callback and Lua cost and narrow plugin conflicts",
     "generate-safe-nvim-lua": "generate conservative template-first Lua for execution probes",
     "rewrite-unsafe-nvim-lua": "rewrite unsafe or deprecated Neovim Lua into safe templates",
+    "nvim-chaos-test": "explore plugin behavior with bounded chaos variants and native regressions",
 }
 # Backwards-compatible alias: the full routing catalog known to Forge.
 EXPECTED_SKILLS = KNOWN_SKILLS

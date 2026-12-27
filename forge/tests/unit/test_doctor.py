@@ -122,7 +122,7 @@ def test_doctor_success_with_fake_native_tools_and_missing_optional(tmp_path: Pa
     # optional tools are not on PATH -> missing but do not fail the command
     assert result.data["optional_tools"]["stylua"]["status"] == "missing"
     assert result.data["nvim_pilot"]["status"] == "ok"
-    assert len(result.data["nvim_pilot"]["skills"]) == 10
+    assert len(result.data["nvim_pilot"]["skills"]) == 11
     assert result.data["project"]["detected"] is False
     assert result.exit_code == 0
 

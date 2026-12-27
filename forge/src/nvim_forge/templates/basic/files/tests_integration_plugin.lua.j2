@@ -73,6 +73,127 @@ T["setup validates options and is idempotent"] = function()
   expect.equality(merged.snapshot.name, project_name)
 end
 
+T["valid setup then invalid options keeps config and notification prefix"] = function()
+  local result = child.lua_get(([[
+    (function()
+      local plugin = require(%q)
+      _G.__forge_notifications = {}
+      local original_notify = vim.notify
+      vim.notify = function(message, level)
+        table.insert(_G.__forge_notifications, { message = message, level = level })
+      end
+      plugin.setup({ prefix = "safe-prefix", enabled = true })
+      local ok_type, err_type = pcall(plugin.setup, { prefix = 42 })
+      local ok_unknown, err_unknown = pcall(plugin.setup, { unknown_option = true })
+      local status = plugin.status()
+      local ok_cmd, cmd_err = pcall(vim.cmd, %q)
+      vim.notify = original_notify
+      return {
+        ok_type = ok_type,
+        err_type = tostring(err_type),
+        ok_unknown = ok_unknown,
+        err_unknown = tostring(err_unknown),
+        prefix = status.config.prefix,
+        enabled = status.config.enabled,
+        ok_cmd = ok_cmd,
+        cmd_err = tostring(cmd_err),
+        notifications = _G.__forge_notifications,
+      }
+    end)()
+  ]]):format(namespace, command_name))
+  expect.equality(result.ok_type, false)
+  expect.equality(result.err_type:find("must be string", 1, true) ~= nil, true)
+  expect.equality(result.ok_unknown, false)
+  expect.equality(result.err_unknown:find("unknown option", 1, true) ~= nil, true)
+  expect.equality(result.prefix, "safe-prefix")
+  expect.equality(result.enabled, true)
+  expect.equality(result.ok_cmd, true)
+  expect.equality(#result.notifications, 1)
+  expect.equality(result.notifications[1].message:find("prefix: safe-prefix", 1, true) ~= nil, true)
+end)
+
+T["status configuration copy cannot mutate the actual config"] = function()
+  local result = child.lua_get(([[
+    (function()
+      local plugin = require(%q)
+      plugin.setup({ prefix = "copy-safe", enabled = true })
+      local snapshot = plugin.status()
+      local expect_mutation = type(snapshot.config) == "table"
+      if expect_mutation then
+        snapshot.config.prefix = "mutated"
+        snapshot.config.enabled = false
+      end
+      local actual = plugin.status()
+      return {
+        is_table = expect_mutation,
+        prefix = actual.config.prefix,
+        enabled = actual.config.enabled,
+      }
+    end)()
+  ]]):format(namespace))
+  expect.equality(result.is_table, true)
+  expect.equality(result.prefix, "copy-safe")
+  expect.equality(result.enabled, true)
+end)
+
+T["consecutive commands notify once each and reload keeps one command"] = function()
+  local result = child.lua_get(([[
+    (function()
+      local ns = %q
+      local cmd = %q
+      local notifications = {}
+      local original_notify = vim.notify
+      vim.notify = function(message, level)
+        notifications[#notifications + 1] = { message = message, level = level }
+      end
+      local autocmds_before = #vim.api.nvim_get_autocmds({})
+      local ok, err = pcall(function()
+        local plugin = require(ns)
+        plugin.setup({ prefix = "reload-prefix", enabled = true })
+        vim.cmd(cmd)
+        vim.cmd(cmd)
+        vim.cmd(cmd)
+        package.loaded[ns] = nil
+        package.loaded[ns .. ".config"] = nil
+        vim.cmd(cmd)
+        vim.api.nvim_del_user_command(cmd)
+        vim.g["loaded_" .. ns] = nil
+        dofile("plugin/" .. ns .. ".lua")
+        vim.cmd(cmd)
+      end)
+      vim.notify = original_notify
+      local commands = 0
+      for name in pairs(vim.api.nvim_get_commands({})) do
+        if name == cmd then
+          commands = commands + 1
+        end
+      end
+      local messages = {}
+      for index, item in ipairs(notifications) do
+        messages[index] = item.message
+      end
+      return {
+        ok = ok,
+        err = tostring(err),
+        commands = commands,
+        count = #notifications,
+        messages = messages,
+        autocmds_before = autocmds_before,
+        autocmds_after = #vim.api.nvim_get_autocmds({}),
+      }
+    end)()
+  ]]):format(namespace, command_name))
+  expect.equality(result.ok, true)
+  expect.equality(result.commands, 1)
+  expect.equality(result.count, 5)
+  for index = 1, 3 do
+    expect.equality(result.messages[index]:find("prefix: reload-prefix", 1, true) ~= nil, true)
+  end
+  expect.equality(result.messages[4]:find("prefix: " .. namespace, 1, true) ~= nil, true)
+  expect.equality(result.messages[5]:find("prefix: " .. namespace, 1, true) ~= nil, true)
+  expect.equality(result.autocmds_after, result.autocmds_before)
+end)
+
 T["checkhealth reports module and runtime status without errors"] = function()
   child.cmd("checkhealth " .. namespace)
   local lines = child.api.nvim_buf_get_lines(0, 0, -1, false)

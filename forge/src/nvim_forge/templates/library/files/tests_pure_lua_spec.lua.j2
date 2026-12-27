@@ -59,14 +59,60 @@ check_equal(library.clamp(7, -2, 2), 2, "clamp max")
 check_error(function()
   library.clamp(5, 2, 1)
 end, "must not exceed", "clamp invalid range")
+check_error(function()
+  library.clamp(0 / 0, 0, 1)
+end, "finite number", "clamp rejects NaN")
+check_error(function()
+  library.clamp(1 / 0, 0, 1)
+end, "finite number", "clamp rejects infinity")
+check_error(function()
+  library.clamp(-1 / 0, 0, 1)
+end, "finite number", "clamp rejects negative infinity")
 
-local chunks = library.chunk({ "a", "b", "c" }, 2)
-check_equal(#chunks, 2, "chunk count")
-check_equal(#chunks[2], 1, "chunk tail size")
-check_equal(chunks[2][1], "c", "chunk tail value")
+check_equal(library.normalize_text(""), "", "normalize empty")
+check_equal(library.normalize_text("   "), "", "normalize whitespace only")
+check_equal(library.normalize_text("a", { trim = false }), "a", "normalize boundary trim=false")
+
+local empty_chunks = library.chunk({}, 2)
+check_equal(#empty_chunks, 0, "chunk empty table")
+
+local input = { "a", "b", "c", "d", "e" }
+local snapshot = { "a", "b", "c", "d", "e" }
+local chunks = library.chunk(input, 2)
+check_equal(#chunks, 3, "chunk count five items")
+check_equal(#chunks[2], 2, "chunk middle size")
+check_equal(#chunks[3], 1, "chunk tail size")
+check_equal(chunks[3][1], "e", "chunk tail value")
+check_equal(chunks[1][1], "a", "chunk first value")
+check_equal(#input, 5, "chunk input length unchanged")
+local unchanged = true
+for index = 1, 5 do
+  if input[index] ~= snapshot[index] then
+    unchanged = false
+  end
+end
+check(unchanged, "chunk input items unchanged")
+chunks[1][1] = "mutated"
+check_equal(input[1], "a", "chunk result independent from input")
+local rejoined = {}
+for _, group in ipairs(library.chunk(input, 2)) do
+  for _, item in ipairs(group) do
+    rejoined[#rejoined + 1] = item
+  end
+end
+check_equal(#rejoined, 5, "chunk split-rejoin count")
+check_equal(rejoined[5], "e", "chunk split-rejoin tail preserved")
+check_equal(
+  library.chunk({ 1, 2, 3, 4, 5 }, 2),
+  library.chunk({ 1, 2, 3, 4, 5 }, 2),
+  "chunk repeated calls equal"
+)
 check_error(function()
   library.chunk({ 1 }, 0)
 end, "positive integer", "chunk rejects size 0")
+check_error(function()
+  library.chunk({ a = 1 }, 1)
+end, "must be an array", "chunk rejects map table")
 
 if #failures > 0 then
   for _, message in ipairs(failures) do

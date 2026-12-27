@@ -1,0 +1,117 @@
+-- Test-only controllable local transport with explicit event barriers.
+-- Tests release each event at a deterministic point; no wall-clock sleeps are
+-- used to guess async arrival order. Fault modes are predefined local test
+-- modes; production plugin code and configuration never expose them.
+local M = {}
+
+local FAULT_MODES = {
+  none = true,
+  late_after_cancel = true,
+  duplicate_done = true,
+}
+
+function M.new(opts)
+  opts = opts or {}
+  local fault_mode = opts.fault_mode or "none"
+  if not FAULT_MODES[fault_mode] then
+    error("barrier_transport: unknown fault_mode " .. tostring(fault_mode), 3)
+  end
+  local state = {
+    started = 0,
+    cancelled = 0,
+    closed = 0,
+    delivered = 0,
+    prompts = {},
+    events = {},
+    finished = false,
+    emit = nil,
+  }
+  local transport = { fault_mode = fault_mode, state = state }
+
+  function transport:start(prompt, emit)
+    state.started = state.started + 1
+    state.prompts[#state.prompts + 1] = prompt
+    state.emit = emit
+  end
+
+  local function is_terminal(kind)
+    return kind == "done" or kind == "error" or kind == "cancelled"
+  end
+
+  function transport:deliver(event)
+    if type(event) ~= "table" or type(event.type) ~= "string" then
+      error("barrier_transport: event must be a table with string type", 3)
+    end
+    if not state.emit then
+      return false
+    end
+    local closed = state.cancelled > 0 or state.closed > 0
+    if closed and fault_mode ~= "late_after_cancel" then
+      return false
+    end
+    if state.finished and is_terminal(event.type) then
+      if not (fault_mode == "duplicate_done" and event.type == "done") then
+        return false
+      end
+    end
+    if not state.finished and is_terminal(event.type) then
+      state.finished = true
+    end
+    state.delivered = state.delivered + 1
+    state.events[#state.events + 1] = vim.deepcopy(event)
+    state.emit(vim.deepcopy(event))
+    return true
+  end
+
+  function transport:chunk(text)
+    return self:deliver({ type = "chunk", text = text })
+  end
+
+  function transport:done()
+    return self:deliver({ type = "done" })
+  end
+
+  function transport:error_event(message, code)
+    return self:deliver({
+      type = "error",
+      message = message or "controlled transport failure",
+      code = code or "controlled_error",
+    })
+  end
+
+  function transport:cancelled_event(reason)
+    return self:deliver({ type = "cancelled", reason = reason or "cancelled" })
+  end
+
+  function transport:cancel()
+    state.cancelled = state.cancelled + 1
+  end
+
+  function transport:close()
+    state.closed = state.closed + 1
+  end
+
+  function transport:stats()
+    return {
+      fault_mode = fault_mode,
+      started = state.started,
+      cancelled = state.cancelled,
+      closed = state.closed,
+      delivered = state.delivered,
+      prompts = vim.deepcopy(state.prompts),
+      events = vim.deepcopy(state.events),
+      finished = state.finished,
+    }
+  end
+
+  return transport
+end
+
+--- Bounded wait until a barrier condition holds; returns false on timeout.
+function M.wait_until(condition, timeout_ms)
+  return vim.wait(timeout_ms or 1000, condition, 5)
+end
+
+M.FAULT_MODES = FAULT_MODES
+
+return M

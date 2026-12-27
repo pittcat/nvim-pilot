@@ -56,6 +56,7 @@ local function create_stdio_transport(argv, handlers)
     exit_signal = nil,
     handle = nil,
     stderr_text = "",
+    pipes_closed = false,
   }
   local args = {}
   for index = 2, #argv do
@@ -125,19 +126,15 @@ local function create_stdio_transport(argv, handlers)
       return
     end
     state.closed = true
-    pcall(function()
-      stdout:read_stop()
-    end)
-    pcall(function()
-      stderr:read_stop()
-    end)
-    pcall(function()
-      stdin:shutdown(function()
-        pcall(function()
-          stdin:close()
-        end)
+    for _, pipe in ipairs({ stdout, stderr, stdin }) do
+      pcall(function()
+        pipe:read_stop()
       end)
-    end)
+      pcall(function()
+        pipe:close()
+      end)
+    end
+    state.pipes_closed = true
     if state.handle and not state.exited then
       pcall(function()
         state.handle:kill("sigterm")
@@ -155,6 +152,9 @@ local function create_stdio_transport(argv, handlers)
   end
   function transport:pid()
     return state.pid
+  end
+  function transport:pipes_closed()
+    return state.pipes_closed
   end
   return transport
 end

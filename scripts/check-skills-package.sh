@@ -30,6 +30,12 @@ expected=(
   "skills/nvim-config-fix/SKILL.md"
   "skills/nvim-lsp-debug/SKILL.md"
   "skills/nvim-performance/SKILL.md"
+  "skills/nvim-chaos-test/SKILL.md"
+  "skills/nvim-chaos-test/references/capabilities.md"
+  "skills/nvim-chaos-test/references/seven-layers.md"
+  "skills/nvim-chaos-test/references/templates.md"
+  "skills/nvim-chaos-test/references/evidence.md"
+  "skills/nvim-chaos-test/references/regression.md"
   "skills/nvim-forge/SKILL.md"
   "skills/nvim-forge/references/cli.md"
   "skills/nvim-forge/references/mcp-integration.md"
@@ -63,6 +69,7 @@ names=(
   nvim-performance
   generate-safe-nvim-lua
   rewrite-unsafe-nvim-lua
+  nvim-chaos-test
   nvim-forge
 )
 
@@ -116,7 +123,7 @@ check_binary() {
     esac
 
     "$bin" skills list >list.txt
-    test "$(wc -l <list.txt)" -eq 11
+    test "$(wc -l <list.txt)" -eq 12
     for name in "${names[@]}"; do
       grep -q "^${name}	" list.txt
     done

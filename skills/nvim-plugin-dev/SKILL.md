@@ -18,6 +18,12 @@ acting. For open-ended discovery and anomaly minimization read
 breakpoint evidence read `references/live-debug.md` and
 `references/lua-runtime-debug.md`.
 
+For exploratory chaos testing ("对这个插件做 Chaos 测试"), or when the task is
+to choose abnormal inputs, lifecycle/protocol/error interference and convert
+findings into native regressions, use the companion `nvim-chaos-test` skill
+when installed; this skill still owns the concrete sandbox experiment,
+authorization, observation and cleanup steps described below.
+
 For a project managed through `nvim-pilot.toml` (embedded Cockpit hot reload),
 read `references/managed-development.md` before starting: it defines trigger
 selection (agent batches vs editor BufWritePost), the `project` plan/apply and

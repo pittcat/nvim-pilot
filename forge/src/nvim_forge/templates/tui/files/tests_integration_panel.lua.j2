@@ -109,9 +109,22 @@ T["open, key-driven updates, close and cleanup"] = function()
   expect.equality(child.lua_get("#vim.api.nvim_get_keymap('n')"), global_keymaps_before)
 end
 
+local function augroup_autocmd_count(group)
+  return child.lua_get(([[
+    (function()
+      local ok, list = pcall(vim.api.nvim_get_autocmds, { group = %q })
+      if not ok then
+        return 0
+      end
+      return #list
+    end)()
+  ]]):format(group))
+end
+
 T["external window close triggers cleanup and reopen works"] = function()
   local global_keymaps_before = child.lua_get("#vim.api.nvim_get_keymap('n')")
   local buffers_before = child.lua_get("#vim.api.nvim_list_bufs()")
+  local windows_before = child.lua_get("#vim.api.nvim_list_wins()")
   for _ = 1, 3 do
     local state = child.lua_get(("require(%q).open()"):format(namespace))
     expect.equality(state.open, true)
@@ -124,9 +137,283 @@ T["external window close triggers cleanup and reopen works"] = function()
       true
     )
     expect.equality(child.api.nvim_buf_is_valid(state.bufnr), false)
+    expect.equality(child.lua_get("#vim.api.nvim_list_wins()"), windows_before)
+    expect.equality(augroup_autocmd_count(namespace .. "_tui"), 0)
   end
   expect.equality(child.lua_get("#vim.api.nvim_get_keymap('n')"), global_keymaps_before)
   expect.equality(child.lua_get("#vim.api.nvim_list_bufs()"), buffers_before)
+  expect.equality(child.lua_get("#vim.api.nvim_list_wins()"), windows_before)
+end
+
+T["reopen resets default count and reapplies configured initial count"] = function()
+  child.lua_get(("require(%q).setup({ initial_count = 0 })"):format(namespace))
+  local first = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(
+    wait_for(function()
+      return buffer_text(first.bufnr):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 1
+        and buffer_text(first.bufnr):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("<CR>")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 2
+        and buffer_text(first.bufnr):find("Count: 2", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+  expect.equality(child.api.nvim_win_is_valid(first.winid), false)
+
+  local reopened = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(reopened.open, true)
+  expect.equality(
+    wait_for(function()
+      local text = buffer_text(reopened.bufnr)
+      return text:find("Count: 0", 1, true) ~= nil and text:find("Parity: even", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).status().count"):format(namespace)), 0)
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+
+  child.lua_get(("require(%q).setup({ initial_count = 3 })"):format(namespace))
+  local configured = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(
+    wait_for(function()
+      return buffer_text(configured.bufnr):find("Count: 3", 1, true) ~= nil
+        and buffer_text(configured.bufnr):find("Parity: odd", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 4
+        and buffer_text(configured.bufnr):find("Count: 4", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+  local configured_reopen = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(
+    wait_for(function()
+      return buffer_text(configured_reopen.bufnr):find("Count: 3", 1, true) ~= nil
+        and buffer_text(configured_reopen.bufnr):find("Parity: odd", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+end
+
+T["resize keeps count visible and panel within screen bounds"] = function()
+  child.lua_get(("require(%q).setup({ initial_count = 0 })"):format(namespace))
+  local state = child.lua_get(("require(%q).open()"):format(namespace))
+  child.type_keys("+")
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      return buffer_text(state.bufnr):find("Count: 2", 1, true) ~= nil
+        and buffer_text(state.bufnr):find("Parity: even", 1, true) ~= nil
+    end),
+    true
+  )
+  local resized = child.lua_get(([[
+    (function()
+      vim.o.columns = 50
+      vim.o.lines = 12
+      vim.api.nvim_exec_autocmds("VimResized", {})
+      local cfg = vim.api.nvim_win_get_config(%d)
+      return {
+        columns = vim.o.columns,
+        lines = vim.o.lines,
+        width = cfg.width,
+        height = cfg.height,
+        row = cfg.row,
+        col = cfg.col,
+        valid = vim.api.nvim_win_is_valid(%d),
+      }
+    end)()
+  ]]):format(state.winid, state.winid))
+  expect.equality(resized.valid, true)
+  expect.equality(resized.width <= resized.columns, true)
+  expect.equality(resized.height <= resized.lines, true)
+  expect.equality(resized.col >= 0 and resized.col + resized.width <= resized.columns, true)
+  expect.equality(resized.row >= 0 and resized.row + resized.height <= resized.lines, true)
+  local text = buffer_text(state.bufnr)
+  expect.equality(text:find("Count: 2", 1, true) ~= nil, true)
+  expect.equality(text:find("Parity: even", 1, true) ~= nil, true)
+  expect.equality(child.lua_get(("require(%q).status().count"):format(namespace)), 2)
+  child.type_keys("-")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 1
+        and buffer_text(state.bufnr):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+end
+
+T["close restores focus, cursor and input to the source window"] = function()
+  local setup = child.lua_get(([[
+    (function()
+      local ns = %q
+      local source_buf = vim.api.nvim_get_current_buf()
+      vim.api.nvim_buf_set_lines(source_buf, 0, -1, false, { "source-line-one", "source-line-two" })
+      local source_win = vim.api.nvim_get_current_win()
+      vim.api.nvim_win_set_cursor(source_win, { 2, 3 })
+      local other_buf = vim.api.nvim_create_buf(true, false)
+      vim.api.nvim_buf_set_lines(other_buf, 0, -1, false, { "OTHER-SENTINEL" })
+      vim.cmd("vsplit")
+      local other_win = vim.api.nvim_get_current_win()
+      vim.api.nvim_win_set_buf(other_win, other_buf)
+      vim.api.nvim_set_current_win(source_win)
+      local plugin = require(ns)
+      plugin.setup({ initial_count = 0 })
+      local panel = plugin.open()
+      return {
+        source_win = source_win,
+        source_buf = source_buf,
+        other_win = other_win,
+        other_buf = other_buf,
+        cursor = vim.api.nvim_win_get_cursor(source_win),
+        windows_after_open = #vim.api.nvim_list_wins(),
+        panel_buf = panel.bufnr,
+        panel_win = panel.winid,
+      }
+    end)()
+  ]]):format(namespace))
+  expect.equality(child.api.nvim_win_is_valid(setup.panel_win), true)
+  expect.equality(
+    wait_for(function()
+      return buffer_text(setup.panel_buf):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      local current = child.lua_get("vim.api.nvim_get_current_win()")
+      return child.lua_get(("require(%q).is_open()"):format(namespace)) == false
+        and current == setup.source_win
+    end),
+    true
+  )
+  expect.equality(child.api.nvim_win_is_valid(setup.panel_win), false)
+  expect.equality(child.api.nvim_buf_is_valid(setup.panel_buf), false)
+  local restored_cursor = child.lua_get(([[vim.api.nvim_win_get_cursor(%d)]]):format(setup.source_win))
+  expect.equality(restored_cursor[1], setup.cursor[1])
+  expect.equality(restored_cursor[2], setup.cursor[2])
+  expect.equality(child.lua_get("#vim.api.nvim_list_wins()"), 2)
+  expect.equality(
+    child.lua_get(("vim.api.nvim_win_is_valid(%d)"):format(setup.other_win)),
+    true
+  )
+
+  child.type_keys("i")
+  child.type_keys("FOCUS-RESTORED")
+  child.type_keys("<Esc>")
+  expect.equality(
+    wait_for(function()
+      return buffer_text(setup.source_buf):find("FOCUS-RESTORED", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(buffer_text(setup.other_buf), "OTHER-SENTINEL")
+  expect.equality(
+    buffer_text(setup.source_buf):find("OTHER-SENTINEL", 1, true),
+    nil
+  )
+end
+
+T["force close followed by immediate reopen keeps the new panel active"] = function()
+  child.lua_get(("require(%q).setup({ initial_count = 0 })"):format(namespace))
+  local first = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(
+    wait_for(function()
+      return buffer_text(first.bufnr):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  child.api.nvim_win_close(first.winid, true)
+  local second = child.lua_get(("require(%q).open()"):format(namespace))
+  expect.equality(second.open, true)
+  expect.equality(second.winid ~= first.winid, true)
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).is_open()"):format(namespace)) == true
+        and child.api.nvim_win_is_valid(second.winid)
+        and buffer_text(second.bufnr):find("Count: 0", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.api.nvim_win_is_valid(first.winid), false)
+  expect.equality(child.api.nvim_buf_is_valid(first.bufnr), false)
+  child.type_keys("+")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(("require(%q).status().count"):format(namespace)) == 1
+        and buffer_text(second.bufnr):find("Count: 1", 1, true) ~= nil
+    end),
+    true
+  )
+  expect.equality(child.lua_get(("require(%q).close()"):format(namespace)), true)
+end
+
+T["missing morph dependency reports actionable error without leaks and recovers"] = function()
+  local baseline_wins = child.lua_get("#vim.api.nvim_list_wins()")
+  local baseline_bufs = child.lua_get("#vim.api.nvim_list_bufs()")
+  local result = child.lua_get(([[
+    (function()
+      local ns = %q
+      local original_require = _G.require
+      _G.require = function(name)
+        if name == "morph" then
+          error("module 'morph' not found")
+        end
+        return original_require(name)
+      end
+      local plugin = require(ns)
+      local ok, err = pcall(plugin.open)
+      local failed = {
+        open = plugin.is_open(),
+        wins = #vim.api.nvim_list_wins(),
+        bufs = #vim.api.nvim_list_bufs(),
+      }
+      _G.require = original_require
+      local ok_recover, recovered = pcall(plugin.open)
+      if not ok_recover then
+        return { ok = ok, err = tostring(err), failed = failed, recovered = false, recover_err = tostring(recovered) }
+      end
+      local text = table.concat(vim.api.nvim_buf_get_lines(recovered.bufnr, 0, -1, false), "
+")
+      plugin.close()
+      return {
+        ok = ok,
+        err = tostring(err),
+        failed = failed,
+        recovered = ok_recover,
+        text = text,
+      }
+    end)()
+  ]]):format(namespace))
+  expect.equality(result.ok, false)
+  expect.equality(result.err:find("morph.nvim", 1, true) ~= nil, true)
+  expect.equality(result.err:find("lx sync --lua-version 5.1", 1, true) ~= nil, true)
+  expect.equality(result.failed.open, false)
+  expect.equality(result.failed.wins, baseline_wins)
+  expect.equality(result.failed.bufs, baseline_bufs)
+  expect.equality(result.recovered, true)
+  expect.equality(result.text:find("Count: 0", 1, true) ~= nil, true)
 end
 
 T["q key closes the panel"] = function()

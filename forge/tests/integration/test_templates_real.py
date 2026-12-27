@@ -20,10 +20,25 @@ from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.workflows.checks import run_check
 from nvim_forge.workflows.scaffold import run_init, run_new
 from nvim_forge.workflows.test_runner import run_test
+from tests.support.chaos_matrix import validate_chaos_files
 
 pytestmark = pytest.mark.real_tools
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def valid_chaos_project(template_id: str, project: Path) -> list[str]:
+    scenario_dir = project / "tests" / "scenarios"
+    files: dict[str, str] = {}
+    for path in scenario_dir.glob("*"):
+        if path.is_file():
+            files[path.relative_to(project).as_posix()] = path.read_text(encoding="utf-8")
+    for directory in ("tests/unit", "tests/integration", "tests/ui"):
+        base = project / directory
+        if base.is_dir():
+            for path in base.glob("test_*.lua"):
+                files[path.relative_to(project).as_posix()] = path.read_text(encoding="utf-8")
+    return validate_chaos_files(template_id, files)
 
 
 def _require(name: str) -> str:
@@ -145,24 +160,42 @@ def _verify_contract(
         assert "agent_tty" not in owned, rendered_rel
         assert "interactive-testing.md" not in owned, rendered_rel
     assert "tests/scenarios/" not in (project / "scripts" / "test.lua").read_text(encoding="utf-8")
-    expected_scenario = {
-        "tui": "tests/scenarios/panel.md",
-        "agent": "tests/scenarios/stream.md",
-    }.get(template_id)
     scenario_dir = project / "tests" / "scenarios"
-    if expected_scenario is None:
+    expected_scenarios: dict[str, list[str]] = {
+        "tui": ["chaos.json", "chaos.md", "panel.md"],
+        "agent": ["stream.md"],
+    }
+    expected_names = expected_scenarios.get(template_id)
+    if expected_names is None:
         assert not scenario_dir.exists()
         assert "tests/scenarios/" not in agents
     else:
-        scenario_file = project / expected_scenario
-        assert scenario_file.is_file()
-        scenario_text = scenario_file.read_text(encoding="utf-8")
+        assert sorted(path.name for path in scenario_dir.iterdir()) == expected_names
+        normal_name = "panel.md" if template_id == "tui" else "stream.md"
+        normal_file = scenario_dir / normal_name
+        assert normal_file.is_file()
+        scenario_text = normal_file.read_text(encoding="utf-8")
         assert names.command_name in scenario_text
         assert names.namespace in scenario_text
-        assert expected_scenario in agents
-        assert sorted(path.name for path in scenario_dir.iterdir()) == [
-            Path(expected_scenario).name
-        ]
+        assert f"tests/scenarios/{normal_name}" in agents
+        if template_id == "tui":
+            assert "tests/scenarios/panel.md" in agents
+            chaos_md = (scenario_dir / "chaos.md").read_text(encoding="utf-8")
+            assert names.namespace in chaos_md
+            assert names.command_name in chaos_md
+            criteria = json.loads((scenario_dir / "chaos.json").read_text(encoding="utf-8"))
+            assert criteria["template"] == "tui"
+            assert set(criteria["layers"]) == {
+                "UI",
+                "交互",
+                "状态",
+                "协议",
+                "生命周期",
+                "资源",
+                "环境",
+            }
+            assert criteria["layers"]["协议"]["status"] == "not_applicable"
+            assert valid_chaos_project(template_id, project) == []
     assert "agent-tty" not in (project / "lux.toml").read_text(encoding="utf-8")
     assert names.namespace in (project / "README.md").read_text(encoding="utf-8")
     doc_file = project / "doc" / f"{names.namespace}.txt"
@@ -470,7 +503,7 @@ def test_tui_template_real_sync_tests_and_git_consumer_pack(
     tested = run_test(test_config, suite="all")
     assert tested.ok, tested.message
     assert tested.data is not None
-    assert tested.data["counts"] == {"passed": 7, "failed": 0, "skipped": 0, "total": 7}
+    assert tested.data["counts"] == {"passed": 14, "failed": 0, "skipped": 0, "total": 14}
     assert baseline.read_bytes() == baseline_before
 
     check = run_check(test_config)

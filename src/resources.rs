@@ -43,6 +43,7 @@ pub const REQUIRED_FILES: &[&str] = &[
     "LICENSE",
     "NOTICE",
     "skills/nvim-pilot/SKILL.md",
+    "skills/nvim-chaos-test/SKILL.md",
     "skills/nvim-forge/SKILL.md",
     "plugin/nvim_pilot_cockpit.lua",
 ];

@@ -342,7 +342,7 @@ def test_real_skill_guided_demo_templates_new_doctor_test_and_init_preview(
     assert custom_init.read_text(encoding="utf-8") == "return { custom = true }\n"
     assert (existing / ".mcp.json").is_file()
     assert (existing / ".codex" / "config.toml").is_file()
-    assert len(list((existing / ".agents" / "skills").glob("*/SKILL.md"))) == 10
+    assert len(list((existing / ".agents" / "skills").glob("*/SKILL.md"))) == 11
     assert not list(existing.rglob(f"{SKILL_NAME}/SKILL.md"))
     # Isolated HOME never receives a global Forge skill installation.
     assert not (home / ".claude" / "skills" / SKILL_NAME).exists()

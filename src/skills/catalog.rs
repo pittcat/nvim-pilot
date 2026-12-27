@@ -217,6 +217,48 @@ pub const SKILLS: &[Skill] = &[
         ],
     },
     Skill {
+        name: "nvim-chaos-test",
+        summary: "Explore plugin behavior with bounded chaos variants, prove failures with evidence and convert them into native regressions",
+        files: &[
+            SkillFile {
+                relative_path: "SKILL.md",
+                contents: include_str!("../../skills/nvim-chaos-test/SKILL.md"),
+            },
+            SkillFile {
+                relative_path: "references/capabilities.md",
+                contents: include_str!("../../skills/nvim-chaos-test/references/capabilities.md"),
+            },
+            SkillFile {
+                relative_path: "references/seven-layers.md",
+                contents: include_str!("../../skills/nvim-chaos-test/references/seven-layers.md"),
+            },
+            SkillFile {
+                relative_path: "references/templates.md",
+                contents: include_str!("../../skills/nvim-chaos-test/references/templates.md"),
+            },
+            SkillFile {
+                relative_path: "references/evidence.md",
+                contents: include_str!("../../skills/nvim-chaos-test/references/evidence.md"),
+            },
+            SkillFile {
+                relative_path: "references/regression.md",
+                contents: include_str!("../../skills/nvim-chaos-test/references/regression.md"),
+            },
+            SkillFile {
+                relative_path: CONNECTION_SAFETY_PATH,
+                contents: CONNECTION_SAFETY,
+            },
+            SkillFile {
+                relative_path: UI_AUTOMATION_PATH,
+                contents: UI_AUTOMATION,
+            },
+            SkillFile {
+                relative_path: CONNECTION_OPERATIONS_PATH,
+                contents: CONNECTION_OPERATIONS,
+            },
+        ],
+    },
+    Skill {
         name: "nvim-theme-dev",
         summary: "Inspect theme colors and highlights read-only, verify visual changes in a persistent sandbox and check contrast",
         files: &[

@@ -9,7 +9,7 @@ use std::{
 
 const BIN: &str = env!("CARGO_BIN_EXE_nvim-pilot");
 
-const NEW_SKILLS: [&str; 10] = [
+const NEW_SKILLS: [&str; 11] = [
     "nvim-pilot",
     "nvim-context",
     "nvim-debug",
@@ -20,6 +20,7 @@ const NEW_SKILLS: [&str; 10] = [
     "nvim-performance",
     "generate-safe-nvim-lua",
     "rewrite-unsafe-nvim-lua",
+    "nvim-chaos-test",
 ];
 
 fn source_root() -> PathBuf {

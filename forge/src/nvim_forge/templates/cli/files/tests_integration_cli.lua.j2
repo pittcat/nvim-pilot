@@ -373,4 +373,123 @@ T["VimLeavePre on editor exit kills direct child process"] = function()
   vim.fn.delete(tmpdir, "rf")
 end
 
+T["notifications match success result and error state"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 3000 })
+  local notifications = {}
+  local original_notify = vim.notify
+  vim.notify = function(message, level)
+    notifications[#notifications + 1] = { message = tostring(message), level = level }
+  end
+  local function run_and_wait(query)
+    local done = false
+    local err_seen = nil
+    local start_err = nil
+    local _, immediate = plugin.run(query, {
+      on_done = function(_, err)
+        done = true
+        err_seen = err
+      end,
+    })
+    start_err = immediate
+    expect.equality(start_err, nil)
+    expect.equality(
+      vim.wait(5000, function()
+        return done
+      end, 10),
+      true
+    )
+    return err_seen
+  end
+  local ok, test_err = pcall(function()
+    local err = run_and_wait("prompt-success-value")
+    expect.equality(err, nil)
+    expect.equality(#notifications, 1)
+    expect.equality(notifications[1].message, "prompt-success-value")
+    expect.equality(notifications[1].level, vim.log.levels.INFO)
+
+    notifications = {}
+    local bad_err = run_and_wait("mock:badjson")
+    expect.equality(bad_err.state, "invalid_output")
+    expect.equality(#notifications, 1)
+    expect.equality(notifications[1].message:find("{{ project_name }}:", 1, true) ~= nil, true)
+    expect.equality(notifications[1].level, vim.log.levels.WARN)
+    expect.equality(notifications[1].message:find("this is not json", 1, true), nil)
+  end)
+  vim.notify = original_notify
+  plugin.teardown({ wait_ms = 1000 })
+  if not ok then
+    error(test_err, 0)
+  end
+end)
+
+T["command bang cancels a running command and the next run completes"] = function()
+  local plugin = fresh_plugin({ timeout_ms = 5000, kill_grace_ms = 80 })
+  local notifications = {}
+  local original_notify = vim.notify
+  vim.notify = function(message, level)
+    notifications[#notifications + 1] = { message = tostring(message), level = level }
+  end
+  local ok, test_err = pcall(function()
+    vim.cmd("{{ command_name }} mock:sleep:4000")
+    expect.equality(
+      vim.wait(3000, function()
+        return plugin.status().state == "running"
+      end, 10),
+      true
+    )
+    local running = plugin.status()
+    expect.equality(type(running.pid), "number")
+    vim.cmd("{{ command_name }}!")
+    expect.equality(
+      vim.wait(3000, function()
+        local st = plugin.status()
+        return st.state == "cancelled" and st.cleanup_status == "cleaned"
+      end, 10),
+      true
+    )
+    local cancelled = plugin.status()
+    expect.equality(pid_dead(cancelled.pid), true, "cancelled command child still alive")
+
+    notifications = {}
+    vim.cmd("{{ command_name }} after-cancel")
+    expect.equality(
+      vim.wait(5000, function()
+        local st = plugin.status()
+        return st.state == "success" and st.stage == "done"
+      end, 10),
+      true
+    )
+    expect.equality(plugin.result().text, "after-cancel")
+    expect.equality(#notifications, 1)
+    expect.equality(notifications[1].message, "after-cancel")
+    expect.equality(pid_dead(plugin.status().pid), true, "completed child still alive")
+  end)
+  vim.notify = original_notify
+  plugin.teardown({ wait_ms = 1000 })
+  if not ok then
+    error(test_err, 0)
+  end
+end)
+
+T["missing executable error recovers after restoring configuration"] = function()
+  local plugin = fresh_plugin({
+    executable = "/nonexistent/path/to/missing-cli-xyz",
+    args = { "fixed" },
+    timeout_ms = 2000,
+    present = false,
+  })
+  local _, missing_err, missing_st = run_sync(plugin, "ignored", 3000)
+  expect.equality(missing_err.state, "spawn_error")
+  expect.equality(missing_st.state, "spawn_error")
+  expect.equality(plugin.result(), nil)
+
+  plugin.setup({ timeout_ms = 4000, kill_grace_ms = 100, present = false })
+  local result, restore_err, restore_st = run_sync(plugin, "restored-query", 4000)
+  expect.equality(restore_err, nil)
+  expect.equality(result.text, "restored-query")
+  expect.equality(restore_st.state, "success")
+  expect.equality(pid_dead(restore_st.pid), true)
+  plugin.teardown({ wait_ms = 1000 })
+end)
+
 return T

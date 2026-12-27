@@ -39,7 +39,7 @@ See `nvim-pilot skills install --help` for file operations and
 Neovim, Codex, Claude Code, connection verification and troubleshooting.";
 
 pub const SKILLS_LONG_HELP: &str = "\
-List and install the eleven agent skills embedded in this binary.
+List and install the twelve agent skills embedded in this binary.
 
 The same resources work offline: listing, previewing and installing do not
 need the source tree, the network, Python or Neovim. The two Lua skills
@@ -57,7 +57,7 @@ Examples:
   nvim-pilot skills install nvim-debug --dir ./skills --force
 
 Each entry is written as DIR/<name>/SKILL.md plus its references. Omit the
-names to install all eleven. A preview writes nothing. Different content blocks
+names to install all twelve. A preview writes nothing. Different content blocks
 the whole batch unless --force is given; --force replaces only same-named
 regular files of the selected skills and preserves extra files.
 

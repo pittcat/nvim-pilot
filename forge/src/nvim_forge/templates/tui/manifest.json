@@ -191,6 +191,16 @@
       "role": "config"
     },
     {
+      "source": "files/tests_scenarios_chaos.md.j2",
+      "output": "tests/scenarios/chaos.md",
+      "role": "engineering"
+    },
+    {
+      "source": "files/tests_scenarios_chaos.json",
+      "output": "tests/scenarios/chaos.json",
+      "role": "engineering"
+    },
+    {
       "source": "files/scenario_panel.md.j2",
       "output": "tests/scenarios/panel.md",
       "role": "engineering"

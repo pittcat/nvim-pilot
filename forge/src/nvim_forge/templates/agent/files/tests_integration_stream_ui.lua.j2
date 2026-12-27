@@ -299,4 +299,223 @@ T["mock CLI transport streams, fails and cancels deterministically"] = function(
   expect.equality(child.lua_get("_G.__mock_cancel_session:close()"), true)
 end
 
+T["cancel key freezes old UI and a new session shows no old text"] = function()
+  local global_keymaps_before = child.lua_get("#vim.api.nvim_get_keymap('n')")
+  local buffers_before = child.lua_get("#vim.api.nvim_list_bufs()")
+  child.lua(([[
+    (function()
+      local ns = %q
+      local plugin = require(ns)
+      plugin.setup({ timeout_ms = 5000 })
+      local transport_mod = require(ns .. ".transport")
+      local barrier = dofile("tests/support/barrier_transport.lua")
+      transport_mod.register("barrier_chaos", barrier.new)
+      local session_a = plugin.new_session({
+        transport = "barrier_chaos",
+        transport_opts = { fault_mode = "late_after_cancel" },
+        timeout_ms = 5000,
+      })
+      session_a:start("session A")
+      _G.__chaos_a_session = session_a
+      _G.__chaos_a_transport = session_a.transport
+      plugin.open_ui(session_a)
+    end)()
+  ]]):format(namespace))
+  local ui_a = child.lua_get(([[require(%q .. ".ui").state()]]):format(namespace))
+  expect.equality(ui_a.open, true)
+  child.lua([[_G.__chaos_a_transport:chunk("ALPHA-MARK")]])
+  expect.equality(
+    wait_for(function()
+      return child.lua_get("_G.__chaos_a_session:state()") == "streaming"
+        and child_buffer_text(ui_a.bufnr):find("ALPHA-MARK", 1, true) ~= nil
+    end),
+    true
+  )
+
+  child.type_keys("c")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get("_G.__chaos_a_session:state()") == "cancelled"
+        and child_buffer_text(ui_a.bufnr):find("state: cancelled", 1, true) ~= nil
+        and child_buffer_text(ui_a.bufnr):find("cancelled: cancelled from UI", 1, true) ~= nil
+    end),
+    true
+  )
+  local frozen_text = child_buffer_text(ui_a.bufnr)
+  local snapshot_before = child.lua_get("_G.__chaos_a_session:snapshot()")
+  child.lua([[
+    _G.__chaos_a_transport:chunk("ALPHA-TAIL-AFTER-CANCEL")
+    _G.__chaos_a_transport:done()
+  ]])
+  local snapshot_after = child.lua_get("_G.__chaos_a_session:snapshot()")
+  expect.equality(snapshot_after.state, "cancelled")
+  expect.equality(snapshot_after.response, "ALPHA-MARK")
+  expect.equality(snapshot_after.event_count, snapshot_before.event_count)
+  expect.equality(child_buffer_text(ui_a.bufnr), frozen_text)
+  expect.equality(child_buffer_text(ui_a.bufnr):find("ALPHA-TAIL", 1, true), nil)
+
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(([[require(%q .. ".ui").is_open()]]):format(namespace)) == false
+    end),
+    true
+  )
+  expect.equality(child.api.nvim_win_is_valid(ui_a.winid), false)
+  expect.equality(child.api.nvim_buf_is_valid(ui_a.bufnr), false)
+
+  child.lua(([[
+    (function()
+      local ns = %q
+      local plugin = require(ns)
+      local session_b = plugin.new_session({
+        transport = "barrier_chaos",
+        transport_opts = { fault_mode = "none" },
+        timeout_ms = 5000,
+      })
+      session_b:start("session B")
+      _G.__chaos_b_session = session_b
+      _G.__chaos_b_transport = session_b.transport
+      plugin.open_ui(session_b)
+    end)()
+  ]]):format(namespace))
+  local ui_b = child.lua_get(([[require(%q .. ".ui").state()]]):format(namespace))
+  expect.equality(ui_b.open, true)
+  child.lua([[_G.__chaos_b_transport:chunk("BETA-MARK")]])
+  expect.equality(
+    wait_for(function()
+      return child.lua_get("_G.__chaos_b_session:state()") == "streaming"
+        and child_buffer_text(ui_b.bufnr):find("BETA-MARK", 1, true) ~= nil
+    end),
+    true
+  )
+  child.lua([[_G.__chaos_b_transport:done()]])
+  expect.equality(
+    wait_for(function()
+      return child.lua_get("_G.__chaos_b_session:state()") == "completed"
+        and child_buffer_text(ui_b.bufnr):find("state: completed", 1, true) ~= nil
+        and child_buffer_text(ui_b.bufnr):find("BETA-MARK", 1, true) ~= nil
+    end),
+    true
+  )
+  local b_text = child_buffer_text(ui_b.bufnr)
+  expect.equality(b_text:find("ALPHA-", 1, true), nil)
+  expect.equality(b_text:find("session A", 1, true), nil)
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(([[require(%q .. ".ui").is_open()]]):format(namespace)) == false
+    end),
+    true
+  )
+  -- Closing and reopening the UI with a new session must stay usable.
+  child.lua(([[
+    (function()
+      local ns = %q
+      local plugin = require(ns)
+      plugin.open_ui(_G.__chaos_b_session)
+    end)()
+  ]]):format(namespace))
+  local ui_reopen = child.lua_get(([[require(%q .. ".ui").state()]]):format(namespace))
+  expect.equality(ui_reopen.open, true)
+  expect.equality(
+    wait_for(function()
+      return child_buffer_text(ui_reopen.bufnr):find("BETA-MARK", 1, true) ~= nil
+    end),
+    true
+  )
+  child.type_keys("q")
+  expect.equality(
+    wait_for(function()
+      return child.lua_get(([[require(%q .. ".ui").is_open()]]):format(namespace)) == false
+    end),
+    true
+  )
+  child.lua(([[require(%q).close()]]):format(namespace))
+  expect.equality(child.lua_get("#vim.api.nvim_get_keymap('n')"), global_keymaps_before)
+  expect.equality(child.lua_get("#vim.api.nvim_list_bufs()"), buffers_before)
+end)
+
+T["mock CLI fault modes and unknown mode recovery keep normal control"] = function()
+  local mock = vim.fn.getcwd() .. "/scripts/mock_agent_cli.lua"
+  local progpath = child.lua_get("vim.v.progpath")
+  local function run_mock(args)
+    return child.lua_get(([[
+      (function()
+        local plugin = require(%q)
+        local session = plugin.new_session({
+          transport = "cli",
+          transport_opts = {
+            argv = { %q, "--headless", "-u", "NONE", "-l", %q, --delay-ms 1 %s },
+          },
+          timeout_ms = 3000,
+        })
+        session:start("fault prompt")
+        _G.__fault_session = session
+        return true
+      end)()
+    ]]):format(namespace, progpath, mock, args))
+  end
+  local function settled_state()
+    return child.lua_get("_G.__fault_session:state()")
+  end
+  local function wait_settled()
+    return wait_for(function()
+      local state = settled_state()
+      return state == "completed" or state == "failed"
+    end, 3000)
+  end
+
+  expect.equality(run_mock('--fault duplicate-done'), true)
+  expect.equality(wait_settled(), true)
+  expect.equality(settled_state(), "completed")
+  expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
+  local duplicate_events = child.lua_get(([[
+    (function()
+      local done = 0
+      for _, event in ipairs(_G.__fault_session.events) do
+        if event.type == "done" then
+          done = done + 1
+        end
+      end
+      return { done = done, count = #_G.__fault_session.events }
+    end)()
+  ]]))
+  expect.equality(duplicate_events.done, 1)
+  expect.equality(child.lua_get("_G.__fault_session:close()"), true)
+
+  expect.equality(run_mock('--fault late-chunk'), true)
+  expect.equality(wait_settled(), true)
+  expect.equality(settled_state(), "completed")
+  expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
+  local late_text = child.lua_get(([[
+    (function()
+      local found = false
+      for _, event in ipairs(_G.__fault_session.events) do
+        if event.type == "chunk" and tostring(event.text):find("LATE_TAIL", 1, true) then
+          found = true
+        end
+      end
+      return found
+    end)()
+  ]]))
+  expect.equality(late_text, false)
+  expect.equality(child.lua_get("_G.__fault_session:close()"), true)
+
+  expect.equality(run_mock('--fault unknown-mode'), true)
+  expect.equality(wait_settled(), true)
+  expect.equality(settled_state(), "failed")
+  local unknown_error = child.lua_get("_G.__fault_session:last_error()")
+  expect.equality(unknown_error.code, "protocol")
+  expect.equality(unknown_error.message:find("unknown fault mode", 1, true) ~= nil, true)
+  expect.equality(child.lua_get("_G.__fault_session:close()"), true)
+
+  -- Default normal control still completes after the fault trials.
+  expect.equality(run_mock(""), true)
+  expect.equality(wait_settled(), true)
+  expect.equality(settled_state(), "completed")
+  expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
+  expect.equality(child.lua_get("_G.__fault_session:close()"), true)
+end)
+
 return T

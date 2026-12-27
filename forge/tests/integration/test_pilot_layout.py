@@ -49,6 +49,31 @@ FROZEN_TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
 CURRENT_TEMPLATE_IDS = ["agent", "basic", "cli", "library", "rpc", "tui"]
 TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 
+# Intentional chaos-testing template evolution. Unchanged baseline files keep
+# their original byte hashes; only listed files may drift and new chaos assets
+# are listed explicitly so unplanned template drift still fails this test.
+CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
+    "tui": {
+        "changed": {
+            ".agents/rules/testing.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "lua/{{ namespace }}/panel.lua",
+            "tests/integration/test_panel.lua",
+            "tests/ui/test_panel_ui.lua",
+            "tests/scenarios/panel.md",
+        },
+        "added": {
+            "tests/scenarios/chaos.json",
+            "tests/scenarios/chaos.md",
+        },
+    },
+}
+
+
+def _canonical_rel(path: str, namespace: str) -> str:
+    return path.replace(f"/{namespace}/", "/{{ namespace }}/") if namespace else path
+
 
 def _baseline() -> dict[str, Any]:
     return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
@@ -143,6 +168,13 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         assert names.to_dict() == expected["names"]
         public = manifest.to_public_dict()
         for key, value in expected["public"].items():
+            if key == "files":
+                baseline_outputs = {item["output"] for item in value}
+                actual_outputs = {item["output"] for item in public["files"]}
+                drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
+                assert baseline_outputs <= actual_outputs
+                assert actual_outputs - baseline_outputs == drift["added"]
+                continue
             assert public[key] == value, (template_id, key)
         assert set(public) - set(expected["public"]) <= {"variants"}
         rendered = render_project(manifest, names)
@@ -154,7 +186,23 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
             }
             for item in rendered.files
         }
-        assert actual == expected["files"], f"template {template_id} drifted from frozen baseline"
+        drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
+        expected_files = {
+            _canonical_rel(rel, names.namespace): value
+            for rel, value in expected["files"].items()
+        }
+        actual_files = {
+            _canonical_rel(rel, names.namespace): value for rel, value in actual.items()
+        }
+        assert set(actual_files) == set(expected_files) | drift["added"], (
+            template_id,
+            sorted(set(actual_files) ^ (set(expected_files) | drift["added"])),
+        )
+        for rel, value in expected_files.items():
+            if rel in drift["changed"]:
+                assert actual_files[rel]["role"] == value["role"], (template_id, rel)
+                continue
+            assert actual_files[rel] == value, f"template {template_id} drifted: {rel}"
 
 
 def test_template_cli_exit_codes_match_frozen_baseline(tmp_path: Path) -> None:
@@ -285,11 +333,18 @@ def test_five_templates_generate_in_embedded_layout_and_smoke_natively(tmp_path:
         assert target.is_dir()
         manifest = baseline["templates"][template_id]["public"]
         expected_files = baseline["templates"][template_id]["files"]
+        names = normalize_names(name)
+        drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
         for rel, expected in expected_files.items():
             path = target / rel
             assert path.is_file(), f"{template_id}: missing {rel}"
+            canonical = _canonical_rel(rel, names.namespace)
+            if canonical in drift["changed"]:
+                continue
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             assert digest == expected["sha256"], f"{template_id}: {rel} differs from baseline"
+        for rel in drift["added"]:
+            assert (target / rel).is_file(), f"{template_id}: missing added asset {rel}"
         assert (target / ".nvim-forge.json").is_file()
         assert not (target / ".mcp.json").exists()
         assert not (target / ".codex" / "config.toml").exists()

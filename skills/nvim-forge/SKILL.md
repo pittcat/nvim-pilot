@@ -28,6 +28,7 @@ included in generated projects, and `nvim-forge new` / `init` never install it.
 | Local build, artifacts and publish dry-run | `references/release.md` |
 | Interactive testing (keys/focus/render/streaming) | Enter through the generated project's `AGENTS.md`, `.agents/rules/testing.md` and the applicable `tests/scenarios/*.md`; upstream nvim-pilot skills own any automation details |
 | Task routing to upstream nvim-pilot skills (names, purposes, core vs optional) | `references/mcp-integration.md` |
+| Chaos testing an existing or generated plugin (abnormal inputs, isolation scope, native regressions) | Upstream `nvim-chaos-test` skill when installed; otherwise follow the generated project's `tests/scenarios/chaos.md`, `chaos.json` and `.agents/rules/testing.md` |
 
 ## nvim-pilot routing and installation scope
 
@@ -284,7 +285,9 @@ require installing an optional tool before doing the native work.
 
 For interactive defects (keys, focus, modes, rendering, streaming UI), use the
 project's `tests/scenarios/` steps when present: `tui` ships
-`tests/scenarios/panel.md` and `agent` ships `tests/scenarios/stream.md`.
+`tests/scenarios/panel.md` and `agent` ships `tests/scenarios/stream.md`; all
+six templates ship `tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`
+with seven-layer criteria, local stand-ins and collected offline cases.
 The same steps work manually and with an authorized automation skill; report
 native tests, interactive checks, automation/MCP checks and cleanup
 separately, and mark anything you could not observe as unverified.

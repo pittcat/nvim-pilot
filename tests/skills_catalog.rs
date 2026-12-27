@@ -29,7 +29,7 @@ fn installed_names(stdout: &str) -> Vec<String> {
 }
 
 #[test]
-fn lists_eleven_unique_skills_outside_the_source_tree() {
+fn lists_twelve_unique_skills_outside_the_source_tree() {
     let temp = tempfile::TempDir::new().unwrap();
     let output = Command::new(BIN)
         .args(["skills", "list"])
@@ -46,9 +46,9 @@ fn lists_eleven_unique_skills_outside_the_source_tree() {
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     let names = installed_names(&stdout);
-    assert_eq!(names.len(), 11, "listed: {names:?}");
+    assert_eq!(names.len(), 12, "listed: {names:?}");
     let unique: HashSet<_> = names.iter().cloned().collect();
-    assert_eq!(unique.len(), 11);
+    assert_eq!(unique.len(), 12);
     assert!(!unique.contains("shared"), "shared is not an entry");
 
     let source = source_skill_names();
@@ -98,7 +98,7 @@ fn catalog_does_not_depend_on_the_current_directory() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().lines().count(),
-        11
+        12
     );
 }
 

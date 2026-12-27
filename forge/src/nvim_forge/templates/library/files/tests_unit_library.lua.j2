@@ -58,9 +58,35 @@ T["clamp validates boundaries"] = function()
   end, "must not exceed")
 end
 
-T["chunk returns independent tables and validates input"] = function()
+T["normalize_text handles empty and boundary whitespace deterministically"] = function()
+  expect.equality(library.normalize_text(""), "")
+  expect.equality(library.normalize_text("   "), "")
+  expect.equality(
+    library.normalize_text("  A\t\nB  ", { trim = false, collapse_whitespace = true }),
+    " A B "
+  )
+  expect.equality(library.normalize_text("abc"), library.normalize_text("abc"))
+end)
+
+T["chunk returns independent tables, preserves tail and validates input"] = function()
   expect.equality(library.chunk({ 1, 2, 3, 4, 5 }, 2), { { 1, 2 }, { 3, 4 }, { 5 } })
   expect.equality(library.chunk({}, 3), {})
+
+  local input = { "a", "b", "c", "d", "e" }
+  local snapshot = { "a", "b", "c", "d", "e" }
+  local chunks = library.chunk(input, 2)
+  local rejoined = {}
+  for _, group in ipairs(chunks) do
+    for _, item in ipairs(group) do
+      rejoined[#rejoined + 1] = item
+    end
+  end
+  expect.equality(#chunks, 3)
+  expect.equality(#chunks[3], 1)
+  expect.equality(rejoined, snapshot)
+  chunks[1][1] = "mutated"
+  expect.equality(input, snapshot)
+
   expect.error(function()
     library.chunk("bad", 2)
   end, "list must be a table")
@@ -73,6 +99,67 @@ T["chunk returns independent tables and validates input"] = function()
   expect.error(function()
     library.chunk({ a = 1 }, 1)
   end, "must be an array")
-end
+end)
+
+T["chunk does not retain released input tables across rounds"] = function()
+  local weak = setmetatable({}, { __mode = "v" })
+  for round = 1, 5 do
+    local input = { "a" .. round, "b" .. round, "c" .. round, "d" .. round, "e" .. round }
+    weak[#weak + 1] = input
+    local chunks = library.chunk(input, 2)
+    expect.equality(#chunks, 3)
+    expect.equality(chunks[3][1], "e" .. round)
+  end
+  collectgarbage("collect")
+  collectgarbage("collect")
+  expect.equality(next(weak) == nil, true)
+end)
+
+T["module runs without a vim global in a standalone Lua process"] = function()
+  local root = vim.fn.getcwd()
+  local script_path = vim.fn.tempname() .. ".lua"
+  local script = table.concat({
+    "vim = nil",
+    "package.path = "
+      .. string.format("%q", root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;")
+      .. " .. package.path",
+    "local lib = require(" .. string.format("%q", namespace) .. ")",
+    "assert(lib.clamp(9, 0, 5) == 5)",
+    "assert(lib.normalize_text('  A   B  ', { collapse_whitespace = true, lower = true }) == 'a b')",
+    "local joined = {}",
+    "for _, group in ipairs(lib.chunk({ 1, 2, 3, 4, 5 }, 2)) do",
+    "  for _, value in ipairs(group) do",
+    "    joined[#joined + 1] = value",
+    "  end",
+    "end",
+    "assert(#joined == 5 and joined[5] == 5)",
+    "io.stdout:write('no-vim-ok')",
+  }, "\n")
+  local handle = assert(io.open(script_path, "w"))
+  handle:write(script)
+  handle:close()
+  local result = vim
+    .system({ vim.v.progpath, "--headless", "-u", "NONE", "-i", "NONE", "-l", script_path }, {
+      text = true,
+    })
+    :wait(10000)
+  vim.fn.delete(script_path)
+  expect.equality(result.code, 0)
+  expect.equality(result.stdout:find("no-vim-ok", 1, true) ~= nil, true)
+end)
+
+T["reloading the module gives identical outputs for identical inputs"] = function()
+  local first = library.normalize_text("  Hello  World  ", { collapse_whitespace = true, lower = true })
+  local first_chunks = library.chunk({ 1, 2, 3, 4, 5 }, 2)
+  package.loaded[namespace] = nil
+  local reloaded = require(namespace)
+  package.loaded[namespace] = library
+  expect.equality(
+    reloaded.normalize_text("  Hello  World  ", { collapse_whitespace = true, lower = true }),
+    first
+  )
+  expect.equality(reloaded.chunk({ 1, 2, 3, 4, 5 }, 2), first_chunks)
+  expect.equality(reloaded.clamp(-5, -2, 2), library.clamp(-5, -2, 2))
+end)
 
 return T

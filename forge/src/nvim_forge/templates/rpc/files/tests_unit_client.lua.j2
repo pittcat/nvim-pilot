@@ -3,6 +3,7 @@ local expect = MiniTest.expect
 local namespace = "{{ namespace }}"
 local framing = require(namespace .. ".framing")
 local client_mod = require(namespace .. ".client")
+local rpc = require(namespace)
 local ERRORS = client_mod.ERRORS
 
 local function new_fake()
@@ -282,5 +283,162 @@ T["request_sync waits for asynchronous response and timeout"] = function()
   expect.equality(timeout_result, nil)
   expect.equality(timeout_err.code, ERRORS.TIMEOUT)
 end
+
+T["split chunks match response ids and duplicate responses notify once"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 500 })
+  local results = {}
+  local calls = {}
+  local id1
+  local id2
+  id1 = client:request("echo", { v = 1 }, function(err, result)
+    calls[#calls + 1] = { id = id1, err = err, result = result }
+    results[id1] = { err = err, result = result }
+  end)
+  id2 = client:request("echo", { v = 2 }, function(err, result)
+    calls[#calls + 1] = { id = id2, err = err, result = result }
+    results[id2] = { err = err, result = result }
+  end)
+  local frame2 = framing.encode({ jsonrpc = "2.0", id = id2, result = { value = 2 } })
+  for index = 1, #frame2 do
+    client:_on_data(frame2:sub(index, index))
+  end
+  expect.equality(
+    wait_for(function()
+      return results[id2] ~= nil
+    end),
+    true
+  )
+  expect.equality(results[id2].err, nil)
+  expect.equality(results[id2].result.value, 2)
+  expect.equality(results[id1], nil)
+
+  -- First response resolves id1; the duplicate is tracked as late and never
+  -- invokes the callback a second time.
+  push(client, { jsonrpc = "2.0", id = id1, result = { value = 1 } })
+  push(client, { jsonrpc = "2.0", id = id1, result = { value = 999 } })
+  expect.equality(
+    wait_for(function()
+      return results[id1] ~= nil
+    end),
+    true
+  )
+  expect.equality(results[id1].result.value, 1)
+  expect.equality(#calls, 2)
+  expect.equality(#client:late_responses() >= 1, true)
+  local saw_id1_late = false
+  for _, late_id in ipairs(client:late_responses()) do
+    if late_id == id1 then
+      saw_id1_late = true
+    end
+  end
+  expect.equality(saw_id1_late, true)
+end)
+
+T["terminal request outcomes leave the pending set empty"] = function()
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 40 })
+  local function pending_empty()
+    return next(client._pending) == nil
+  end
+  local timeout_done = false
+  client:request("slow", nil, function(err)
+    expect.equality(err.code, ERRORS.TIMEOUT)
+    timeout_done = true
+  end)
+  expect.equality(
+    wait_for(function()
+      return timeout_done
+    end, 500),
+    true
+  )
+  expect.equality(pending_empty(), true)
+
+  local cancel_done = false
+  local id = client:request("slow", nil, {
+    timeout_ms = 1000,
+    callback = function(err)
+      expect.equality(err.code, ERRORS.CANCELLED)
+      cancel_done = true
+    end,
+  })
+  expect.equality(client:cancel(id, "cancel pending"), true)
+  expect.equality(
+    wait_for(function()
+      return cancel_done
+    end, 300),
+    true
+  )
+  expect.equality(pending_empty(), true)
+
+  local error_done = false
+  local id2 = client:request("fail", nil, function(err)
+    expect.equality(err.code, -32602)
+    error_done = true
+  end)
+  push(client, { jsonrpc = "2.0", id = id2, error = { code = -32602, message = "bad" } })
+  expect.equality(
+    wait_for(function()
+      return error_done
+    end, 300),
+    true
+  )
+  expect.equality(pending_empty(), true)
+
+  local close_done = false
+  client:request("slow", nil, function(err)
+    expect.equality(err.code, ERRORS.TRANSPORT)
+    close_done = true
+  end)
+  client:close()
+  expect.equality(
+    wait_for(function()
+      return close_done
+    end, 300),
+    true
+  )
+  expect.equality(pending_empty(), true)
+end)
+
+T["status prompt matches public status and sends no extra requests"] = function()
+  rpc.setup({ timeout_ms = 1234, max_frame_bytes = 2048 })
+  local status = rpc.status()
+  expect.equality(status.timeout_ms, 1234)
+  expect.equality(status.max_frame_bytes, 2048)
+  expect.equality(status.initialized, true)
+
+  local original_notify = vim.notify
+  local notifications = {}
+  vim.notify = function(message)
+    notifications[#notifications + 1] = tostring(message)
+  end
+  local fake = new_fake()
+  local client = client_mod.new({ transport = fake, timeout_ms = 1234 })
+  local ok, test_err = pcall(function()
+    local shown = rpc.show()
+    expect.equality(#notifications, 1)
+    local text = notifications[1]
+    expect.equality(text:find("timeout_ms: 1234", 1, true) ~= nil, true)
+    expect.equality(text:find("max_frame_bytes: 2048", 1, true) ~= nil, true)
+    expect.equality(text:find("initialized: true", 1, true) ~= nil, true)
+    expect.equality(shown.timeout_ms, status.timeout_ms)
+    expect.equality(shown.max_frame_bytes, status.max_frame_bytes)
+
+    notifications = {}
+    for _ = 1, 5 do
+      local repeated = rpc.status()
+      expect.equality(repeated.name, status.name)
+      expect.equality(repeated.timeout_ms, 1234)
+    end
+    expect.equality(#notifications, 0)
+    expect.equality(#fake.sent, 0)
+    client:close()
+  end)
+  vim.notify = original_notify
+  rpc.setup(nil)
+  if not ok then
+    error(test_err, 0)
+  end
+end)
 
 return T

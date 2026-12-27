@@ -421,4 +421,66 @@ T["spawn throw reports spawn_error without fallback or raw leaks"] = function()
   r2:teardown({ wait_ms = 10 })
 end
 
+T["completed, cancelled and spawn-failed tasks release timers and active slot"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake, { timeout_ms = 5000, kill_grace_ms = 30 })
+  local done = false
+  r:start("success", {
+    on_done = function()
+      done = true
+    end,
+  })
+  expect.equality(r._active ~= nil, true)
+  exit_cb(fake, 1, { code = 0, stdout = '{"text":"ok"}' })
+  expect.equality(
+    vim.wait(300, function()
+      return done
+    end, 5),
+    true
+  )
+  expect.equality(r._active, nil)
+  expect.equality(r._current.timers_closed, true)
+  expect.equality(r._current.timer, nil)
+  expect.equality(r._current.kill_timer, nil)
+  expect.equality(r._current.hard_timer, nil)
+
+  local cancelled = false
+  r:start("cancel", {
+    on_done = function()
+      cancelled = true
+    end,
+  })
+  expect.equality(r:cancel(), true)
+  exit_cb(fake, 2, { code = 0, signal = 15 })
+  expect.equality(
+    vim.wait(300, function()
+      return cancelled
+    end, 5),
+    true
+  )
+  expect.equality(r._active, nil)
+  expect.equality(r._current.timers_closed, true)
+  expect.equality(r._current.timer, nil)
+  expect.equality(r._current.kill_timer, nil)
+  expect.equality(r._current.hard_timer, nil)
+
+  local spawn_failed = false
+  fake.spawn_error = true
+  r:start("spawn", {
+    on_done = function()
+      spawn_failed = true
+    end,
+  })
+  expect.equality(
+    vim.wait(300, function()
+      return spawn_failed
+    end, 5),
+    true
+  )
+  expect.equality(r._active, nil)
+  expect.equality(r._current.timers_closed, true)
+  expect.equality(r._current.timer, nil)
+  r:teardown({ wait_ms = 10 })
+end)
+
 return T

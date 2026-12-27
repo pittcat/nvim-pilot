@@ -1,7 +1,9 @@
 -- Deterministic local JSON-RPC 2.0 mock server over stdio with Content-Length
 -- framing. Run with:
 --   nvim --headless -u NONE -l scripts/mock_rpc_server.lua
--- Methods: echo, add, slow { ms }, fail, malformed, shutdown (+ exit notify).
+-- Methods: echo, add, slow { ms }, fail, malformed, defer, flush, duplicate,
+-- split, crash, shutdown (+ exit notify). The extra methods are predefined
+-- deterministic local test modes; default normal methods stay unchanged.
 local delay_ms = 0
 local argv = arg or {}
 local index = 1
@@ -20,12 +22,16 @@ end
 local stdin = io.stdin
 local stdout = io.stdout
 
-local function send_frame(message)
+local function encode_frame(message)
   local ok, body = pcall(vim.json.encode, message)
   if not ok or type(body) ~= "string" then
     body = '{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"encode error"}}'
   end
-  stdout:write("Content-Length: " .. tostring(#body) .. "\r\n\r\n" .. body)
+  return "Content-Length: " .. tostring(#body) .. "\r\n\r\n" .. body
+end
+
+local function send_frame(message)
+  stdout:write(encode_frame(message))
   stdout:flush()
 end
 
@@ -91,6 +97,8 @@ local function read_frame()
   return decoded
 end
 
+local deferred = {}
+
 while true do
   local message = read_frame()
   if message == nil then
@@ -148,6 +156,27 @@ while true do
       elseif method == "malformed" then
         send_raw("Content-Length: 7\r\n\r\nnotjson")
         send_error(id, -32603, "malformed frame sent before this error")
+      elseif method == "defer" then
+        deferred[#deferred + 1] = { id = id, params = params }
+      elseif method == "flush" then
+        local count = #deferred
+        for _, entry in ipairs(deferred) do
+          send_result(entry.id, entry.params)
+        end
+        deferred = {}
+        send_result(id, { flushed = count })
+      elseif method == "duplicate" then
+        send_result(id, params)
+        send_result(id, params)
+      elseif method == "split" then
+        local frame = encode_frame({ jsonrpc = "2.0", id = id, result = params })
+        local cut = math.max(1, math.floor(#frame / 2))
+        stdout:write(frame:sub(1, cut))
+        stdout:flush()
+        stdout:write(frame:sub(cut + 1))
+        stdout:flush()
+      elseif method == "crash" then
+        os.exit(1)
       elseif method == "shutdown" then
         send_result(id, nil)
       else

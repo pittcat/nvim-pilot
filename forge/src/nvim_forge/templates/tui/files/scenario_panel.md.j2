@@ -67,6 +67,15 @@ previous count.
   and the timeout or condition used.
 - Never convert an unobserved step, a timeout or a missing tool into a pass.
 
+## Chaos criteria
+
+This scenario is the normal baseline (`TUI-BASE-1`). The seven-layer chaos
+criteria, scenario IDs, expected normal/fault/insufficient-evidence results and
+collected offline cases live in `tests/scenarios/chaos.md` and
+`tests/scenarios/chaos.json`. Use them after the baseline passes; keep real
+key/focus/current-screen checks separate from offline assertions and mark
+anything not observed as unverified.
+
 ## Exit and cleanup
 
 1. Close the panel with the real key `q` when it is open, then exit Neovim

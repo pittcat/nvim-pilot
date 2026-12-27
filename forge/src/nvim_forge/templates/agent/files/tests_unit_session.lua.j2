@@ -3,6 +3,8 @@ local expect = MiniTest.expect
 local namespace = "{{ namespace }}"
 local session_mod = require(namespace .. ".session")
 local transport_mod = require(namespace .. ".transport")
+local barrier = dofile(vim.fn.getcwd() .. "/tests/support/barrier_transport.lua")
+transport_mod.register("barrier_chaos", barrier.new)
 
 local STATES = session_mod.STATES
 
@@ -236,5 +238,188 @@ T["invalid start inputs are rejected clearly"] = function()
     session:start("after close")
   end, "session is closed")
 end
+
+T["cancelled session late events cannot change the next session"] = function()
+  local session_a = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "late_after_cancel" },
+    timeout_ms = 5000,
+  })
+  session_a:start("prompt A")
+  local transport_a = session_a.transport
+  expect.equality(transport_a ~= nil, true)
+  expect.equality(transport_a:chunk("A-FIRST"), true)
+  expect.equality(session_a:state(), STATES.STREAMING)
+  expect.equality(session_a:response(), "A-FIRST")
+  expect.equality(session_a:cancel("user cancel"), true)
+  expect.equality(session_a:state(), STATES.CANCELLED)
+
+  local events_after_cancel = #session_a.events
+  expect.equality(transport_a:chunk("A-TAIL-LEAK"), true)
+  expect.equality(transport_a:done(), true)
+  expect.equality(session_a:state(), STATES.CANCELLED)
+  expect.equality(session_a:response(), "A-FIRST")
+  expect.equality(#session_a.events, events_after_cancel)
+  expect.equality(session_a:close(), true)
+  expect.equality(#session_a.subscribers, 0)
+
+  local session_b = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "none" },
+    timeout_ms = 5000,
+  })
+  local observed_b = {}
+  session_b:subscribe(function(event)
+    observed_b[#observed_b + 1] = vim.deepcopy(event)
+  end)
+  session_b:start("prompt B")
+  local transport_b = session_b.transport
+  expect.equality(transport_b ~= nil, true)
+  expect.equality(transport_b ~= transport_a, true)
+  expect.equality(transport_b:chunk("B-ONLY"), true)
+  expect.equality(barrier.wait_until(function()
+    return session_b:state() == STATES.STREAMING
+  end), true)
+  -- A's stale delivery path must not write into B.
+  transport_a:chunk("A-TAIL-AGAIN")
+  expect.equality(session_b:response(), "B-ONLY")
+  expect.equality(session_b:response():find("A-", 1, true), nil)
+  expect.equality(session_b:state(), STATES.STREAMING)
+  expect.equality(transport_b:done(), true)
+  expect.equality(barrier.wait_until(function()
+    return session_b:state() == STATES.COMPLETED
+  end), true)
+  expect.equality(session_b:response(), "B-ONLY")
+  expect.equality(session_b:response():find("A-", 1, true), nil)
+  local done_events = 0
+  for _, event in ipairs(observed_b) do
+    if event.type == "done" then
+      done_events = done_events + 1
+    end
+  end
+  expect.equality(done_events, 1)
+  expect.equality(session_b:close(), true)
+end)
+
+T["late chunk and duplicate done after completion are ignored"] = function()
+  local session = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "duplicate_done" },
+    timeout_ms = 5000,
+  })
+  local subscriber_events = {}
+  session:subscribe(function(event)
+    subscriber_events[#subscriber_events + 1] = vim.deepcopy(event)
+  end)
+  session:start("complete once")
+  local transport = session.transport
+  expect.equality(transport:chunk("payload"), true)
+  expect.equality(barrier.wait_until(function()
+    return session:state() == STATES.STREAMING
+  end), true)
+  expect.equality(transport:done(), true)
+  expect.equality(barrier.wait_until(function()
+    return session:state() == STATES.COMPLETED
+  end), true)
+  local response_after_done = session:response()
+  local events_after_done = #session.events
+  expect.equality(transport:chunk("LATE-CHUNK-MUST-NOT-WRITE"), true)
+  expect.equality(transport:done(), true)
+  expect.equality(session:state(), STATES.COMPLETED)
+  expect.equality(session:response(), response_after_done)
+  expect.equality(session:response(), "payload")
+  expect.equality(#session.events, events_after_done)
+  local done_count = 0
+  for _, event in ipairs(subscriber_events) do
+    if event.type == "done" then
+      done_count = done_count + 1
+    end
+  end
+  expect.equality(done_count, 1)
+  session:close()
+end)
+
+T["close and rebuild invalidate old subscriptions and release timers"] = function()
+  local session = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "late_after_cancel" },
+    timeout_ms = 5000,
+  })
+  local callback_calls = 0
+  local unsubscribe = session:subscribe(function()
+    callback_calls = callback_calls + 1
+  end)
+  session:start("close me")
+  local transport = session.transport
+  expect.equality(type(session._timer), "userdata")
+  expect.equality(session._timer:is_closing(), false)
+  transport:chunk("partial")
+  local calls_before = callback_calls
+  expect.equality(calls_before > 0, true)
+  expect.equality(session:cancel("cancelled for rebuild"), true)
+  expect.equality(session._timer, nil)
+  expect.equality(session:close(), true)
+  expect.equality(#session.subscribers, 0)
+  expect.equality(unsubscribe(), nil)
+  transport:chunk("STALE-AFTER-CLOSE")
+  transport:done()
+  expect.equality(callback_calls, calls_before)
+  expect.equality(session:state(), STATES.CANCELLED)
+
+  local rebuilt = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "none" },
+    timeout_ms = 5000,
+  })
+  local rebuilt_events = 0
+  rebuilt:subscribe(function()
+    rebuilt_events = rebuilt_events + 1
+  end)
+  rebuilt:start("fresh")
+  local rebuilt_transport = rebuilt.transport
+  rebuilt_transport:chunk("fresh-text")
+  rebuilt_transport:done()
+  expect.equality(barrier.wait_until(function()
+    return rebuilt:state() == STATES.COMPLETED
+  end), true)
+  expect.equality(rebuilt:response(), "fresh-text")
+  expect.equality(rebuilt_events > 0, true)
+  expect.equality(rebuilt._timer, nil)
+  rebuilt:close()
+  expect.equality(#rebuilt.subscribers, 0)
+  expect.equality(rebuilt_events > 0, true)
+end)
+
+T["transport failure then a new session completes normally"] = function()
+  local failed = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "none" },
+    timeout_ms = 5000,
+  })
+  failed:start("fail this")
+  local failed_transport = failed.transport
+  expect.equality(failed_transport:error_event("simulated stand-in failure", "standin_error"), true)
+  expect.equality(barrier.wait_until(function()
+    return failed:state() == STATES.FAILED
+  end), true)
+  expect.equality(failed:last_error().code, "standin_error")
+  expect.equality(failed:last_error().message, "simulated stand-in failure")
+  failed:close()
+
+  local recovered = session_mod.new({
+    transport = "barrier_chaos",
+    transport_opts = { fault_mode = "none" },
+    timeout_ms = 5000,
+  })
+  recovered:start("recover")
+  local recovered_transport = recovered.transport
+  recovered_transport:chunk("recovered")
+  recovered_transport:done()
+  expect.equality(barrier.wait_until(function()
+    return recovered:state() == STATES.COMPLETED
+  end), true)
+  expect.equality(recovered:response(), "recovered")
+  recovered:close()
+end)
 
 return T

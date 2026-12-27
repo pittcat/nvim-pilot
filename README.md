@@ -375,12 +375,12 @@ paths require Lux (`lx sync --lua-version 5.1`) to provision the locked Lua
 
 ### 4. Install the agent skills (optional)
 
-The binary ships eleven agent skills (including the global-only `nvim-forge`
+The binary ships twelve agent skills (including the global-only `nvim-forge`
 skill) and installs them without the source tree
 or the network:
 
 ```bash
-# List the eleven entries and their purpose
+# List the twelve entries and their purpose
 nvim-pilot skills list
 
 # Install everything for Codex
@@ -395,7 +395,10 @@ covers the Neovim plugin, Codex and Claude Code registration, connection
 verification and troubleshooting. The `nvim-plugin-dev` skill installs with
 its exploration/testing references and portable regression templates; it does
 not bundle `mini.test` itself, so the target project provides that dependency
-locally (the templates support an offline `NVIM_PLUGIN_DEPS` list).
+locally (the templates support an offline `NVIM_PLUGIN_DEPS` list). The
+`nvim-chaos-test` skill selects Chaos variants by plugin capability, applies
+the six-template seven-layer acceptance matrix, requires explicit async event
+barriers and turns stable findings into deterministic project-native tests.
 
 ## Upgrade notes
 

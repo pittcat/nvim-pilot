@@ -46,6 +46,19 @@ mini.test (or morph.nvim missing causes test failure with hint to run `lx sync`)
   child with default float geometry (62x8 centered), so they are font- and
   colorscheme-independent.
 
+## Chaos criteria and test data
+
+- Seven-layer criteria: `tests/scenarios/chaos.md` and
+  `tests/scenarios/chaos.json` (each layer names its scenario ID, assertion,
+  collected mini.test cases and evidence; non-applicable layers carry a basis).
+- Normal panel scenario: `tests/scenarios/panel.md`; reference baseline
+  `tests/screenshots/panel_ui.txt` (never overwritten automatically).
+- Offline test data and stand-ins: real child Neovim assertions in
+  `tests/integration/test_panel.lua`, current-screen checks and reference
+  comparison in `tests/ui/test_panel_ui.lua`, and the pinned `morph.nvim`
+  dependency. Chaos variants may use only local, predefined operations; the
+  tests must run without MCP, network or optional tools.
+
 ## Rules
 
 - Stop child Neovim in `post_case` and assert `child.is_running() == false`.

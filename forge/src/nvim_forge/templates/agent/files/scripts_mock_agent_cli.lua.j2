@@ -1,12 +1,16 @@
 -- Deterministic local mock agent CLI speaking newline-delimited JSON events.
 -- No network, model API or credentials are used.
--- Usage: nvim --headless -u NONE -l scripts/mock_agent_cli.lua [--delay-ms N] [--fail]
+-- Usage: nvim --headless -u NONE -l scripts/mock_agent_cli.lua [--delay-ms N] [--fail] [--fault MODE]
 -- Protocol:
 --   stdin:  {"type":"prompt","text":"..."} (one line)
 --   stdout: {"type":"chunk","text":"..."} ... {"type":"done"}
 --        or {"type":"error","message":"...","code":"..."}
+-- Predefined local fault modes (test/local-double only): duplicate-done,
+-- late-chunk. Unknown modes are rejected. Default mode is normal control.
 local delay_ms = 0
 local fail = false
+local fault_mode = "none"
+local allowed_faults = { none = true, ["duplicate-done"] = true, ["late-chunk"] = true }
 local argv = arg or {}
 local index = 1
 while index <= #argv do
@@ -16,6 +20,9 @@ while index <= #argv do
   elseif argv[index] == "--fail" then
     fail = true
     index = index + 1
+  elseif argv[index] == "--fault" then
+    fault_mode = tostring(argv[index + 1] or "")
+    index = index + 2
   else
     index = index + 1
   end
@@ -24,6 +31,15 @@ end
 local function write_event(event)
   io.stdout:write(vim.json.encode(event) .. "\n")
   io.stdout:flush()
+end
+
+if not allowed_faults[fault_mode] then
+  write_event({
+    type = "error",
+    message = "unknown fault mode: " .. tostring(fault_mode),
+    code = "protocol",
+  })
+  os.exit(2)
 end
 
 local function sleep(ms)
@@ -54,4 +70,9 @@ if fail then
   os.exit(1)
 end
 write_event({ type = "done" })
+if fault_mode == "duplicate-done" then
+  write_event({ type = "done" })
+elseif fault_mode == "late-chunk" then
+  write_event({ type = "chunk", text = "LATE_TAIL_AFTER_DONE" })
+end
 os.exit(0)

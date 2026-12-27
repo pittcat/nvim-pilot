@@ -1,0 +1,152 @@
+{
+  "schema_version": "1",
+  "template": "tui",
+  "scenario": "tests/scenarios/chaos.md",
+  "baseline": {
+    "scenario_id": "TUI-BASE-1",
+    "description": "Open panel, increment with real keys, reset and close on current screen",
+    "cases": [
+      {
+        "file": "tests/integration/test_panel.lua",
+        "name": "open, key-driven updates, close and cleanup"
+      },
+      {
+        "file": "tests/ui/test_panel_ui.lua",
+        "name": "panel screen reflects keys and matches the reference screenshot"
+      }
+    ],
+    "evidence": "tests/scenarios/panel.md + tests/screenshots/panel_ui.txt"
+  },
+  "layers": {
+    "UI": {
+      "status": "applicable",
+      "scenario_id": "TUI-UI-1",
+      "criteria": "缩窗不遮住计数，关闭后焦点与光标恢复",
+      "assertions": [
+        "resized panel stays within screen bounds and still renders Count: 2",
+        "close restores source window, buffer and cursor",
+        "unique insert marker reaches only the source buffer",
+        "current screen after resize and reopen shows expected text"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "resize keeps count visible and panel within screen bounds"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close restores focus, cursor and input to the source window"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "shrunk screen keeps count visible in the current frame"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua + tests/ui/test_panel_ui.lua",
+      "interactive_evidence": "tests/scenarios/panel.md with authorized MCP persistent Grid current frame, focus and cursor"
+    },
+    "交互": {
+      "status": "applicable",
+      "scenario_id": "TUI-INT-1",
+      "criteria": "连按增减、重置、关闭，原窗口可编辑",
+      "assertions": [
+        "+/<CR>/-/r/q real keys update state and buffer",
+        "source window remains editable after close"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "open, key-driven updates, close and cleanup"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "close restores focus, cursor and input to the source window"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua",
+      "interactive_evidence": "tests/scenarios/panel.md real keys in isolated terminal"
+    },
+    "状态": {
+      "status": "applicable",
+      "scenario_id": "TUI-STATE-1",
+      "criteria": "计数、奇偶、显示和重开初值相符",
+      "assertions": [
+        "reopen restores default zero count after previous increments",
+        "reopen reapplies configured initial_count",
+        "current screen shows reset count and parity"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "reopen resets default count and reapplies configured initial count"
+        },
+        {
+          "file": "tests/ui/test_panel_ui.lua",
+          "name": "reopened panel shows reset count on the current screen"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua + tests/ui/test_panel_ui.lua",
+      "interactive_evidence": "tests/scenarios/panel.md reopen step"
+    },
+    "协议": {
+      "status": "not_applicable",
+      "basis": "TUI panel updates locally via morph.nvim in-process; it has no transport channel, request protocol or framing"
+    },
+    "生命周期": {
+      "status": "applicable",
+      "scenario_id": "TUI-LIFE-1",
+      "criteria": "强关窗口后重开，旧回调失效",
+      "assertions": [
+        "old WinClosed callback cannot close a newly opened panel",
+        "external close triggers cleanup and reopen works"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "force close followed by immediate reopen keeps the new panel active"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "external window close triggers cleanup and reopen works"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua"
+    },
+    "资源": {
+      "status": "applicable",
+      "scenario_id": "TUI-RES-1",
+      "criteria": "窗口、临时 buffer 和监听回到基线",
+      "assertions": [
+        "repeated close returns window, buffer, keymap and autocmd counts to baseline",
+        "q key close removes panel window and buffer"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "external window close triggers cleanup and reopen works"
+        },
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "q key closes the panel"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua"
+    },
+    "环境": {
+      "status": "applicable",
+      "scenario_id": "TUI-ENV-1",
+      "criteria": "缺 morph.nvim 可定位原因，恢复后能打开",
+      "assertions": [
+        "missing dependency error contains morph.nvim and lx sync recovery hint",
+        "failed open leaks no window or buffer and recovery opens panel"
+      ],
+      "cases": [
+        {
+          "file": "tests/integration/test_panel.lua",
+          "name": "missing morph dependency reports actionable error without leaks and recovers"
+        }
+      ],
+      "evidence": "tests/integration/test_panel.lua"
+    }
+  }
+}

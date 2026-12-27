@@ -13,6 +13,7 @@ from nvim_forge.scaffolding.manifest import TemplateFile, list_templates, load_t
 from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.scaffolding.render import render_project
 from nvim_forge.skill_bundle import skill_source_root
+from tests.support.chaos_matrix import validate_chaos_files
 
 
 def test_list_templates_has_basic_manifest_contract() -> None:
@@ -308,6 +309,7 @@ SCENARIO_PATHS = {
     "tui": "tests/scenarios/panel.md",
     "agent": "tests/scenarios/stream.md",
 }
+CHAOS_TEMPLATES = {"tui"}
 
 
 @pytest.mark.parametrize("template_id", TEMPLATE_IDS)
@@ -360,19 +362,19 @@ def test_template_rules_and_scenarios_have_no_dangling_references(template_id: s
 
         scenario_paths = {path for path in files if path.startswith("tests/scenarios/")}
         expected_scenario = SCENARIO_PATHS.get(template_id)
-        if expected_scenario is None:
+        chaos_template = template_id in CHAOS_TEMPLATES
+        if expected_scenario is None and not chaos_template:
             assert not scenario_paths
             for text in (agents, testing, debugging):
                 assert "tests/scenarios/" not in text
             continue
 
-        assert scenario_paths == {expected_scenario}
-        scenario = files[expected_scenario]
-        compact = " ".join(scenario.split())
-        assert names.command_name in scenario
-        assert names.namespace in scenario
-        assert set(re.findall(r":[A-Z][A-Za-z0-9_]*", scenario)) <= {":" + names.command_name}
-        assert expected_scenario in agents
+        expected_paths = set()
+        if expected_scenario is not None:
+            expected_paths.add(expected_scenario)
+        if chaos_template:
+            expected_paths |= {"tests/scenarios/chaos.md", "tests/scenarios/chaos.json"}
+        assert scenario_paths == expected_paths
         for forbidden in (
             "agent-tty",
             "AGENT_TTY",
@@ -382,47 +384,79 @@ def test_template_rules_and_scenarios_have_no_dangling_references(template_id: s
             "destroy ",
             "screenshot",
         ):
-            assert forbidden not in scenario, (template_id, forbidden)
-        for needle in (
-            "Preconditions",
-            "scripts/dev.lua",
-            "real terminal",
-            "hit-enter",
-            "unverified",
-            "failure",
-            "cleanup",
-            ".agents/rules/testing.md",
-            "nvim-plugin-dev",
-            "authorized",
-        ):
-            assert needle in compact, (template_id, needle)
-        if template_id == "tui":
+            for path in scenario_paths:
+                if path.endswith(".md"):
+                    assert forbidden not in files[path], (template_id, path, forbidden)
+        if expected_scenario is not None:
+            scenario = files[expected_scenario]
+            compact = " ".join(scenario.split())
+            assert names.command_name in scenario
+            assert names.namespace in scenario
+            assert set(re.findall(r":[A-Z][A-Za-z0-9_]*", scenario)) <= {":" + names.command_name}
+            assert expected_scenario in agents
             for needle in (
-                "Count: 0",
-                "Count: 1",
-                "Count: 2",
-                "Parity: odd",
-                "Parity: even",
-                "focus-restored",
-                "90x26",
-                "<CR>",
+                "Preconditions",
+                "scripts/dev.lua",
+                "real terminal",
+                "hit-enter",
+                "unverified",
+                "failure",
+                "cleanup",
+                ".agents/rules/testing.md",
+                "nvim-plugin-dev",
+                "authorized",
             ):
-                assert needle in compact, needle
-            assert "reopen" in compact.lower()
-        else:
+                assert needle in compact, (template_id, needle)
+            if template_id == "tui":
+                for needle in (
+                    "Count: 0",
+                    "Count: 1",
+                    "Count: 2",
+                    "Parity: odd",
+                    "Parity: even",
+                    "focus-restored",
+                    "90x26",
+                    "<CR>",
+                ):
+                    assert needle in compact, needle
+                assert "reopen" in compact.lower()
+            else:
+                for needle in (
+                    "state: completed",
+                    "Deterministic fixture response",
+                    "state: streaming",
+                    "state: cancelled",
+                    "cancelled from UI",
+                    "delay_ms = 1500",
+                    "timeout_ms = 20000",
+                    "1500 ms",
+                    "state: failed",
+                    "missed cancellation window",
+                ):
+                    assert needle in compact, needle
+        if chaos_template:
+            chaos = files["tests/scenarios/chaos.md"]
+            assert names.namespace in chaos
+            if manifest.features.get("plugin_entry", True):
+                assert names.command_name in chaos
+            assert set(re.findall(r":[A-Z][A-Za-z0-9_]*", chaos)) <= {
+                ":" + names.command_name
+            }
+            chaos_compact = " ".join(chaos.split())
             for needle in (
-                "state: completed",
-                "Deterministic fixture response",
-                "state: streaming",
-                "state: cancelled",
-                "cancelled from UI",
-                "delay_ms = 1500",
-                "timeout_ms = 20000",
-                "1500 ms",
-                "state: failed",
-                "missed cancellation window",
+                "Preconditions",
+                "scripts/dev.lua",
+                "real terminal",
+                "hit-enter",
+                "unverified",
+                "failure",
+                "cleanup",
+                ".agents/rules/testing.md",
+                "nvim-plugin-dev",
+                "authorized",
             ):
-                assert needle in compact, needle
+                assert needle in chaos_compact, (template_id, "chaos scenario", needle)
+            assert validate_chaos_files(template_id, files) == []
 
 
 def _owned_guidance_texts() -> dict[str, str]:

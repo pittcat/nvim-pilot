@@ -1,0 +1,52 @@
+# Scenario: TUI panel chaos criteria — {{ project_name }}
+
+Use this scenario with `tests/scenarios/chaos.json` and
+`tests/scenarios/panel.md` to run bounded chaos variants around the panel.
+Native `mini.test` assertions remain mandatory; real key, focus and rendered
+screen checks use a fresh isolated instance. Follow `.agents/rules/testing.md`.
+
+## Preconditions
+
+- Project root after `lx sync --lua-version 5.1`; module `{{ namespace }}`,
+  command `:{{ command_name }}`, pinned `morph.nvim` v0.2.4.
+- Fresh isolated instance via `nvim -l scripts/dev.lua`, synthetic data only.
+  Never operate the user's working Neovim instance.
+- A normal baseline (`TUI-BASE-1`) has run: open shows `Count: 0`,
+  `Parity: even`, keys `+`/`<CR>`/`-`/`r`/`q` work, close restores focus.
+- Test data and criteria: `tests/scenarios/chaos.json`,
+  the committed `panel_ui.txt` baseline under `tests/`, `tests/integration/test_panel.lua`,
+  `tests/ui/test_panel_ui.lua`. The upstream `nvim-plugin-dev` skill owns
+  authorized automation, observation and cleanup details when available.
+
+## Baseline, fault and insufficient-evidence expectations
+
+| Variant | Expected normal result | Fault evidence that fails | Insufficient evidence |
+|---|---|---|---|
+| `TUI-BASE-1` open/increment/reset/close | Current frame shows the counted value and parity; original window active after close | Missing/old frame, count/parity mismatch or focus still on a closed buffer | Automation unavailable, missed key or stale capture → `unverified` |
+| `TUI-UI-1` shrink, close, focus | Resize keeps `Count:` visible and window inside screen bounds; close restores source window, buffer and cursor; typed marker reaches only source buffer | Count hidden/off-screen, wrong window focused or marker in other buffer | No current frame or cursor observation → `unverified`; never guess from old frame |
+| `TUI-INT-1` repeated keys | Real `+`/`<CR>`/`-`/`r`/`q` update display and editable source window | Missing expected text, wrong count or source buffer not editable | Hit-enter prompt or missed key window → record condition and retry fresh |
+| `TUI-STATE-1` reopen | Reopen shows configured initial value (`Count: 0` by default), not previous count | Reopened panel keeps `Count: 2` or wrong parity | Uncertain close completion → fresh attempt; mark `unverified` |
+| `TUI-LIFE-1` force close/reopen | New window stays active; old WinClosed callback cannot tear it down | Old callback closes new panel or old buffer/window remains leaked | Old frame/notification missing → `unverified` |
+| `TUI-RES-1` repeated close | Windows, buffers, keymaps and autocmd group return to warm baseline | Extra window/buffer/keymap/augroup remains | Cannot observe baseline or cleanup → `blocked`/`unverified` |
+| `TUI-ENV-1` missing morph | Clear error names `morph.nvim` and `lx sync --lua-version 5.1`, no window/buffer leak; recovery works | Opaque error, leak or recovery still fails | Dependency missing so recovery unverified → `blocked` |
+
+## Observation and failure criteria
+
+- Observe the current rendered frame after each input, not echo or an earlier
+  capture; check content, layout, occlusion, focus, cursor and mode.
+- Native `tests/integration/test_panel.lua` verifies window IDs, buffers,
+  cursor, geometry bounds, event invalidation and resources; 
+  `tests/ui/test_panel_ui.lua` checks current screen text and reference baseline.
+- Any missing expected text, wrong count/parity, hidden count, stale focus,
+  leftover window/buffer/keymap/augroup, or unhandled callback is a failure.
+- A missed key, stale frame, unavailable automation or missing tool is
+  `unverified` rather than passed. Never convert an unobserved step or timeout
+  into a pass.
+
+## Exit and cleanup
+
+Close the panel with real `q`, exit normally (`:qa!`, handle only a shown
+hit-enter prompt), clean up only experiments you created and confirm process and
+private directory removal. Report native tests, real terminal/MCP checks and
+cleanup separately; list any residual process or directory instead of claiming
+cleanup.
