@@ -36,6 +36,11 @@ re-verification; the same reference documents the CP01-CP24 evidence runner
 (nextest exact filterset, bounded `--jobs` and serial reproduction), sample
 manifest and report-reading rules (`tests/accept_cockpit.py`).
 
+For plugins that call a sibling/just-built CLI binary, a non-JSON-RPC or RPC
+service, or a separate compute core, see `## Joint debugging with non-Lua or
+sibling components` below for build-first, explicit executable path, stand-in
+separation and cross-boundary process ownership rules.
+
 ## User instance and sandbox
 
 The sandbox is a separate Neovim process owned by the server, not the editor
@@ -316,6 +321,67 @@ templates under `templates/` on demand without overwriting existing files. It
 must fail on the old version for the original reason and pass on the fixed
 version in a fresh process, and the full existing suite must show no new
 failures.
+
+## Joint debugging with non-Lua or sibling components
+
+Use this flow when the plugin calls a same-repository CLI binary, a co-located
+service/RPC backend or a separate compute component (including projects built
+from `basic`+`library`, `cli`+`tui` or `agent`+`rpc`+UI compositions; the
+project's .agents/rules/composition.md and ./docs/architecture.md describe the
+component contracts). The sandbox isolates Neovim and Lua paths; it does not
+compile sibling binaries or redirect global PATH.
+
+1. **Build outside and before the sandbox.** Build the provider component in
+   its own toolchain first and record the exact artifact path, build command,
+   working directory and build identity (version output or binary sha256).
+   Run the binary directly once on a sample input to establish a real
+   baseline independent of Neovim. Never treat a demo default or mock script
+   as the built artifact.
+2. **Pass the explicit artifact path and cwd into sandbox config.** Sibling
+   build directories outside the plugin root are not copied by plugin source
+   copying and are not on runtimepath. Set the plugin's executable (or
+   endpoint/socket) option to the explicit absolute host build path in the
+   experiment's setup/init step, and pass cwd (for example a temporary fixture
+   directory with synthetic files) and fixed arguments explicitly through
+   setup options. Do not rely on ambient PATH: an older same-name binary on
+   PATH is a test environment fault, not the component under test. Verify in
+   Lua with exepath/resolve that the plugin's resolved executable is the exact
+   artifact path recorded in step 1 before running behavior assertions.
+3. **Keep stand-ins and real integration separate.** Stand-ins such as the
+   project's scripts/mock_cli.lua or mock RPC/agent transports belong in fault
+   experiments (bad JSON, sleep/timeout, ignore-term, crash). Never edit a
+   stand-in to impersonate the real CLI or report mock-only runs as real
+   integration evidence. Record real-binary checks and stand-in checks as
+   separate rows.
+4. **Assert across boundaries, not only in Lua state.**
+   - Run the same input (including spaces and multi-byte UTF-8 characters)
+     through the terminal binary, the plugin Lua API (exec_lua) and the editor
+     command/UI. Compare semantic results (item lists/fields) and visible
+     buffer/screen/focus state via persistent UI or probes.
+   - Check stale-artifact and missing-artifact behavior explicitly: with a
+     missing executable or an incompatible older build configured (via
+     temporary setup override, never by deleting user build outputs), the
+     plugin must surface an explicit terminal error (for example spawn_error,
+     exit_error or invalid_output) and never fall back to mock data. Restore
+     the real executable config and re-verify success.
+   - For late results and ownership: superseded run A finishing after run B
+     must not overwrite B's state or a closed panel; close restores source
+     window/cursor and real typed keys land in the source buffer. Confirm late
+     callbacks are invalidated rather than merely hidden.
+5. **Own processes by handle, not by name.** Only the plugin/session's own
+   spawned child handles may be cancelled or terminated by teardown. A
+   pre-existing service or user process connected over a socket/port is never
+   killed by plugin teardown or sandbox cleanup. Before sandbox destroy, verify
+   plugin timers, pending request tables and child handles are closed and
+   confirm direct child PIDs have exited at OS level. Then destroy the sandbox
+   and verify process_reaped and directory_removed are both true. Missing
+   tools, unbuilt binaries or unconfirmed child exit are reported unverified or
+   blocked, never passed.
+6. **Convert stable cross-boundary failures to native regressions.** Reproduce
+   on two fresh sandbox instances first, then write mini.test cases into the
+   project's tests/integration (or tests/ui for screen/focus behavior) that
+   build or receive an explicit test artifact path and run via the project's
+   scripts/test.lua without MCP or the agent.
 
 ## From live evidence to a regression
 

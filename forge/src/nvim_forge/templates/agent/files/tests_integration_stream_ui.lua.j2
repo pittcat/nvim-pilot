@@ -434,7 +434,7 @@ T["cancel key freezes old UI and a new session shows no old text"] = function()
   child.lua(([[require(%q).close()]]):format(namespace))
   expect.equality(child.lua_get("#vim.api.nvim_get_keymap('n')"), global_keymaps_before)
   expect.equality(child.lua_get("#vim.api.nvim_list_bufs()"), buffers_before)
-end)
+end
 
 T["mock CLI fault modes and unknown mode recovery keep normal control"] = function()
   local mock = vim.fn.getcwd() .. "/scripts/mock_agent_cli.lua"
@@ -516,6 +516,6 @@ T["mock CLI fault modes and unknown mode recovery keep normal control"] = functi
   expect.equality(settled_state(), "completed")
   expect.equality(child.lua_get("_G.__fault_session:response()"), "mock-cli stream ok")
   expect.equality(child.lua_get("_G.__fault_session:close()"), true)
-end)
+end
 
 return T

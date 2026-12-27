@@ -149,6 +149,62 @@ used.
 - **Unverifiable:** cannot observe child exit or process ownership; mark the
   cleanup/resource item `blocked` or `unverified`.
 
+## Multi-component and cross-boundary capabilities
+
+A project that combines several templates' capabilities (for example a
+same-repo CLI binary plus plugin, pure core plus command adapter, or RPC/agent
+service plus session UI) matches **several rows above plus the cross-boundary
+rows below**. Read ./docs/architecture.md (or the project's component contract
+document) and .agents/rules/composition.md to find actual artifact paths,
+process owners, contracts and exclusions. Keep the project's single template
+metadata unchanged.
+
+| Cross-boundary capability | Interference operations | Falsifiable criteria | Evidence / stand-in notes |
+|---|---|---|---|
+| Plugin ↔ real in-repo CLI or external binary | Replace configured path with missing path or stale/wrong-schema artifact, put decoy older binary on PATH, query with spaces and multi-byte text, slow run A then fast B, cancel mid-run | Plugin resolves the configured real artifact (not PATH decoy and not mock script); missing/stale artifact yields explicit error (`spawn_error`/`exit_error`/`invalid_output`) with no mock fallback; terminal CLI, Lua API and editor command return matching semantic items for identical input; late A never overwrites B; cancelled child PIDs are reaped at OS level | Run real binary directly for baseline. Stand-ins such as `scripts/mock_cli.lua` are for fault tests only and must be labeled. If real binary is missing/unbuilt, mark real rows blocked/unverified — never substitute mock |
+| Pure core ↔ editor adapter | Call core with invalid types/unknown keys, mutate returned table, call repeated setup, reload module and invoke command again | Core runs without `vim` (when pure Lua promised) and without mutating inputs; invalid setup leaves prior config intact; one command/listener after repeated setup and reload; adapter command result equals core result for multi-byte input | Pure spec runs in plain Lua 5.1/LuaJIT or `nvim -u NONE -l` without `vim` globals |
+| Long-lived service ↔ session/UI client | Kill/restart session-owned service mid-request, disconnect/reconnect external service, close UI with reply in flight, session A cancel then session B then deliver A's tail | Pending requests converge to explicit terminal state (no hang, callback at most once); new request after owned service restart succeeds with fresh ID; plugin disconnect/teardown never kills pre-existing external service; closed UI keeps focus/cursor on source window and late reply does not redraw it; B contains no A text | Use explicit event barriers for tail delivery; if stand-in never delivered A's tail, mark tail-delivery assertion unverified |
+
+### Cross-boundary: plugin ↔ real CLI / artifact identity
+
+- **Prerequisite:** real built artifact path recorded, standalone terminal
+  baseline executed with sample and spaces/multi-byte input; two normal
+  windows recorded when editor command/panel is involved; a controlled decoy
+  or stale binary prepared only in a temporary directory.
+- **Sequence:** run terminal binary with exact argv/cwd → run plugin Lua API
+  with explicit `executable` absolute path and same cwd/query → run editor
+  command/UI and compare items → point config at missing path (expect explicit
+  spawn error, zero mock items) → point config at stale/wrong-schema binary in
+  temp dir (expect invalid output or exit error) → restore correct path and
+  verify pass again → start slow run A then run B so A finishes last and assert
+  B's result/panel is unchanged.
+- **Cleanup check:** after cancel and teardown, confirm spawned direct child
+  PIDs exited (OS-level check) and no timers remain; confirm pre-existing
+  processes with the same binary name started outside the test are still alive.
+- **Unverifiable:** real build toolchain missing or binary never built → report
+  real-integration cells `blocked`/`unverified` and run only pure Lua/mock unit
+  cells separately labeled. No OS-level PID observation → resource cell
+  unverified, never pass on handle flags alone.
+
+### Cross-boundary: service ↔ session / UI ownership and restart
+
+- **Prerequisite:** documented protocol/framing (do not apply JSON-RPC
+  Content-Length assertions to a non-JSON-RPC service), explicit ownership
+  label (spawned-by-session vs pre-existing external service) and recorded
+  pending request count baseline.
+- **Sequence:** establish normal request/response baseline → start request and
+  exit session-owned service (or disconnect) → assert all pending callbacks
+  reach terminal error once → restart owned service (or reconnect transport)
+  and issue fresh request → assert fresh response matches new ID → for session
+  A cancel + session B start, deliver A's tail chunk and duplicate done event
+  through barrier transport → assert B model/frame unchanged and B completes
+  normally → close UI while request in flight → verify focus/cursor restored
+  and late response does not mutate closed window.
+- **Unverifiable:** external service shared with user → never kill it to
+  simulate crash; test restart only against an owned temp service instance and
+  mark external-service crash restart `not_applicable` (external process not
+  owned) or `unverified` per reconnect contract, with basis recorded.
+
 ## Repeated setup and state retention
 
 Whether repeated `setup` must be idempotent and whether reopening preserves

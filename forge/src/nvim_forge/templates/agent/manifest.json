@@ -122,6 +122,11 @@
       "role": "engineering"
     },
     {
+      "source": "shared/files/rule_composition.md.j2",
+      "output": ".agents/rules/composition.md",
+      "role": "engineering"
+    },
+    {
       "source": "files/lua_init.lua.j2",
       "output": "lua/{{ namespace }}/init.lua",
       "role": "implementation"
@@ -230,6 +235,11 @@
       "source": "files/scripts_verify_feature.lua.j2",
       "output": "scripts/verify/feature.lua",
       "role": "engineering"
+    },
+    {
+      "source": "shared/files/doc_architecture.md.j2",
+      "output": "docs/architecture.md",
+      "role": "engineering"
     }
   ],
   "mcp_files": [
@@ -246,6 +256,7 @@
     ".agents/rules/neovim-api.md",
     ".agents/rules/dependencies.md",
     ".agents/rules/testing.md",
-    ".agents/rules/debugging.md"
+    ".agents/rules/debugging.md",
+    ".agents/rules/composition.md"
   ]
 }

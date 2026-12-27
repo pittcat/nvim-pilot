@@ -148,7 +148,5 @@ def validate_chaos_files(
             problems.append(f"{label}: applicable layer needs non-empty assertions")
         if not _is_text(cell.get("evidence")):
             problems.append(f"{label}: applicable layer needs evidence")
-        problems.extend(
-            _validate_case_entries(cell.get("cases"), files, collected, label)
-        )
+        problems.extend(_validate_case_entries(cell.get("cases"), files, collected, label))
     return problems

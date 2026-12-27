@@ -299,7 +299,7 @@ T["cancelled session late events cannot change the next session"] = function()
   end
   expect.equality(done_events, 1)
   expect.equality(session_b:close(), true)
-end)
+end
 
 T["late chunk and duplicate done after completion are ignored"] = function()
   local session = session_mod.new({
@@ -337,7 +337,7 @@ T["late chunk and duplicate done after completion are ignored"] = function()
   end
   expect.equality(done_count, 1)
   session:close()
-end)
+end
 
 T["close and rebuild invalidate old subscriptions and release timers"] = function()
   local session = session_mod.new({
@@ -388,7 +388,7 @@ T["close and rebuild invalidate old subscriptions and release timers"] = functio
   rebuilt:close()
   expect.equality(#rebuilt.subscribers, 0)
   expect.equality(rebuilt_events > 0, true)
-end)
+end
 
 T["transport failure then a new session completes normally"] = function()
   local failed = session_mod.new({
@@ -420,6 +420,6 @@ T["transport failure then a new session completes normally"] = function()
   end), true)
   expect.equality(recovered:response(), "recovered")
   recovered:close()
-end)
+end
 
 return T

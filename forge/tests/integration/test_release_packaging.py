@@ -87,6 +87,8 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
             assert f"nvim_forge/skills/nvim-forge/{ref}" in wheel_names
         assert "nvim_forge/templates/_shared/files/scripts_verify.lua.j2" in wheel_names
         assert "nvim_forge/templates/_shared/files/scripts_verify_managers.lua.j2" in wheel_names
+        assert "nvim_forge/templates/_shared/files/rule_composition.md.j2" in wheel_names
+        assert "nvim_forge/templates/_shared/files/doc_architecture.md.j2" in wheel_names
         for template in TEMPLATES:
             assert f"nvim_forge/templates/{template}/manifest.json" in wheel_names
             assert f"nvim_forge/templates/{template}/files/lux.toml.j2" in wheel_names
@@ -325,7 +327,7 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
     assert listed.ok, listed.stderr
     list_payload = json.loads(listed.stdout)
     assert list_payload["data"]["skills"][0]["name"] == "nvim-forge"
-    assert list_payload["data"]["skills"][0]["files"] == 9
+    assert list_payload["data"]["skills"][0]["files"] == 10
     shown = run_cli("skill", "show", "nvim-forge", "--json", cwd=tmp_path)
     assert shown.ok, shown.stderr
     show_payload = json.loads(shown.stdout)
@@ -346,7 +348,7 @@ def test_uv_build_wheel_clean_install_templates_dev_test_skill_and_sdist_rebuild
     installed_manifest = json.loads(
         (skill_target / "nvim-forge" / ".nvim-forge-manifest.json").read_text(encoding="utf-8")
     )
-    assert len(installed_manifest["files"]) == 9
+    assert len(installed_manifest["files"]) == 10
     exported = run_cli(
         "skill",
         "export",

@@ -99,7 +99,7 @@ def test_real_skill_cli_list_show_install_dry_run_conflict_uninstall(
     shown_data = json.loads(shown.stdout)["data"]
     assert shown_data["name"] == SKILL_NAME
     assert shown_data["skill_md"].startswith("---\n")
-    assert len(shown_data["files"]) == 9
+    assert len(shown_data["files"]) == 10
     unknown = _run_cli(["skill", "show", "not-a-skill", "--json"], cwd=tmp_path)
     assert unknown.returncode == 2
     assert json.loads(unknown.stdout)["status"] == "error"
@@ -113,7 +113,7 @@ def test_real_skill_cli_list_show_install_dry_run_conflict_uninstall(
     dry_data = json.loads(dry.stdout)["data"]
     assert dry_data["dry_run"] is True
     assert dry_data["installed"] is False
-    assert dry_data["plan"]["counts"]["create"] == 9
+    assert dry_data["plan"]["counts"]["create"] == 10
     assert not target.exists()
 
     installed = _run_cli(["skill", "install", "--target-dir", str(target), "--json"], cwd=tmp_path)
@@ -482,3 +482,131 @@ def test_installed_forge_skill_guides_cli_success_and_missing_tool(
     # Skill stays outside the generated project and outside HOME skill roots.
     assert not (home / ".claude" / "skills" / SKILL_NAME).exists()
     assert not (home / ".agents" / "skills" / SKILL_NAME).exists()
+
+
+def test_isolated_skill_composition_upgrade_user_edits_and_removal(tmp_path: Path) -> None:
+    import re
+
+    outside = tmp_path / "outside source 中文"
+    outside.mkdir()
+    skill_target = outside / "user-skills"
+    installed = _run_cli(
+        ["skill", "install", "--target-dir", str(skill_target), "--json"],
+        cwd=outside,
+    )
+    assert installed.returncode == 0, installed.stderr
+    skill_dir = skill_target / SKILL_NAME
+    comp = skill_dir / "references" / "composition.md"
+    assert comp.is_file()
+    comp_text = comp.read_text(encoding="utf-8")
+    for needle in (
+        "Composing",
+        "template_ambiguous",
+        "basic` + `library",
+        "cli` + `tui",
+        "agent` + `rpc",
+        "mock_cli.lua",
+    ):
+        assert (
+            needle in comp_text or needle.replace("Composing", "composition") in comp_text.lower()
+        ), needle
+
+    # All references/*.md links in installed SKILL.md resolve inside the installed skill.
+    skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    refs = set(re.findall(r"references/[A-Za-z0-9_.-]+\.md", skill_md))
+    assert "references/composition.md" in refs
+    # managed-development.md belongs to the upstream nvim-plugin-dev skill.
+    for ref in refs - {"references/managed-development.md"}:
+        assert (skill_dir / ref).is_file(), ref
+
+    # Simulate upgrade from a previous version lacking composition.md: restore
+    # unmodified managed files, create new composition.md, preserve user extra note.
+    comp.unlink()
+    manifest_path = skill_dir / MANIFEST_NAME
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"] = [
+        entry for entry in manifest["files"] if entry["path"] != "references/composition.md"
+    ]
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    user_note = skill_dir / "my-team-notes.md"
+    user_note.write_text("USER KEPT NOTE\n", encoding="utf-8")
+
+    upgraded = _run_cli(
+        ["skill", "install", "--target-dir", str(skill_target), "--json"],
+        cwd=outside,
+    )
+    assert upgraded.returncode == 0, upgraded.stderr
+    assert comp.is_file()
+    assert user_note.read_text(encoding="utf-8") == "USER KEPT NOTE\n"
+
+    # User-edited managed reference conflicts without force and is not overwritten.
+    comp.write_text(comp_text + "\nUSER_EDITED_COMPOSITION\n", encoding="utf-8")
+    conflicted = _run_cli(
+        ["skill", "install", "--target-dir", str(skill_target), "--json"],
+        cwd=outside,
+    )
+    assert conflicted.returncode != 0
+    assert "USER_EDITED_COMPOSITION" in comp.read_text(encoding="utf-8")
+    assert user_note.read_text(encoding="utf-8") == "USER KEPT NOTE\n"
+
+    # Generate a cli plugin while global skill exists, then remove global skill
+    # and confirm the project still runs native smoke and default CLI commands.
+    project = outside / "standalone-plugin.nvim"
+    nvim = _require("nvim")
+    generated = _run_cli(
+        [
+            "new",
+            str(project.name),
+            "--template",
+            "cli",
+            "--path",
+            str(outside),
+            "--no-mcp",
+            "--json",
+        ],
+        cwd=outside,
+        env_extra={"NVIM_FORGE_NVIM": nvim},
+    )
+    assert generated.returncode == 0, generated.stderr
+    # Uninstall preserves user-modified managed files in kept_modified.
+    kept = _run_cli(
+        ["skill", "uninstall", "--target-dir", str(skill_target), "--json"],
+        cwd=outside,
+    )
+    assert kept.returncode == 0, kept.stderr
+    assert "references/composition.md" in json.loads(kept.stdout)["data"]["kept_modified"]
+    assert "USER_EDITED_COMPOSITION" in comp.read_text(encoding="utf-8")
+
+    # A separate clean install uninstalls cleanly; extra user notes survive uninstall.
+    clean_target = outside / "clean-user-skills"
+    clean_install = _run_cli(
+        ["skill", "install", "--target-dir", str(clean_target), "--json"],
+        cwd=outside,
+    )
+    assert clean_install.returncode == 0, clean_install.stderr
+    clean_skill = clean_target / SKILL_NAME
+    clean_comp = clean_skill / "references" / "composition.md"
+    (clean_skill / "user-note.md").write_text("KEEP EXTRA\n", encoding="utf-8")
+    removed = _run_cli(
+        ["skill", "uninstall", "--target-dir", str(clean_target), "--json"],
+        cwd=outside,
+    )
+    assert removed.returncode == 0, removed.stderr
+    assert not clean_comp.exists()
+    assert not (clean_skill / MANIFEST_NAME).exists()
+    assert (clean_skill / "user-note.md").read_text(encoding="utf-8") == "KEEP EXTRA\n"
+
+    smoke = subprocess.run(
+        [nvim, "--headless", "--clean", "-u", "tests/minimal_init.lua", "-l", "tests/smoke.lua"],
+        cwd=project,
+        env=minimal_env(dict(os.environ)),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+    assert "smoke: ok" in smoke.stdout + smoke.stderr
+    # Global-only boundary: never copied into generated project even before removal.
+    assert not (project / ".agents/skills/nvim-forge").exists()
+    assert not (project / ".claude/skills/nvim-forge").exists()

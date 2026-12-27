@@ -49,25 +49,61 @@ FROZEN_TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
 CURRENT_TEMPLATE_IDS = ["agent", "basic", "cli", "library", "rpc", "tui"]
 TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 
-# Intentional chaos-testing template evolution. Unchanged baseline files keep
-# their original byte hashes; only listed files may drift and new chaos assets
-# are listed explicitly so unplanned template drift still fails this test.
-CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
+# Intentional post-baseline template evolution (chaos tests plus capability
+# composition assets). Unchanged baseline files keep their original byte
+# hashes; only listed files may drift and new assets are listed explicitly so
+# unplanned template drift still fails this test.
+_COMPOSITION_CHANGED = {"AGENTS.md", "CLAUDE.md"}
+_COMPOSITION_ADDED = {".agents/rules/composition.md", "docs/architecture.md"}
+
+_PRE_BASELINE_DRIFT: dict[str, dict[str, set[str]]] = {
+    "agent": {
+        "changed": {
+            "scripts/mock_agent_cli.lua",
+            "tests/integration/test_stream_ui.lua",
+            "tests/unit/test_session.lua",
+        },
+        "added": {"tests/support/barrier_transport.lua"},
+    },
+    "basic": {
+        "changed": {"tests/integration/test_plugin.lua"},
+        "added": set(),
+    },
+    "library": {
+        "changed": {"tests/pure_lua_spec.lua", "tests/unit/test_library.lua"},
+        "added": set(),
+    },
+    "rpc": {
+        "changed": {
+            "lua/{{ namespace }}/client.lua",
+            "scripts/mock_rpc_server.lua",
+            "tests/integration/test_stdio_server.lua",
+            "tests/unit/test_client.lua",
+        },
+        "added": set(),
+    },
     "tui": {
         "changed": {
             ".agents/rules/testing.md",
-            "AGENTS.md",
-            "CLAUDE.md",
             "lua/{{ namespace }}/panel.lua",
             "tests/integration/test_panel.lua",
-            "tests/ui/test_panel_ui.lua",
             "tests/scenarios/panel.md",
+            "tests/ui/test_panel_ui.lua",
         },
         "added": {
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
         },
     },
+}
+
+CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
+    template_id: {
+        "changed": set(_COMPOSITION_CHANGED) | _PRE_BASELINE_DRIFT[template_id]["changed"],
+        "added": set(_COMPOSITION_ADDED) | _PRE_BASELINE_DRIFT[template_id]["added"],
+        "rules_added": {".agents/rules/composition.md"},
+    }
+    for template_id in FROZEN_TEMPLATE_IDS
 }
 
 
@@ -168,12 +204,16 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         assert names.to_dict() == expected["names"]
         public = manifest.to_public_dict()
         for key, value in expected["public"].items():
+            drift = CHAOS_DRIFT.get(template_id, {})
             if key == "files":
                 baseline_outputs = {item["output"] for item in value}
                 actual_outputs = {item["output"] for item in public["files"]}
-                drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
                 assert baseline_outputs <= actual_outputs
-                assert actual_outputs - baseline_outputs == drift["added"]
+                assert actual_outputs - baseline_outputs == drift.get("added", set())
+                continue
+            if key == "rules":
+                assert set(value) <= set(public[key])
+                assert set(public[key]) - set(value) == drift.get("rules_added", set())
                 continue
             assert public[key] == value, (template_id, key)
         assert set(public) - set(expected["public"]) <= {"variants"}
@@ -188,8 +228,7 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         }
         drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
         expected_files = {
-            _canonical_rel(rel, names.namespace): value
-            for rel, value in expected["files"].items()
+            _canonical_rel(rel, names.namespace): value for rel, value in expected["files"].items()
         }
         actual_files = {
             _canonical_rel(rel, names.namespace): value for rel, value in actual.items()
@@ -379,7 +418,7 @@ def test_init_twice_preserves_user_files_and_dry_run_writes_nothing(tmp_path: Pa
     readme = project / "README.md"
     readme.write_text(readme.read_text(encoding="utf-8") + "\nUSER_MARKER\n", encoding="utf-8")
     user_file = project / "docs" / "keep.md"
-    user_file.parent.mkdir(parents=True)
+    user_file.parent.mkdir(parents=True, exist_ok=True)
     user_file.write_text("user content\n", encoding="utf-8")
     before = _file_snapshot(project)
 

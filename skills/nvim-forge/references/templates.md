@@ -20,6 +20,36 @@ template `cli` in `.nvim-forge.json`, and uses `scripts/mock_cli.lua` (not
 adapt `parse`, run diagnostics and check `checkhealth`, see the
 `One-shot CLI template` section of `references/cli.md`.
 
+## Templates are starting points, not single-capability ceilings
+
+One project uses one base template recorded in `.nvim-forge.json`; adding a
+CLI, panel, RPC client, pure computation core or session backend later is a
+Skill-orchestrated adaptation, never a second template `init` into the same
+path. Read `references/composition.md` for decision intake, component
+contracts and worked combinations.
+
+Key rules when choosing a starting point for a composite request:
+- Preserve an explicit compatible template or existing `.nvim-forge.json`
+  template metadata first. Otherwise choose by the plugin's **primary
+  behavior** and the template that preserves the most confirmed conventions
+  with the fewest unrelated dependencies — not by whether a repo happens to
+  contain a CLI. If none fits the plugin's main behavior, `basic` plus focused
+  modules is a valid start. Pure libraries stay `library` and independent.
+- Ask about a language, core boundary, protocol/framing or delivery mode only
+  when missing or conflicting and it changes the files/tests built now.
+  Candidate languages in a plan are not commitments; future distribution
+  channels do not block a local prototype.
+- Preserve each template's limits after adaptation: `tui` keeps pinned Git
+  `morph-nvim` and Git-only distribution unless morph.nvim is explicitly
+  excluded (then remove dependency and panel implementation before sync/test);
+  `rpc` framing applies only to JSON-RPC Content-Length services; pure Lua
+  promises break if native extensions or `vim` enter the pure module and must
+  be updated across `lux.toml`, docs, build and tests; `--managed` is
+  `basic`-only and metadata template IDs are never rewritten for capabilities.
+- Generated projects include `.agents/rules/composition.md` and
+  `docs/architecture.md` and link them from `AGENTS.md`/`CLAUDE.md`. They are
+  self-contained without the global `nvim-forge` skill.
+
 Only `basic` provides `--managed` (`managed` in `manifest.json` `variants`). It
 adds `nvim-pilot.toml`, an example target entry `lua/<ns>/managed.lua` and
 `docs/managed-development.md` to drive **Cockpit** embedded hot reload via the

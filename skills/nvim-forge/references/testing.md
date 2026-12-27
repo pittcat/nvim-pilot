@@ -2,16 +2,18 @@
 
 ## Generated interactive testing guidance
 
-All six templates generate `.agents/rules/testing.md` and
-`.agents/rules/debugging.md`; `AGENTS.md` and `CLAUDE.md` link to the local
-rules. The rules cover choosing between native mini.test suites and real
-terminal reproduction, reproducing before fixing, sending real keys, bounded
-waits with hit-enter handling, isolated runs and separate result reporting.
-`tui` projects generate `tests/scenarios/panel.md`; `agent` projects generate
-`tests/scenarios/stream.md`. Other templates have no scenario file. Older
-projects may still contain a historical `.agents/rules/interactive-testing.md`
-file; `init` leaves it untouched, so review and merge it manually against the
-current rules and scenarios.
+All six templates generate `.agents/rules/testing.md`,
+`.agents/rules/debugging.md` and `.agents/rules/composition.md`; `AGENTS.md`
+and `CLAUDE.md` link to the local rules. The rules cover choosing between
+native mini.test suites and real terminal reproduction, reproducing before
+fixing, sending real keys, bounded waits with hit-enter handling, isolated
+runs and separate result reporting. `tui` projects generate
+`tests/scenarios/panel.md` (and chaos scenario/criteria files under
+`tests/scenarios/`); `agent` projects generate `tests/scenarios/stream.md`.
+Other templates have no scenario files unless added by an explicit project
+adaptation. Older projects may still contain a historical
+`.agents/rules/interactive-testing.md` file; `init` leaves it untouched, so
+review and merge it manually against the current rules and scenarios.
 
 - Generated projects never require an optional terminal automation tool: the
   native `scripts/test.lua` suites and smoke checks stay mandatory and must
@@ -75,6 +77,66 @@ current rules and scenarios.
 - `--keep-artifacts` preserves `runner-report.json` and `test.log` in the
   sandbox; otherwise sandbox is cleaned and failure details appear in
   diagnostics/JSON.
+
+## Multi-component and real-integration verification
+
+For composed projects (CLI + plugin, library core + adapter, service + UI),
+report three groups separately — never let one group stand in for another:
+
+1. **Component self-tests** in each component's own toolchain (for example
+   `cargo test --manifest-path ...`, `go test ./...` in the CLI directory,
+   `nvim --headless -u NONE -l tests/pure_lua_spec.lua` or `lua` for pure Lua
+   modules, plus Lua unit mini.test suites). `scripts/test.lua` only collects
+   `tests/{unit,integration,ui}/test_*.lua`; it does not run Cargo/Go tests or
+   `tests/pure_lua_spec.lua` — run and report those separately.
+2. **Cross-component contract tests** (place real-artifact integration tests
+   in `tests/integration/test_*.lua` or a separate explicitly-invoked test
+   file, clearly named for real vs stand-in runs):
+   - Point `executable` at the **explicit absolute path of the just-built
+     artifact**, not a bare name resolved via `PATH` (an old same-name binary
+     on `PATH` must never be picked up). Pass `cwd` explicitly via `vim.system`
+     options or an explicit directory argument to the tool, never ambient
+     `:cd`. Set minimal deterministic environment in tests when tool behavior
+     depends on env vars (for example locale or config dirs).
+   - Use **identical inputs** in terminal CLI, Lua API and editor command
+     checks, including spaces and multi-byte UTF-8 (e.g. `"alpha beta 中文 🚀"`).
+     Parse outputs and compare semantic values (lists/fields), not raw JSON
+     formatting or hash order. Also assert editor-visible result (command
+     output notification, buffer lines or panel lines) matches.
+   - Keep mock-based tests (`scripts/mock_cli.lua`, `scripts/mock_rpc_server.lua`,
+     fake `vim.system`) in separate clearly labeled unit/fault cases. They are
+     required for deterministic `badjson`/timeout/ignore-term coverage but do
+     not prove real binary integration.
+   - **Negative mutation checks (run during feature acceptance):**
+     (a) missing real executable → test expecting integration must fail or
+     report `spawn_error` with no fallback payload;
+     (b) stale/incompatible artifact at the configured path (wrong JSON
+     schema or old version) → must fail with `invalid_output`/`exit_error`
+     rather than pass;
+     (c) restore correct artifact → pass. Never delete or overwrite the user's
+     real build outputs to simulate (b); use a temp directory copy or a
+     temporary config override and restore config in `finally`/after each case.
+3. **User-visible behavior** in real isolated Neovim: editor command results,
+   buffer lines, screen content, focus and cursor after close/reopen, session
+   text ownership after cancel/new-session and service exit/restart.
+
+Cross-boundary robustness assertions (reuse the seven layers when Chaos runs):
+- **Late/old response isolation:** result from superseded run or cancelled
+  session A cannot overwrite newer run B or closed panel state. Use a
+  controllable stand-in with explicit event barriers for deterministic unit
+  coverage, and note if real-binary timing race was only tested via stand-in.
+- **Focus and cursor:** after closing a panel with its key mapping, current
+  window/buffer/cursor return to source values and real typed characters land
+  only in the source buffer.
+- **No residue:** after cancel, teardown, service exit and Neovim exit, owned
+  child processes are reaped (check real PID liveness for spawned binaries, not
+  only Lua handle flags), timers stopped, pending request tables empty and
+  autocmd groups/windows cleaned. Pre-existing external services stay running.
+- Chaos is **opt-in**: ordinary generation and `nvim-forge test` never start
+  long exploratory runs. When `nvim-chaos-test` is installed and authorized,
+  hand it the component contracts from `docs/architecture.md` and existing
+  stand-ins; without it, encode stable cross-boundary assertions as native
+  mini.test cases and report long exploratory variants as unexplored/unverified.
 
 ## Safe headless validation checks
 

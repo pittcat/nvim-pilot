@@ -170,7 +170,7 @@ Example batch interaction (see each skill's `references/ui-automation.md`):
 - Remote hosts use a preconfigured fixed SSH stdio launch command: the MCP
   server and every path/sandbox run on the remote host, host-key checking is
   never disabled, and failures never fall back to a local instance.
-- Eleven bundled Skills document the live-capture, runtime-debug, remote and
+- Twelve bundled Skills document the live-capture, runtime-debug, remote and
   Forge project workflows; install them offline with `nvim-pilot skills install --dir ...`.
   `nvim-forge` is global-only and is never copied into generated projects.
   Explicit interactive DAP pause/multi-language debugging remain P2 scope.
@@ -373,6 +373,18 @@ previous complete version for `nvim-pilot resources rollback`. All install
 paths require Lux (`lx sync --lua-version 5.1`) to provision the locked Lua
 5.1 dependencies (`rxlua 0.0.3`; `mini.nvim` only for tests).
 
+Every Forge template also ships `.agents/rules/composition.md` and
+`docs/architecture.md` and links both from `AGENTS.md`/`CLAUDE.md`. The
+global-only `nvim-forge` skill composes multi-component goals and development
+plans around a single Forge base template (for example a same-repo CLI plus
+Neovim plugin, `basic`+`library`, `cli`+`tui` or `agent`+`rpc`+UI): it asks only
+blocking decisions such as an unchosen new-CLI language, keeps candidate and
+reference-example choices separate from confirmed ones, preserves existing
+CLI sources and user READMEs, and verifies component self-tests, real
+cross-component contracts and user-visible behavior separately. The global
+`nvim-forge` skill is never required to build or test a generated project
+afterward.
+
 ### 4. Install the agent skills (optional)
 
 The binary ships twelve agent skills (including the global-only `nvim-forge`
@@ -396,9 +408,14 @@ verification and troubleshooting. The `nvim-plugin-dev` skill installs with
 its exploration/testing references and portable regression templates; it does
 not bundle `mini.test` itself, so the target project provides that dependency
 locally (the templates support an offline `NVIM_PLUGIN_DEPS` list). The
-`nvim-chaos-test` skill selects Chaos variants by plugin capability, applies
-the six-template seven-layer acceptance matrix, requires explicit async event
-barriers and turns stable findings into deterministic project-native tests.
+`nvim-chaos-test` skill selects Chaos variants by plugin capability (including
+multi-component cross-boundary capabilities such as real CLI artifact identity,
+service restart and late-response ownership), applies the seven-layer acceptance
+matrix, requires explicit async event barriers and turns stable findings into
+deterministic project-native tests. The global `nvim-forge` skill ships an
+on-demand `references/composition.md` guide for multi-component decisions and
+three worked combinations; `nvim-plugin-dev` covers joint sandbox debugging with
+sibling binaries and services.
 
 ## Upgrade notes
 

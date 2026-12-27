@@ -38,6 +38,7 @@ expected=(
   "skills/nvim-chaos-test/references/regression.md"
   "skills/nvim-forge/SKILL.md"
   "skills/nvim-forge/references/cli.md"
+  "skills/nvim-forge/references/composition.md"
   "skills/nvim-forge/references/mcp-integration.md"
   "skills/nvim-forge/references/templates.md"
   "skills/generate-safe-nvim-lua/SKILL.md"
@@ -164,6 +165,7 @@ PYEOF
     test -s "$run_dir/skills/nvim-theme-dev/references/ui-automation.md"
     test -s "$run_dir/skills/nvim-theme-dev/references/connection-operations.md"
     test -s "$run_dir/skills/nvim-forge/references/cli.md"
+    test -s "$run_dir/skills/nvim-forge/references/composition.md"
     test -s "$run_dir/skills/nvim-forge/references/mcp-integration.md"
     for rel in \
       nvim-plugin-dev/references/exploration.md \

@@ -28,6 +28,7 @@ MANIFEST_NAME = ".nvim-forge-manifest.json"
 MANIFEST_SCHEMA_VERSION = "1"
 REQUIRED_REFERENCES = (
     "references/cli.md",
+    "references/composition.md",
     "references/templates.md",
     "references/project-layout.md",
     "references/dependencies.md",

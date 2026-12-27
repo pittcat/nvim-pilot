@@ -420,7 +420,7 @@ T["notifications match success result and error state"] = function()
   if not ok then
     error(test_err, 0)
   end
-end)
+end
 
 T["command bang cancels a running command and the next run completes"] = function()
   local plugin = fresh_plugin({ timeout_ms = 5000, kill_grace_ms = 80 })
@@ -469,7 +469,7 @@ T["command bang cancels a running command and the next run completes"] = functio
   if not ok then
     error(test_err, 0)
   end
-end)
+end
 
 T["missing executable error recovers after restoring configuration"] = function()
   local plugin = fresh_plugin({
@@ -490,6 +490,6 @@ T["missing executable error recovers after restoring configuration"] = function(
   expect.equality(restore_st.state, "success")
   expect.equality(pid_dead(restore_st.pid), true)
   plugin.teardown({ wait_ms = 1000 })
-end)
+end
 
 return T

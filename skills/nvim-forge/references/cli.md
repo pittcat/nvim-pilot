@@ -244,3 +244,196 @@ LUA
 nvim --headless --clean -u tests/minimal_init.lua -l "$TMP_CLI_CHECK/check.lua"; rc=$?; rm -rf "$TMP_CLI_CHECK"; test "$rc" -eq 0
 ```
 <!-- skill-cli-check:end -->
+
+## Composing a CLI with a Neovim plugin
+
+Use this section when the deliverable includes a **CLI that really runs in the
+terminal** and a plugin that calls it (or only calls an existing/external tool).
+For architecture decisions, component contract records and mixed-repo root
+safety read `references/composition.md` alongside this file.
+
+Forge has **no language option** and no combined CLI+plugin template. Keep one
+Lua plugin template (`cli`, or `basic`/`tui` per primary behavior) and build the
+CLI component in the language and directory the user plan specifies. Never add
+CLI source code as a replacement for `scripts/mock_cli.lua` — that script
+remains a controllable fault-test stand-in.
+
+Before writing any stack files, confirm that language and core boundary are
+decided (plan, user answer, or recorded delegated decision). If the plan only
+lists candidate languages ("Rust or Python"), ask that one blocking question
+and do not generate Cargo or Python project files before the answer.
+
+### Flow 1 — From-scratch same-repo CLI + plugin
+
+Repository and plugin layout example (adapt directories to the plan):
+
+```text
+repo-root/
+  cli/                      # real standalone CLI (its own toolchain)
+    Cargo.toml              # or go.mod, pyproject.toml, etc. (chosen language)
+    src/...                 # real minimal feature, not a hello-world mock
+  plugin/                   # Neovim plugin (Forge template `cli` via init)
+    lua/<ns>/...            # runner, config, public API, health
+    tests/...               # mini.test suites (real integration + mock faults)
+    scripts/mock_cli.lua    # untouched fault-injection stand-in
+  docs/architecture.md      # or plugin/docs/architecture.md: link one canonical doc
+```
+
+Steps (assume plugin subdirectory `plugin/` and CLI subdirectory `cli/`, or
+adjust to a single root when both live together without colliding):
+
+1. **Decide roots and generate the Lua plugin without touching the outer repo root.**
+   In an existing repo, create the authorized empty `plugin/` directory and run
+   `nvim-forge init --path <abs-repo>/plugin --template cli [--no-mcp] --dry-run --json`
+   then apply. Never run `new` into an existing repo subdirectory and never run
+   `init` at `repo-root/` unless the plugin itself owns that root. If the repo
+   root must stay clean of plugin manifests, render a `cli` reference into a
+   temp dir and merge selected Lua/test files into `plugin/`.
+2. **Implement the minimal real CLI feature** in `cli/` with the chosen
+   language and build it:
+   - Rust example: `cargo build --release --manifest-path <abs>/cli/Cargo.toml`
+     produces `<abs>/cli/target/release/<bin>` (or custom `--target-dir`).
+     Component self-tests: `cargo test --manifest-path <abs>/cli/Cargo.toml`.
+   - Go example: `go build -o <abs>/bin/<bin> ./cmd/<bin>` run with explicit
+     cwd `<abs>/cli`. Component self-tests: `go test ./...` in `cli/`.
+   - Python example (when chosen by plan): package entry point installed into a
+     project-local venv (e.g. `uv venv <abs>/.venv-cli` and
+     `uv pip install --python <abs>/.venv-cli/bin/python -e <abs>/cli`), giving
+     the concrete executable `<abs>/.venv-cli/bin/<bin>` with `#!/...python`
+     shebang. Do not rely on an ambient global `python` on `PATH`.
+   Define and document the minimal real behavior: input argument(s), stdout
+   format (e.g. one JSON object `{"items": [...], "count": N}` or newline JSON),
+   empty-result convention (usually exit `0` with empty `items`), stderr for
+   diagnostics, and non-zero exit codes for real failures. Test the binary
+   directly in a terminal without Neovim first.
+3. **Record the contract and artifact identity** in the architecture record:
+   actual binary path, build command, `cwd` (e.g. directory being searched,
+   explicit `cwd` option), fixed `args`, query argv position, output JSON
+   schema, error/exit mapping and timeout/cancel policy, plus build identifier
+   (version string or sha256 of binary during verification).
+4. **Wire the plugin runner to that built artifact.** With the `cli` template's
+   runner API (`require("<ns>").setup` + `run`), set `executable` to the
+   resolved absolute artifact path (never a bare name on `PATH` for an in-repo
+   binary) and adapt `parse` to the real output:
+
+   ```lua
+   -- Example wiring inside tests or setup: pass absolute project paths from config.
+   local repo_root = vim.fn.fnamemodify(plugin_root, ":p:h") -- or explicit config root_dir
+   local bin = repo_root .. "/cli/target/release/searcher"
+   require("<ns>").setup({
+     executable = bin,                  -- real built binary, NOT scripts/mock_cli.lua
+     args = { "--format", "json" },     -- fixed flags; query appended as ONE argv item
+     timeout_ms = 5000,
+     kill_grace_ms = 500,
+     present = false,                   -- or keep notify for user-facing command
+     parse = function(stdout)
+       local ok, decoded = pcall(vim.json.decode, vim.trim(stdout or ""))
+       if not ok or type(decoded) ~= "table" or type(decoded.items) ~= "table" then
+         return nil, "expected JSON object with array field items"
+       end
+       return { items = decoded.items, count = #decoded.items, text = tostring(decoded.count or 0) }
+     end,
+   })
+   -- Note: cli template's run(query, { on_done = fn }) passes cwd from runner options
+   -- only if configured/supported by the template runner; verify runner.lua's
+   -- `vim.system` opts before relying on cwd. If runner.lua has no cwd option,
+   -- pass an explicit search directory as an argv flag (e.g. "--dir", cwd) in fixed
+   -- or per-call args, or add a validated `cwd` option in runner.lua's vim.system
+   -- call as a listed Phase B merge. Never rely on Neovim's ambient :cd silently.
+   ```
+
+   Inspect `lua/<ns>/runner.lua` in the generated project before assuming its
+   `setup` keys: use the keys it actually supports, or add a validated `cwd`
+   option to `config.lua` + `vim.system` options in `runner.lua` as part of the
+   Phase B merge (with a unit test for invalid `cwd` type leaving config intact).
+   If passing cwd as a tool flag (`--dir`), that is even more explicit and
+   portable across Neovim cwd changes.
+5. **Connect the editor command and healthcheck.** Add one user command (or
+   adapt the template's command) that calls the Lua API and displays/returns the
+   parsed result. Update `lua/<ns>/health.lua` to check `executable` resolution
+   (`vim.fn.executable(bin) == 1` and, if helpful, `vim.fn.resolve(vim.fn.exepath(bin))`
+   equals the expected build path) without launching the tool or falling back.
+6. **Verify three levels separately** (commands recorded with real exit codes):
+   - **CLI self-test / direct terminal run:** run `<abs-bin>` with fixed args +
+     `"中文 多字 节 query"` (spaces + multi-byte) from the specified `cwd`; parse
+     stdout independently and check exit code and result.
+   - **Lua API contract test:** run `require("<ns>").run(query, { on_done = ... })`
+     with the same query/cwd and assert the parsed `items` match the terminal
+     CLI's items semantically (not string order of keys).
+   - **Editor command / UI check:** execute the plugin's user command (or
+     `nvim --headless` script calling `vim.api.nvim_cmd`) and assert visible
+     notification/lines/results agree with the Lua API result for the same input.
+   - **Stand-in fault tests stay separate:** unit tests with injected `vim.system`
+     or `mock_cli.lua` test `badjson`/`sleep`/`ignore-term` fault handling and
+     should be reported separately from real-binary integration tests.
+7. **Prove tests detect wrong artifacts (not silent fallback):**
+   - Temporarily point `executable` at a non-existent path → run must end in
+     `spawn_error` and must NOT return mock output.
+   - Point `executable` at an incompatible/stale artifact (or temporarily rename
+     the real built binary and place a stale schema binary at that path in a
+     temp test dir — never destroy user files) → run must fail with
+     `invalid_output` or `exit_error`/version mismatch, never silently pass.
+   - Restore the correct built binary and re-run → passes. Record all three
+     outcomes in test evidence. Leave no temporary fake binary behind.
+
+### Flow 2 — Integrating an existing in-repo CLI
+
+When the repository already has a CLI implementation:
+1. **Confirm reuse vs new** if not already stated in the plan. If reuse is
+   intended (the common case), never overwrite existing CLI source files,
+   `Cargo.toml`/`go.mod`/`pyproject.toml`, Makefile, tests or README.
+2. Read its build manifest and README/Makefile to find its real build command
+   and output path, its CLI flags and a real sample output. Run its existing
+   test/build command with explicit argv and cwd. If its build tool is
+   missing, report environment blocked and keep independent Lua checks running.
+3. Build only to the tool's own build output directory (do not add a parallel
+   build system). Point plugin `executable` at that built binary (or a
+   user-configured `executable` defaulting to that path), adapt `parse` to the
+   tool's actual stdout format, and pass explicit arguments/cwd per Flow 1.
+4. Run `nvim-forge init` only into the plugin directory (or a separate
+   subdirectory) — never into the existing CLI root with a conflicting template
+   layout. Verify the existing CLI source tree and build manifests are unchanged
+   (`git diff -- <cli-paths>` clean of unintended edits).
+
+### Flow 3 — External-tool-only integration (no new CLI project)
+
+When the plugin only calls an already-installed external program (`git`,
+`rg`, `jq`, a user-supplied binary, etc.):
+1. **Do not create a new CLI project, Cargo/go/python directory, compiler
+   toolchain or wrapper executable.** Use the `cli` template's Lua runner (or
+   adapt it) pointed at the external tool.
+2. You need only the executable entry (name on `PATH` or explicit configured
+   path), fixed `args`, query passing rule, output format for `parse`, error
+   codes and timeout/cancel expectations from the plan/user. No language
+   architecture interview is needed.
+3. Configure `executable` and `parse`; `:checkhealth <ns>` reports availability
+   via `executable()`/`exepath()` without running the tool. When the external
+   tool is absent, runs report `spawn_error` (no mock fallback in real use),
+   native unit tests using mocks still pass, and real-tool integration tests
+   are reported skipped/blocked (exit code 3 semantics or explicit
+   environment reason), never passed by substituting the mock.
+
+### Working directory, arguments, output, error, cancel and cleanup summary
+
+- **Arguments:** `vim.system({ executable, unpack(fixed_args), query }, ...)` —
+  never concatenate a command string or call a shell for user queries. Keep
+  query separate as one argv item; handle empty query per contract (omit item
+  or pass explicit flag).
+- **cwd:** set `cwd` in `vim.system` opts or pass explicit directory argument to
+  the tool; record which one is used in `docs/architecture.md`. Resolve relative
+  paths before async execution so a later `:cd` cannot change a running task's
+  target directory.
+- **Output:** stdout carries only the documented machine-readable payload;
+  human logs/diagnostics belong on stderr. `parse` runs only on clean exit
+  (code 0, signal 0, not cancelled/timed out) and returns `result, err` — never
+  raises uncaught errors out of the event loop callback.
+- **Errors:** map launch failure → `spawn_error`, non-zero exit/signal →
+  `exit_error`, malformed/missing fields on stdout → `invalid_output`, timer
+  expiry → `timeout`, explicit cancel/new query/teardown → `cancelled`. Keep
+  raw secrets/long payloads out of error summaries.
+- **Cancel and cleanup:** first terminal reason wins; SIGTERM on the owned
+  process handle, then bounded SIGKILL after `kill_grace_ms`, reaping in exit
+  callback; timers stopped and closed; superseded callbacks check run ID /
+  generation before touching `M._state` or UI buffers. Only child processes
+  spawned by this plugin instance are terminated — never kill a pre-existing
+  service by name or port.

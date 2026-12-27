@@ -154,6 +154,47 @@ def test_template_renders_consistent_project_for_each_name(template_id: str) -> 
             assert "\r" not in content, path
 
 
+@pytest.mark.parametrize("template_id", TEMPLATE_IDS)
+def test_composition_rules_and_architecture_doc_render_per_template(template_id: str) -> None:
+    manifest = load_template(template_id)
+    names = normalize_names("compose-demo.nvim")
+    rendered = render_project(manifest, names)
+    files = {item.path: item.content for item in rendered.files}
+
+    assert ".agents/rules/composition.md" in manifest.rules
+    rule = files[".agents/rules/composition.md"]
+    arch = files["docs/architecture.md"]
+    assert len(rule.encode("utf-8")) > 1000
+    assert len(arch.encode("utf-8")) > 1000
+    assert ".agents/rules/composition.md" in files["AGENTS.md"]
+    assert "docs/architecture.md" in files["AGENTS.md"]
+    assert "docs/architecture.md" in rule
+    assert "`docs/architecture.md`" in rule
+    for text in (rule, arch):
+        assert "agent-tty" not in text.lower()
+        assert "interactive-testing.md" not in text
+        assert "tests/scenarios/" not in text or template_id in {"tui", "agent"}
+        assert "`tests/scenarios/" not in text
+
+    if template_id == "library":
+        assert "no plugin entry under `plugin/`" in rule
+        assert ".agents/rules/neovim-api.md" not in rule
+        assert names.plugin_file not in files
+    else:
+        assert f"lua/{names.namespace}/init.lua" in rule
+    if template_id == "cli":
+        assert "`scripts/mock_cli.lua`" in rule and "spawn_error" in rule
+    elif template_id == "tui":
+        assert "morph.nvim" in rule and "Git-only" in rule
+        assert "For LuaRocks distribution" not in rule and "For LuaRocks distribution" not in arch
+    elif template_id == "rpc":
+        assert "non-JSON-RPC" in rule or "does not speak" in rule
+    elif template_id == "agent":
+        assert "session B" in rule and "late chunks" in rule
+    elif template_id == "basic":
+        assert "nvim-pilot.toml" in rule
+
+
 def test_library_template_has_no_plugin_entry_or_vim_dependency() -> None:
     manifest = load_template("library")
     names = normalize_names("calc.nvim")

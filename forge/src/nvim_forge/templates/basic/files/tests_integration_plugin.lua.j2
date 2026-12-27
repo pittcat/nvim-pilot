@@ -110,7 +110,7 @@ T["valid setup then invalid options keeps config and notification prefix"] = fun
   expect.equality(result.ok_cmd, true)
   expect.equality(#result.notifications, 1)
   expect.equality(result.notifications[1].message:find("prefix: safe-prefix", 1, true) ~= nil, true)
-end)
+end
 
 T["status configuration copy cannot mutate the actual config"] = function()
   local result = child.lua_get(([[
@@ -134,7 +134,7 @@ T["status configuration copy cannot mutate the actual config"] = function()
   expect.equality(result.is_table, true)
   expect.equality(result.prefix, "copy-safe")
   expect.equality(result.enabled, true)
-end)
+end
 
 T["consecutive commands notify once each and reload keeps one command"] = function()
   local result = child.lua_get(([[
@@ -192,7 +192,7 @@ T["consecutive commands notify once each and reload keeps one command"] = functi
   expect.equality(result.messages[4]:find("prefix: " .. namespace, 1, true) ~= nil, true)
   expect.equality(result.messages[5]:find("prefix: " .. namespace, 1, true) ~= nil, true)
   expect.equality(result.autocmds_after, result.autocmds_before)
-end)
+end
 
 T["checkhealth reports module and runtime status without errors"] = function()
   child.cmd("checkhealth " .. namespace)

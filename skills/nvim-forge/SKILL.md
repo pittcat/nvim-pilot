@@ -1,6 +1,6 @@
 ---
 name: nvim-forge
-description: Use the nvim-forge CLI to choose a Neovim plugin template, create a new plugin project, initialize an existing plugin safely (including non-interactive plan-driven setup of a development plan into an existing repo), diagnose the local toolchain, run the generated project's native tests/workflows, and prepare local release artifacts. Use when the user asks to scaffold a Neovim plugin (basic, library, tui, agent, rpc or cli), initialize a plugin from a development plan, add missing engineering files/MCP config to an existing plugin, diagnose nvim/lx/nvim-pilot/tooling, or use the nvim-forge command. Do not use it to debug a live plugin in a working Neovim instance; inside a generated plugin project, read that project's AGENTS.md/CLAUDE.md and .agents/rules/ first and delegate plugin reproduction/debugging to the project-installed upstream nvim-plugin-dev skill.
+description: Use the nvim-forge CLI to choose a Neovim plugin template, create a new plugin project, initialize an existing plugin safely (including non-interactive plan-driven setup of a development plan into an existing repo), compose multi-component projects from a goal or plan (such as a same-repo CLI and Neovim plugin, library core plus plugin, or RPC service plus UI), diagnose the local toolchain, run the generated project's native tests/workflows, and prepare local release artifacts. Use when the user asks to scaffold a Neovim plugin (basic, library, tui, agent, rpc or cli), turn a natural-language goal or development plan into a plugin or multi-component project, initialize a plugin from a development plan, add missing engineering files/MCP config to an existing plugin, diagnose nvim/lx/nvim-pilot/tooling, or use the nvim-forge command. Do not use it to debug a live plugin in a working Neovim instance; inside a generated plugin project, read that project's AGENTS.md/CLAUDE.md and .agents/rules/ first and delegate plugin reproduction/debugging to the project-installed upstream nvim-plugin-dev skill.
 ---
 
 # nvim-forge
@@ -19,7 +19,8 @@ included in generated projects, and `nvim-forge new` / `init` never install it.
 |---|---|
 | Exact CLI commands, flags, exit codes, JSON envelope | `references/cli.md` |
 | Choosing `basic` / `library` / `tui` / `agent` / `rpc` / `cli` | `references/templates.md` |
-| One-shot external CLI tool: wiring, `parse` adapter, cancel/timeout and fault diagnosis | `references/cli.md` (`One-shot CLI template`) |
+| Multi-component goal or plan, same-repo CLI + plugin, combining capabilities, ambiguous markers, component contracts | `references/composition.md` |
+| One-shot external CLI tool: wiring, `parse` adapter, cancel/timeout and fault diagnosis; three CLI/plugin composition flows | `references/cli.md` (`One-shot CLI template` and `Composing a CLI with a Neovim plugin`) |
 | What a generated project contains and how to work in it | `references/project-layout.md` |
 | Lux, test dependencies, morph.nvim Git-only limits | `references/dependencies.md` |
 | `dev`, `test`, `check`, `fmt`, `docs`, `build`; mini.test; screenshots | `references/development.md` |
@@ -57,27 +58,52 @@ standalone binary needs matching resources first (`nvim-pilot resources install
 the bounded `nvim-forge` CLI resolution below; never scan the filesystem or
 call a different nvim-pilot found on `PATH` from inside Forge callbacks.
 
-## Plan-driven initialization (non-interactive)
+## Plan-driven baseline initialization (non-interactive once architecture is decided)
 
 When the user gives you a development/design plan (or a repo containing one,
 such as `docs/plans/*.md`) and asks to set up or scaffold the project with
-nvim-forge, run the whole baseline setup **without asking the user to choose
-templates, flags, `new` vs `init`, or whether to run tests**. Decide from
-plan text and `--json` output; reserve questions for genuine contradictions.
+nvim-forge, run the **baseline template setup** without asking the user to
+choose templates, flags, `new` vs `init`, or whether to run tests — **limited
+to template parameters, target path and decisions the plan/user has already
+made**. Decide those from plan text and `--json` output.
+
+Before running this flow on anything beyond a plain template baseline, read
+`references/composition.md`:
+- **Scaffolding the default `cli` example** is baseline template generation
+  and needs no language interview. **Implementing a standalone CLI** (or a
+  real service/compute library with a Neovim plugin) is a product component:
+  if its language or core boundary is not yet decided (or only listed as
+  candidates), ask only that blocking question first and write no stack files
+  for it before the answer. Never re-ask decided architecture, and never let
+  future distribution channel block a local prototype.
+- Multi-component composition, component contracts, three cross-component
+  patterns (`basic`+`library`, `cli`+`tui`, `agent`+`rpc`+UI), excluded default
+  dependencies/protocols, multi-marker ambiguity and real-vs-stand-in rules
+  are specified in `references/composition.md`.
 
 1. **Extract choices from the plan; never re-ask what it states.** Read the
    plan and take: template ID (an explicit template statement or link, e.g.
-   `basic`), target directory (the existing repo root if a repo already
-   exists; otherwise `new <name>`), and Lua version (default `5.1`). If the
-   plan names a template, use it directly instead of listing template options.
-2. **Choose `new` vs `init` by target directory existence:**
-   - Target path does not exist → `new <name> --template <t> [--path <parent>]`.
+   `basic`, or the compatible starting point selected per `references/composition.md`),
+   target directory (the existing repo root only when the plugin itself lives
+   at repo root; otherwise a plugin subdirectory or `new <name>`), and Lua
+   version (default `5.1`). If the plan names a template, use it directly
+   instead of listing template options (unless it conflicts with a hard user
+   constraint — then name the conflict per `references/composition.md`).
+2. **Choose `new` vs `init` by target directory existence and repository root:**
+   - Target path does not exist and is not a subdirectory being added to an
+     existing Git repository → `new <name> --template <t> [--path <parent>]`.
    - Target path already exists — including an empty Git repo holding only
      `.git`, `docs/plans/*`, `README*` and no `.nvim-forge.json` →
      `init --path <target-dir> --template <t>`. Always pass `--template`
-     explicitly to `init` when `.nvim-forge.json` is absent. `new` refuses
-     existing targets: never delete, move or empty an existing directory to
-     force `new` through, and never look for `--force` (`init` has none).
+     explicitly to `init` when `.nvim-forge.json` is absent — **except** when
+     legacy markers are ambiguous (`template_ambiguous` risk from multiple
+     template markers): resolve that ambiguity with plan/user evidence first
+     rather than blindly overriding markers. If adding a plugin subdirectory
+     inside an existing repo, create the authorized empty target subdirectory
+     and `init` into that subdirectory so `new` never creates a nested `.git`
+     and root build/README files are not polluted. `new` refuses existing
+     targets: never delete, move or empty an existing directory to force
+     `new` through, and never look for `--force` (`init` has none).
 3. **MCP defaults and non-blocking trust:** omit `--no-mcp` by default so MCP
    configs and project skills are installed. Only retry with `--no-mcp` if
    the plan asks for it or `init` fails with an `nvim_pilot_*` environment
@@ -162,7 +188,10 @@ Pick:
   selection, Lua wiring to your own executable, `parse` result adaptation and
   stage-by-stage fault diagnosis (spawn_error / exit_error / invalid_output /
   timeout / cancelled) without installing any language toolchain, read
-  `references/cli.md` (`One-shot CLI template`) and `references/templates.md`.
+  `references/cli.md` (`One-shot CLI template`). For a same-repository CLI
+  binary plus plugin, an existing CLI, or external-tool-only integration, also
+  read `references/cli.md` (`Composing a CLI with a Neovim plugin`) and
+  `references/composition.md`.
 
 ### Managed development variant (embedded Cockpit)
 
@@ -284,10 +313,12 @@ project's native rules and replay the applicable scenario manually; never
 require installing an optional tool before doing the native work.
 
 For interactive defects (keys, focus, modes, rendering, streaming UI), use the
-project's `tests/scenarios/` steps when present: `tui` ships
-`tests/scenarios/panel.md` and `agent` ships `tests/scenarios/stream.md`; all
-six templates ship `tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`
-with seven-layer criteria, local stand-ins and collected offline cases.
+project's scenario steps when present (`tui` ships `tests/scenarios/panel.md`,
+`agent` ships `tests/scenarios/stream.md`, and `tui` also ships
+`tests/scenarios/chaos.md` and `tests/scenarios/chaos.json`; all six templates
+ship native rules, stand-ins and offline suites — see `references/testing.md`
+and the generated `.agents/rules/composition.md` for multi-component and
+cross-boundary checks without requiring any optional skill).
 The same steps work manually and with an authorized automation skill; report
 native tests, interactive checks, automation/MCP checks and cleanup
 separately, and mark anything you could not observe as unverified.
