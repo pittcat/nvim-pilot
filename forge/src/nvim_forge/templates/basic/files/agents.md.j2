@@ -134,3 +134,62 @@ A change is complete only when:
   unavailable or unauthorized, follow the native rules (and the project
   scenario when present) and report automation as unverified.
 - This project never contains the `nvim-forge` global skill.
+{%- if variant is defined and variant == "managed" %}
+
+## Managed Cockpit development (`--managed` variant)
+
+This project was generated with `--managed`: it includes `nvim-pilot.toml`
+(target `{{ namespace }}`, entry `{{ namespace }}.managed`, module whitelist)
+and `lua/{{ namespace }}/managed.lua` as an example managed target entry.
+**Use the embedded Cockpit hot-reload loop to verify code edits in a live
+sandboxed Neovim instead of reopening a fresh instance on every edit.** Read
+`docs/managed-development.md` (self-contained, works without installed Pilot
+Skills) before starting your first managed session.
+
+For Agents working in this repository:
+
+1. **Adapt the target to real plugin behavior.** The shipped `managed.lua` only
+   demonstrates lifecycle hooks on demo `title`/`selected`/`items` fields.
+   Edit it (or point `entry` in `nvim-pilot.toml` to your own managed entry
+   module) so `setup` creates/registers real plugin state and `snapshot()`
+   returns a **plain-data Lua table** of your business fields (top-level table
+   required; never `nil` or boolean). Add edited modules to `modules` in
+   `nvim-pilot.toml` (must include `entry`). Keep normal `init.lua` independent
+   of Cockpit and nvim-pilot.
+2. **Own one session and check preflight.** Start either an MCP session via
+   `debug_sandbox` plan/create (`mode: "custom"`, `managed: {"target": <abs
+   project dir>}`, `plugin_source: "link"` for host working-tree edits or
+   `"copy"` for an isolated snapshot) or a CLI session with
+   `nvim-pilot dev --managed --project "$PWD" --source link --ui-backend
+   persistent --json`. Check `preflight_ok` is `true` and read
+   `preflight_errors` before creating if `false`. Runtime resources must be
+   installed (`nvim-pilot resources status --json` -> `installed` and
+   `verified` true; bundles ship rxlua in `.lux/5.1`). Running `lx sync` in
+   this project only installs `mini-nvim`, not Cockpit's rxlua. Never mix CLI
+   and MCP experiments or attach to another session's `experiment_id`.
+3. **One batch, one `iterate`, exact judgment.** Read baseline `last_run_id`
+   from `cockpit` `action: "status"`, write the whole external edit batch,
+   then submit one `cockpit` `iterate` (`request_id`, `marker`, optional
+   `base_run_id`, `visible_marker`, `timeout_ms`) or CLI stdin
+   `{"action":"iterate","target":"{{ namespace }}","request_id":...,"marker":...}`
+   (CLI result verdict is at `result.verdict`). `marker` is a substring match;
+   also assert exact `probe.snapshot` business fields. Same `request_id` +
+   same params deduplicates without reloading; changed params give
+   `request_conflict`; expired/evicted IDs give `request_expired` — never
+   blind-replay.
+4. **Route failures explicitly.** `precheck_failed` keeps the old generation
+   active: fix disk source and use a new `request_id`. `run.status == "recovered"`
+   / `recovered_old_revision` means candidate failed and old state came back:
+   treat as failed and fix candidate. `restart_required` locks the target:
+   preserve evidence, destroy and create a fresh experiment. `target_busy` or
+   `stale_baseline` mean no new reload ran: re-query `status`, do not spin.
+   On `cockpit_eval_failed` after submit, follow linked `evidence.run_id` or
+   query `status`/`run` read-only before retrying anything.
+5. **Clean up and still run regression.** Always destroy experiments you
+   created (`debug_sandbox` `action: "destroy"` or CLI `{"action":"destroy"}`
+   / EOF) and verify `process_reaped` and `directory_removed` are `true`.
+   `cockpit iterate` does not run mini.test suites automatically: before
+   delivery run full native tests (`nvim-pilot test --suite all --json`) and a
+   cold-start check of normal `init.lua`. Never operate on the user's own
+   Neovim editor; use only sandboxed experiments you own.
+{%- endif %}

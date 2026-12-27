@@ -14,5 +14,6 @@ root = "."
 entry = "{{ namespace }}.managed"
 # Module whitelist for managed hot reload.
 modules = ["{{ namespace }}", "{{ namespace }}.managed"]
-# Test selection used for verification before and after a reload.
+# Declared test selection surfaced in plan metadata; Cockpit reload checks
+# snapshot()/marker and optional UI frame, it does not run mini.test suites.
 tests = ["smoke", "all"]

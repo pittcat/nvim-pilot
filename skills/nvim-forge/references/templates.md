@@ -20,6 +20,14 @@ template `cli` in `.nvim-forge.json`, and uses `scripts/mock_cli.lua` (not
 adapt `parse`, run diagnostics and check `checkhealth`, see the
 `One-shot CLI template` section of `references/cli.md`.
 
+Only `basic` provides `--managed` (`managed` in `manifest.json` `variants`). It
+adds `nvim-pilot.toml`, an example target entry `lua/<ns>/managed.lua` and
+`docs/managed-development.md` to drive **Cockpit** embedded hot reload via the
+`cockpit` MCP `iterate` action or `nvim-pilot dev --managed`. Adapt
+`setup`/`snapshot()` (plain-data table) to real plugin state rather than
+keeping the demo fields. See `skills/nvim-forge/SKILL.md` "Managed development
+variant (embedded Cockpit)" and the generated `docs/managed-development.md`.
+
 All templates share `AGENTS.md`/`CLAUDE.md`, `.agents/rules/`, native
 `lux.toml`/`lux.lock`, `tests/minimal_init.lua`, `scripts/test.lua`,
 `scripts/dev.lua`, docs and default MCP configs/project skills (unless

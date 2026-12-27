@@ -34,7 +34,11 @@ crates): optional top-level integer `schema_version` (must be 1), optional
 `[dev]` table with double-quoted string `trigger` (`"agent"` default or
 `"editor"`), and one or more `[targets.<name>]` tables (`root` relative path
 string, `entry` module string, `modules` and `tests` arrays of strings on a
-single line). Supported string escapes are `\"`, `\\`, `\n` and `\t`; `#`
+single line). `tests` is declared selection metadata surfaced in plan
+output; `cockpit iterate` itself checks `snapshot()`/`marker` and optional
+UI frames rather than running mini.test suites. The generated
+`docs/managed-development.md` is a self-contained guide to the full MCP and
+CLI managed loops and to adapting `managed.lua` to real plugin state. Supported string escapes are `\"`, `\\`, `\n` and `\t`; `#`
 starts a comment outside strings. Duplicate fields or duplicate table
 headers are rejected like standard TOML (`tomllib` parity on duplicates);
 multiline arrays, single-quoted strings, array tables `[[...]]` and unknown

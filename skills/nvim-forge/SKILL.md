@@ -163,22 +163,41 @@ Pick:
   timeout / cancelled) without installing any language toolchain, read
   `references/cli.md` (`One-shot CLI template`) and `references/templates.md`.
 
-### Managed development variant
+### Managed development variant (embedded Cockpit)
 
 `nvim-pilot new` / `init` accept `--managed` for the `basic` template (other
-templates and the pure-Lua `library` explain that managed development is
-unsupported without writing files). The variant adds `nvim-pilot.toml` (target
-name, root, entry, module whitelist, trigger `agent` or `editor`, and test
-selection), `lua/<namespace>/managed.lua` with `setup`/`snapshot`/`teardown`/
-`scope` examples plus unit tests and `docs/managed-development.md`. The
-selected variant is recorded in `.nvim-forge.json`; later `init` without the
-flag keeps it, and existing differing files are preserved on preview/apply.
-Normal plugin `setup()` remains independent of nvim-pilot. For the actual
-managed iteration workflow, follow the installed upstream `nvim-plugin-dev`
-skill's `references/managed-development.md` (or the generated project's
-`docs/managed-development.md` when Pilot skills are unavailable); `nvim-pilot
-dev --managed` owns its CLI session, while plain `nvim-pilot dev` remains the
-Forge terminal route.
+templates explain that managed development is unsupported without writing
+files). It wires the project for **Cockpit**, nvim-pilot's embedded hot-reload
+runtime inside a session-owned sandbox Neovim (Neovim >= 0.13 and rxlua), so
+an Agent can edit plugin code and run `cockpit` `action: "iterate"` to verify
+one edit batch in the live instance — checking `snapshot()` business probe
+and optional new-frame `visible_marker` UI assertion — instead of reopening a
+sandbox instance after every edit.
+
+The variant adds `nvim-pilot.toml` (target name, root, entry module, module
+whitelist, trigger `agent` or `editor`, and declared `tests` metadata —
+`iterate` does not run mini.test suites automatically), an example target
+entry `lua/<namespace>/managed.lua` with `setup`/`snapshot`/`teardown`/`scope`
+plus unit tests, a `AGENTS.md`/`CLAUDE.md` section for the managed loop, and a
+self-contained `docs/managed-development.md`. `managed.lua` is a starting
+example: adapt its `setup` and plain-data-table `snapshot()` to real plugin
+state and update `modules` for the modules being edited. Normal plugin
+`setup()` stays independent of nvim-pilot. The selected variant is recorded in
+`.nvim-forge.json`; later `init` without the flag keeps it, and existing
+differing files are preserved on preview/apply.
+
+Prerequisites: Neovim >= 0.13 and matching installed `nvim-pilot` runtime
+resources (`nvim-pilot resources status --json` -> `installed`/`verified`
+true; resource bundles already include rxlua under `.lux/5.1`, whereas `lx
+sync` inside the generated project only installs its `mini-nvim` test
+dependency). To run iterations: when Pilot skills are installed, follow the
+upstream `nvim-plugin-dev` skill's `references/managed-development.md`; for
+either route or when Pilot skills are unavailable, follow the generated
+project's self-contained `docs/managed-development.md` (it covers `debug_sandbox`
+plan/create, `cockpit` `iterate` verdict/failure routing and cleanup, and the
+CLI-owned `nvim-pilot dev --managed` newline-JSON session). Plain
+`nvim-pilot dev` without `--managed` remains the Forge terminal route, and
+ordinary `nvim-pilot test` regression remains required before delivery.
 
 ### 2. Create a plugin
 

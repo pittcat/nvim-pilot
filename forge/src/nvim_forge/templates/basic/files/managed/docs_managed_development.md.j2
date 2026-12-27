@@ -1,38 +1,326 @@
-# Managed development example
+# Managed development with embedded Cockpit
 
 This project was generated with the explicit managed variant
-(`nvim-forge new/init ... --managed`). The variant only adds development
-configuration and examples; normal users still run the plugin without
-nvim-pilot, Python or any extra dependency.
+(`nvim-pilot new/init ... --managed`, or `nvim-forge new/init ... --managed`).
+The variant adds an opt-in development loop that uses **Cockpit** (the embedded
+hot-reload runtime inside nvim-pilot) so an Agent or developer can edit plugin
+code and verify that the new revision actually runs inside a sandboxed Neovim
+without restarting the instance after every edit.
 
-## Files
+Normal plugin users are unaffected: `lua/{{ namespace }}/init.lua` and
+`setup()` do not require nvim-pilot, Cockpit, Python or any extra dependency.
+The generated `lua/{{ namespace }}/managed.lua` is an **example target entry
+module** that demonstrates the lifecycle contract; adapt it to probe your
+plugin's real state (see "Adapt the target to your plugin" below).
 
-- `nvim-pilot.toml` — developer configuration: the managed target, module
-  whitelist (`{{ namespace }}`, `{{ namespace }}.managed`), trigger mode and
-  test selection. Generated source metadata stays in `.nvim-forge.json`.
-  Pilot parses a documented TOML subset: double-quoted strings (`\"`, `\\`,
-  `\n`, `\t` escapes) and single-line string arrays in top-level `schema_version`,
-  `[dev]` (`trigger`) and `[targets.<name>]` (`root`, `entry`, `modules`,
-  `tests`). Duplicate fields and duplicate table headers are rejected (same
-  as `tomllib`); multiline arrays, single-quoted strings, `[[...]]` array
-  tables and unknown fields are rejected before any reload.
-- `lua/{{ namespace }}/managed.lua` — self-contained lifecycle example with:
-  - `setup(opts)` creating the managed scope;
-  - `snapshot()` as the business probe (ready/title/selected/items/resources);
-  - `teardown()` releasing resources in reverse order;
-  - `scope` recording each resource with its release callback.
-- `tests/unit/test_managed.lua` — native mini.test coverage of those hooks.
+## Files added by `--managed`
 
-## Trigger modes
+- `nvim-pilot.toml` — target configuration: module whitelist
+  (`{{ namespace }}`, `{{ namespace }}.managed`), entry module
+  (`{{ namespace }}.managed`), trigger mode and declared test selection.
+  Generated source metadata stays in `.nvim-forge.json` (it records
+  `"variant": "managed"`).
+- `lua/{{ namespace }}/managed.lua` — self-contained lifecycle example with
+  `setup(opts, previous_state)` / `setup(scope, previous_state)` creating the
+  managed scope, `snapshot()` business probe and `teardown()` releasing
+  resources in reverse order.
+- `tests/unit/test_managed.lua` — native mini.test coverage of those hooks
+  under ordinary standalone `setup()`/`teardown()` (does not require Cockpit).
+- `docs/managed-development.md` — this guide (self-contained; does not depend
+  on an installed Skill being present).
 
-- `trigger = "agent"` (default): finish a batch of external edits, then submit
-  one managed reload so intermediate disk states written before submission are
-  never auto-loaded into the running generation (Cockpit does not lock external
-  processes writing to disk).
-- `trigger = "editor"`: reload on `BufWritePost`; saves inside the editor are
-  debounced and merged.
+## Prerequisites and runtime assets
 
-The embedded Cockpit path is opt-in on Neovim >= 0.13 and needs `rxlua`
-(`lx sync --lua-version 5.1`). Without nvim-pilot/Cockpit, these examples still
-run under ordinary `nvim-forge test` and the plugin's own `setup()` remains
-independent and unchanged.
+- Neovim **>= 0.13** (`nvim --version`), `uv` and `lx` for project tests.
+- A matching `nvim-pilot` binary and its versioned runtime resources. Check
+  with `nvim-pilot resources status --json`; `installed` and `verified` must be
+  `true`. If resources are missing, run `nvim-pilot resources install` from
+  the matching release resource archive, or `nvim-pilot resources install
+  --from <nvim-pilot-checkout>`.
+
+**About rxlua:** Cockpit needs `rxlua` at runtime, and looks for it in the
+**Pilot runtime resource root's** `.lux/5.1` tree — not in this plugin's own
+`.lux`. Current `nvim-pilot` resource bundles ship the locked rxlua runtime
+under `.lux/5.1/` automatically. Running `lx sync --lua-version 5.1` *inside
+this generated project* only installs this project's `mini-nvim` test
+dependency; it does not provide rxlua to Cockpit. If `preflight_errors` still
+reports missing rxlua, reinstall matching Pilot resources (or run `lx sync
+--lua-version 5.1` inside the Pilot source checkout used as a source fallback).
+
+## `nvim-pilot.toml` configuration
+
+Default generated file:
+
+- `[dev]` `trigger` — `"agent"` (default) or `"editor"`:
+  - `"agent"`: finish an external batch of edits, then submit **one** explicit
+    `iterate`. Multiple saved files produce one reload run. `watch` is off.
+  - `"editor"`: `BufWritePost` inside the experiment drives reloads, debounced
+    (default 200 ms); saves during a running reload are merged into one queued
+    reload. Use editor mode when verifying `editor` trigger behavior itself.
+- `[targets.{{ namespace }}]`:
+  - `root = "."` — target root relative to the project directory.
+  - `entry = "{{ namespace }}.managed"` — Lua module entry that exports
+    `setup` and `snapshot`.
+  - `modules = ["{{ namespace }}", "{{ namespace }}.managed"]` — module
+    whitelist reloaded as one generation (must include `entry`). Add or
+    replace modules when your edited code lives in modules such as
+    `{{ namespace }}.ui` or `{{ namespace }}.config`.
+  - `tests = ["smoke", "all"]` — **metadata selection surfaced in plan
+    results**. `cockpit iterate` itself checks `snapshot()` for `marker` and
+    optionally one new UI frame for `visible_marker`; it **does not** run these
+    mini.test suites automatically. Run mini.test suites separately with
+    `nvim-pilot test` (or the project test script) during regression.
+- `schema_version` — optional integer, defaults to `1`; only `1` is supported.
+
+Per-call overrides on `debug_sandbox` (`managed` object): `name` selects a
+target when TOML declares several; `trigger` overrides `[dev].trigger`;
+`modules` **replaces** (does not merge with) the TOML `modules` list and must
+include `entry`.
+
+Pilot parses a documented TOML subset: double-quoted strings (`\"`, `\\`, `\n`,
+`\t` escapes) and single-line string arrays in top-level `schema_version`,
+`[dev]` (`trigger`) and `[targets.<name>]` (`root`, `entry`, `modules`,
+`tests`). `#` starts a comment outside strings. Duplicate fields and duplicate
+table headers are rejected (same as Python `tomllib`); multiline arrays,
+single-quoted strings, `[[...]]` array tables and unknown fields are rejected
+with line numbers before any write or reload.
+
+## Adapt the target to your plugin
+
+The example `lua/{{ namespace }}/managed.lua` only models a demo list and
+selection. To use Cockpit on your real plugin instead of demo state:
+
+1. Keep your normal plugin API in `lua/{{ namespace }}/init.lua` untouched.
+   Either adapt `lua/{{ namespace }}/managed.lua` or add another module such as
+   `lua/{{ namespace }}/dev_target.lua` and point `entry` to it. A target entry
+   module should:
+   - export `setup(opts, previous_state)` (Cockpit calls it with the new
+     external scope and a copy of the previous `snapshot()`); create real
+     plugin objects/UI through `scope:register(kind, id, release)` or Cockpit's
+     scope helpers so old-generation resources are cleaned up automatically;
+   - restore the interaction state you care about from `previous_state` (the
+     demo restores `selected` and rebuilds `items` from the module's source
+     default list);
+   - export `snapshot()` returning your **business probe state** (for example
+     `{ ready = true, count = n, items = current_items, mode = mode_name }`),
+     not hard-coded demo values;
+   - optionally export `health()` returning `false` or `{ ok = false }` to
+     fail candidate verification cleanly, and `teardown()` for extra cleanup.
+2. `snapshot()` return contract: **a top-level plain-data Lua table**. It must
+   not be `nil` or a boolean at the top level (both fail candidate verify),
+   and must contain only plain strings, numbers, booleans and nested plain
+   tables (no functions, userdata, cycles or metatables). An empty table `{}`
+   is valid. Non-table returns fail verify and trigger candidate recovery
+   rather than poisoning the running target.
+3. Probe choice matters for `iterate` verification: choose `marker` and fields
+   that actually change with the feature under test, and assert exact fields
+   after reload rather than relying on `marker` alone.
+
+## Use Cockpit from an MCP client (session-owned)
+
+All tool calls below belong to **one MCP session**. Never attach to or destroy
+an experiment created by a CLI process or another session.
+
+### 1. Plan and create a managed experiment (`debug_sandbox`)
+
+Call the `debug_sandbox` MCP tool with `action: "plan"`:
+
+```json
+{
+  "action": "plan",
+  "mode": "custom",
+  "plugin_source": "link",
+  "ui_backend": "persistent",
+  "managed": {
+    "target": "/absolute/path/to/{{ project_name }}"
+  },
+  "confirm_trusted": true
+}
+```
+
+- `plugin_source: "link"` loads your working project directory directly, so
+  external edits to host files are what `iterate` reloads. `"copy"` snapshots
+  files into a private copy (host edits after creation are not seen).
+- `ui_backend: "persistent"` attaches a persistent Grid UI so
+  `visible_marker` assertions on new frames can run. For pure non-UI probes,
+  `temporary` also works without UI frames.
+
+Check the plan result before applying:
+
+- `managed.preflight_ok` must be `true` (with `capabilities.rx_available: true`
+  and `neovim` >= 0.13). If `preflight_ok` is `false`, read `managed.preflight_errors`
+  and stop; fix runtime resources or Neovim version rather than falling back
+  to an unmanaged experiment while claiming managed reload ran.
+- `managed.target_root` / `target_ref` and `managed.trigger` show what was
+  resolved. Then call `debug_sandbox` `action: "create"` with the **same**
+  parameters, `confirm_trusted: true` and `trust_digest` from the plan:
+
+```json
+{
+  "action": "create",
+  "mode": "custom",
+  "plugin_source": "link",
+  "ui_backend": "persistent",
+  "managed": {
+    "target": "/absolute/path/to/{{ project_name }}"
+  },
+  "confirm_trusted": true,
+  "trust_digest": "PASTE_PLAN_TRUST_DIGEST"
+}
+```
+
+The create result returns `experiment_id` (for example `"exp-0001"`). From now
+on pass that exact `experiment_id` to `cockpit` calls. The configured target
+name is `{{ namespace }}` unless you overrode `managed.name`.
+
+### 2. Read the baseline before editing
+
+Use the `cockpit` MCP tool:
+
+- `{"action": "status", "experiment_id": "exp-0001", "target": "{{ namespace }}"}`
+  returns per-target `state`, `generation`, `revision`, `last_run_id`,
+  `running_run_id` (non-null while a reload is executing) and `runs.count`.
+  Note `last_run_id`: it is either `null` or a run still retrievable with
+  `action: "run"`. Root paths are redacted.
+- `{"action": "resources", "experiment_id": "exp-0001", "target": "{{ namespace }}"}`
+  returns the independent resource snapshot for the target (active scope
+  entries and generation isolation).
+
+Keep `base_run_id = last_run_id` from this baseline.
+
+### 3. Edit, then submit exactly one `iterate`
+
+Edit your plugin files externally (write the complete intended batch), then
+call `cockpit` with `action: "iterate"`:
+
+```json
+{
+  "action": "iterate",
+  "experiment_id": "exp-0001",
+  "target": "{{ namespace }}",
+  "request_id": "demo-title-v2-001",
+  "marker": "CockpitV2",
+  "base_run_id": 1,
+  "timeout_ms": 5000
+}
+```
+
+Example for the shipped demo module: in `lua/{{ namespace }}/managed.lua`,
+change the literal `title = "{{ project_name }}"` to `title = "CockpitV2"`,
+save the file, then send the request above with `marker: "CockpitV2"`.
+
+Parameter rules:
+
+- `request_id` (required, 1–256 chars): idempotency key.
+  - Same `request_id` + identical parameters returns the recorded result
+    with `deduplicated: true` and **no second reload**.
+  - Same `request_id` + different parameters returns `request_conflict`.
+  - Expired or evicted `request_id` returns `request_expired` and is never
+    replayed: inspect `status`/`run` read-only, then use a fresh `request_id`.
+- `marker` (required, non-empty): matched by **recursive substring search**
+  across string values in `snapshot()` on the new generation (`"JointV2"`
+  also matches `"JointV20"`). It is not exact field equality.
+- `base_run_id` (optional): expected current `last_run_id`. If it does not
+  match at pre-check time, `iterate` returns an error with code
+  `stale_baseline` and **zero reload**; read `status` again and decide.
+- `timeout_ms` (optional): run wait budget in ms, default `5000`, max `30000`.
+- `visible_marker` (optional): asserted with a same-frame `screen_assert` on
+  **one newly produced UI frame**. Text in an older frame never satisfies the
+  new assertion (`ui_assertion_failed` / `stale_frame`).
+- Concurrency: MCP `iterate` serializes on the experiment lock. Concurrent
+  `iterate` calls in the same experiment — even a retry with the same in-flight
+  `request_id` — return `target_busy` before reloading. Sequentialize your
+  tool calls; do not treat `target_busy` as a completed iteration.
+
+### 4. Judge results (verdict + exact fields)
+
+`iterate` returns an object with `verdict` (`"passed"` or `"failed"`),
+`reason`/`reasons`, `run`, `probe` (containing `snapshot`), `ui`,
+`resource_diff` and `evidence` (`run_id`, `generation`, `revision`, `frame_id`,
+event `seq` range, `batch_digest`). Even when `verdict` is `"passed"`, compare
+exact fields and list order in `probe.snapshot` for what you intended to
+change (e.g. `probe.snapshot.title == "CockpitV2"`, exact `items` list), not
+just substring presence. `batch_digest` is the pre-reload file digest and is
+not a cross-process write lock.
+
+| Outcome / reason | Meaning | Next step |
+|---|---|---|
+| `verdict: "passed"` | New generation active, marker substring matched, optional frame assertion and resource checks passed | Still verify exact business fields/items you changed, then run relevant mini.test suites |
+| `precheck_failed` (reasons) | New source failed precheck (e.g. syntax error, missing module, shadowed/symlink escape); old generation is still active and untouched | Fix the source on disk, then submit a new batch with a fresh `request_id` |
+| `run.status: "recovered"` / `recovered_old_revision` | Candidate setup/verify/health failed; Cockpit cleaned the candidate and restored the old business revision in a recovery generation | Treat this round as failed even though screen looks normal; fix candidate and submit with a fresh `request_id` |
+| `restart_required` | Cleanup failed during generation switch; target is locked, auto reload disabled | Stop iterating on this experiment; preserve `status`/`events` evidence, destroy and create a fresh experiment |
+| `marker_not_found` / `ui_assertion_failed` | Reload ran (`run.status` may be `ok`) but expected marker not in probe or new UI frame | Inspect `probe.snapshot` and frame evidence; fix source or expectation, new `request_id` |
+| `stale_baseline` (error) | `base_run_id` mismatch detected before commit; zero reload | Re-read `status` and decide whether another writer changed the target |
+| `target_busy` (error) | Another `iterate` (or experiment operation) is running; zero new reload | Wait for the in-flight call to finish and query `status`, do not spin |
+| `cockpit_eval_failed` (`verdict: "failed"`) | `eval` wait failed after submit (often timeout while Lua still runs in Neovim); a bounded read-only lookup links `run`/`evidence.run_id` and `failure.linked_submitted_run` when a newer run is already observable | Follow the linked `run_id` or query `status`/`run` read-only until the real run finishes; replaying same `request_id` returns the original recorded first failure without re-executing |
+
+Other `cockpit` actions are read-only inspection helpers:
+`{"action":"run","experiment_id":"...","target":"{{ namespace }}","run_id":2}`
+(exact `runs.get` record), `{"action":"events","experiment_id":"...","after_seq":0,"limit":50}`
+(bounded blackbox events), `{"action":"resources","experiment_id":"...","target":"{{ namespace }}"}`.
+
+## Use Cockpit from the CLI (CLI-owned session)
+
+Run one long-lived foreground process that owns its own experiment:
+
+```bash
+nvim-pilot dev --managed \
+  --project "/absolute/path/to/{{ project_name }}" \
+  --source link \
+  --ui-backend persistent \
+  --json
+```
+
+- First stdout line is a JSON ready event:
+  `{"event":"ready","experiment_id":"dev-<pid>","pid":12345,"session":"cli-owned","managed":{...}}`.
+  Read and check `managed` target/version info; the process then waits for
+  newline-delimited JSON commands on **stdin**.
+- Send `status` to read baseline `last_run_id`:
+
+```json
+{"action":"status","target":"{{ namespace }}"}
+```
+
+  Response: `{"ok":true,"action":"status","status":{...}}` (note status data is
+  under `"status"`).
+- Edit files externally, then send one `iterate` line (same `request_id`
+  rules as MCP; `experiment_id` in the line is ignored because the CLI binds
+  its own experiment):
+
+```json
+{"action":"iterate","target":"{{ namespace }}","request_id":"edit-1","marker":"CockpitV2","timeout_ms":5000}
+```
+
+  Response envelope on success: `{"ok":true,"action":"iterate","result":{...}}` —
+  business `verdict` is at **`result.verdict`**, not top-level `ok`. Errors use
+  `{"ok":false,"action":"iterate","error":{"error_type":"...","message":"..."}}`
+  (e.g. `target_busy`, `stale_baseline`, `request_conflict`, `request_expired`).
+- Supported stdin actions: `status`, `run` (with `run_id`), `events`,
+  `resources` (with `target`), `iterate`, and `destroy`.
+- Send `{"action":"destroy"}` to clean up and exit the process (or close stdin /
+  EOF, which also destroys the experiment). Check the `cleanup` object
+  (`process_reaped` and `directory_removed` true; on EOF a final
+  `{"event":"destroyed","cleanup":{...}}` line is printed). Ctrl-C on the CLI
+  process also triggers cleanup.
+
+A CLI session can only manage its own experiment (`dev-<pid>`), and an MCP
+session cannot attach to a CLI experiment or vice versa. Do not point two
+separate sessions at the same `link` working tree concurrently to avoid
+interleaved writers.
+
+## Relationship to tests and delivery
+
+Cockpit `iterate` proves **one edit batch actually took effect in one live
+instance with clean generation resources**. It complements, and does not
+replace, deterministic regression tests:
+
+1. During iteration, use `cockpit iterate` (or the CLI loop) for fast feedback
+   and interaction-state checks.
+2. Before delivery, run full native mini.test suites and smoke tests
+   (`nvim-pilot test --suite all --json` or `scripts/test.lua` — these use the
+   normal plugin `init.lua`, not `managed.lua`).
+3. Verify a clean cold start of the plugin (`nvim --clean` or isolated
+   sandbox without hot reload) with expected initial business state.
+4. Destroy every experiment/session you created and verify cleanup flags.
+   `nvim-pilot.toml` and `managed.lua` are development-only conveniences and
+   are not loaded by normal plugin users.

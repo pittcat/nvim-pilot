@@ -88,9 +88,13 @@ entry/modules, `trigger`, `tests`, `capabilities` and `preflight`. Use `link`
 when you edit the working project externally; use `copy` for an isolated
 snapshot (host edits then require a new copy). Report whether isolation is
 guaranteed. `preflight_ok: false` means the environment is missing a
-requirement such as rxlua (`lx sync --lua-version 5.1`) or Neovim 0.13.0+;
-report the reason and do not fall back to a non-managed experiment while
-claiming managed reload ran. Ordinary experiments keep working.
+requirement such as rxlua or Neovim 0.13.0+: rxlua is resolved from the Pilot
+runtime resource root `.lux/5.1` (installed resource bundles include it; for
+an unsynced source checkout run `lx sync --lua-version 5.1` in that Pilot
+checkout, or install matching `nvim-pilot` runtime resources), never from the
+generated plugin's own `lx sync`. Report the reason and do not fall back to a
+non-managed experiment while claiming managed reload ran. Ordinary
+experiments keep working.
 
 ### CLI-owned session
 

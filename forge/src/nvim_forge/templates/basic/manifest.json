@@ -213,7 +213,7 @@
   },
   "variants": {
     "managed": {
-      "description": "Optional managed development examples: nvim-pilot.toml target config, setup/snapshot/teardown/scope module and its unit tests",
+      "description": "Optional embedded Cockpit managed development: nvim-pilot.toml target config, managed entry/snapshot example and unit tests, AGENTS managed loop guidance and self-contained managed-development guide",
       "files": [
         {
           "source": "files/managed/nvim-pilot.toml.j2",
