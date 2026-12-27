@@ -507,6 +507,7 @@ fn read_directory_map(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Resource
             let entry =
                 entry.map_err(|error| io_error("io", "read bundle directory entry", error))?;
             let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
             let metadata = fs::symlink_metadata(&path)
                 .map_err(|error| io_error("io", "inspect bundle entry", error))?;
             if metadata.file_type().is_symlink() {
@@ -516,7 +517,12 @@ fn read_directory_map(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Resource
                 ));
             }
             if metadata.is_dir() {
-                stack.push(path);
+                if name != "__pycache__" {
+                    stack.push(path);
+                }
+                continue;
+            }
+            if name.ends_with(".pyc") || name.ends_with(".pyo") {
                 continue;
             }
             if !metadata.is_file() {
@@ -660,6 +666,12 @@ fn read_tar_gz(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, ResourceError> 
         }
         validate_relative_path(&cleaned)
             .map_err(|message| ResourceError::new("unsafe_path", message))?;
+        if cleaned.split('/').any(|part| part == "__pycache__")
+            || cleaned.ends_with(".pyc")
+            || cleaned.ends_with(".pyo")
+        {
+            continue;
+        }
         if files.len() >= MAX_BUNDLE_FILES {
             return Err(ResourceError::new(
                 "bundle_too_large",

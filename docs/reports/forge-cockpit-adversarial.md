@@ -320,4 +320,46 @@
 
 - `bash scripts/test-plugin-development.sh`：**退出码 0**（Forge JUnit 41 项零跳过零失败、原生 all 90/smoke、Rust 6 目标 43 项全过——含 `cockpit_iteration` 11/11、`sandbox_lifecycle` 8/8、`resources_cli` 5/5、证据自测 30/30、Viewer 52/52）。
 - 额外通过：`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo test --locked --test cockpit_faults`（15/15，含 J6/J7/J10）、`--lib` 的 registry 5/5 与受管沙箱 4/4 单测、`skills_cli` 14/14、`skills_install` 18/18、`plugin_dev_eval.py` 29/29、`tests/release_checks.sh`、`tests/workflow_checks.sh`、`cargo fmt --check`、`git diff --check`。
-- 本批验证范围仍为本机 macOS + Neovim 0.13.0；CP24 授权样本、双平台 Nightly/CI、Linux 矩阵与 Nix 产物未因本批修复而自动获得验证。本批改动保留在工作区未提交，是否提交或推送由维护者决定。
+- 本批验证范围仍为本机 macOS + Neovim 0.13.0；CP24 授权样本、双平台 Nightly/CI、Linux 矩阵与 Nix 产物未因本批修复而自动获得验证。本批改动已提交在 `4276cc5`（提交前工作区内容与本批链式验证通过的代码一致；未推送）。
+
+---
+
+## 7. 遗留项收尾补记（第 2 批修复与验证）
+
+在 `4276cc5`（代码）/`90e440f`（仅新增无关计划文档）工作树上完成第 2.4 节契约歧义、2.2 节相关文档落差、`tests/skills_catalog.rs` 既有失败及第 4 节剩余 Skill 文档落差的收尾。第 2、4、5 节原文继续作为首次审查基线保留。
+
+### 7.1 已修复或明确闭环的条目
+
+| 原条目 | 处理方式与结果 | 验证 |
+|---|---|---|
+| `Q-TOML-1` TOML 解析分歧 | 不新增 TOML crate，采纳“声明子集并拒绝重复键”方案。`src/server/debug/sandbox.rs` `parse_managed_toml` 用规范化节键拒绝重复 `[dev]`、`[targets.<name>]` 表头（`duplicate section`）和重复字段（含根 `schema_version`，`duplicate field`）；多行数组错误信息明确提示 `multi-line arrays are not supported`。子集语法（双引号字符串与 `\" \\ \n \t` 转义、单行字符串数组、`#` 注释、拒绝 `[[...]]`/单引号/未知字段）写入 `docs/development/managed.md`、模板 `docs_managed_development.md.j2` 与 `skills/shared/managed-development.md`。J12 删除 `__ACCEPTS_` 放行分支，新增根重复键、重复 `[dev]` 用例并断言重复项 Pilot 与 `tomllib` 双双拒绝、零写入零实验。 | `forge_mcp` 7/7（含更新后的 J12）通过 |
+| `Q-COMMIT-LINK-1` 提交后 eval 超时首记录不自描述 | `cockpit.rs` 在 reload `eval_json` 失败（`cockpit_eval_failed`）后做有界只读查询（status 2s、run 0.5s），当发现比 `pre_last_run_id` 更新的 `last_run_id` 且记录仍在历史中时，把实际 `run` 与 `evidence.run_id`/`generation`/`revision` 及 `runs_after` 写入首条 `failed_outcome`，并记 `failure.linked_submitted_run`；不改变首次 `verdict=failed`、不二次重载，重发同 ID 仍原样返回该存储首记录且不被迟到成功覆盖。 | J10 变体 3 断言 `first_out.evidence.run_id == late_run_id`、`run.run_id` 一致、`runs_after == base_run+1`，且 replay `deduplicated=true` 保留；`cockpit_faults` 15/15 通过 |
+| `Q-RUNS-OBS` ② `last_for` 返回已淘汰 ID、③ 二次 `finish` 覆盖终态 | `runs.lua` `last_for` 在缓存指向已淘汰 ID 时倒序扫描保留队列自愈并更新缓存，无保留记录返回 `nil`；`finish` 对非 `running` 记录直接返回原记录深拷贝，不再覆盖 `status`、字段或 `finished_ns`。① `count()` 计入 running 记录保留原语义（`iterate` 用 `>` 上界判断不误报），并在 `docs/tools.md` 写明。 | `test_runs.lua` 相关用例改断言 `last_for("t1") == nil` 及二次 finish 不变；原生 `all`（90 例）与 `smoke` 通过 |
+| `Q-STATUS-RUNNING-FIELD` `running_run_id` 恒空 | `init.lua` `status()` 与 `COCKPIT_STATUS_LUA` 的 `targets[name]` 都输出真实 `running_run_id`（运行中为非空 run_id，空闲为 null/省略）。 | J10 变体 2 在真实慢重载期间外部 RPC 断言 `t.running_run_id == t.last_run_id`；`cockpit_faults` 15/15 通过；`docs/tools.md` 与工具描述同步 |
+| `Q-SYMLINK-1` 内部软链接被报 `unchanged` | Forge `scaffold.py` 在 `ensure_within_root` 逃逸校验后保留词法路径用于 `lexists`/`is_symlink`/`is_file`/`read_bytes`：工程内指向相同字节普通文件的软链接现在也按设计报 `path_type_conflict`（抛 `ScaffoldConflictError`，零写入、软链接原样保留）；指向工程外的软链接仍报 `path_escape`。恢复原普通文件后 `init` 成功。 | 重写 `test_init_internal_symlink_module_classification_and_target_bytes` 覆盖三种情形；Forge 软链接/回滚相关测试 7/7 及联合脚本 Forge JUnit 41 项零跳过通过 |
+| `Q-LOCK-1` MCP 外层锁把同/异 ID 并发统一返回 `target_busy` | 保持实验级互斥行为不变（避免并发写同一 Neovim 会话引发交错），在 `cockpit` 工具 `description`（MCP `tools/list` 可见）、`docs/tools.md` 与 `managed-development.md` 明确写明：MCP `iterate` 同实验并发（含在途同 `request_id`）返回 `target_busy`，`request_in_progress` 仅来自内部登记层；不同 target 同实验互斥同属该边界。 | `cockpit_faults` J10 变体 2 断言并发 `target_busy` 且不干扰原慢请求 |
+| `B-MARK-1` 宽松 marker、`B-BATCH-1` 摘要非事务锁 | 按原 U4/U9 分类不改为接口强约束（避免破坏子串 marker 既有契约）；除第 6 节已更新的 Skill 文档外，本次在 MCP 工具 `description` 与 `docs/tools.md` 同步写明 `marker` 为递归子串匹配、`batch_digest` 为重载前文件摘要且不构成跨进程写锁，验收须核对精确字段与加载来源/执行后摘要。 | `plugin_dev_eval.py` 29/29、文档静态检查通过 |
+| 模板文档 `agent` 模式措辞（第 4 节第 6 条后半） | `docs_managed_development.md.j2` 将 `trigger = "agent"` 说明精确为“提交前写盘的中间态不会自动加载进运行代（Cockpit 不锁定外部进程写盘）”。 | 模板相关 pytest 20/20 通过 |
+| `tests/skills_catalog.rs` 4 项既有失败 | 按 `src/skills/catalog.rs` 自带测试与 `docs/skills/setup.md` 既定契约修正：目录共 **11** 个 Skill（10 个项目级 + 1 个全局专用 `nvim-forge`），`skills list` 列 11 项；`nvim-forge` 豁免 `connection-safety.md`/`connection-operations.md` 而必须引用 `references/cli.md`；共享文件白名单补入 `managed-development.md`（第 6 批已加）。 | `skills_catalog` **11/11**（基线 7/11）、`skills_cli` 14/14、`skills_install` 18/18 通过 |
+| 第 4 节 6 项 Skill 文档落差 | 第 1、2、5 项已在第 6 节与本次工具/CLI 文档同步；第 3 项随 D-SNAP-1 修复恢复普遍成立；第 4 项随 D-PKG-1 全新安装包自带 rxlua 修复而消除；第 6 项随 D-TPL-1 修复与模板文档措辞修正闭环。 | 隔离安装字节一致性、`check-skills-package: OK` 验证 |
+
+### 7.2 本批收尾完整串行验证结果（工作树最终内容 = `4276cc5` 代码树）
+
+在同一独占 cargo 窗口内串行执行，全部退出码 0：
+
+1. `cargo fmt --check`：通过。
+2. `cargo clippy --locked --all-targets --all-features -- -D warnings`：通过。
+3. `bash scripts/test-plugin-development.sh`：Forge JUnit **41/41**（0 skipped）、原生 `all`（90 例）0 fails 与 `smoke: ok`、Rust 6 目标 **43/43**（`cockpit_iteration` 11、`debug_trace_record` 4、`forge_cli` 8、`forge_mcp` 7、`resources_cli` 5、`sandbox_lifecycle` 8）、证据自测 **30/30**、Viewer **52/52**。
+4. `skills_catalog` 11/11、`skills_cli` 14/14、`skills_install` 18/18。
+5. `tests/workflow_checks.sh`、`tests/release_checks.sh`（含新增无 rx 归档拒绝用例）、`plugin_dev_eval.py`（29/29）全部通过。
+6. 非 CP24 PR 证据矩阵 `CP01–CP23`（`--scenarios` 排除未授权 CP24）在 `target/local-postfix-pr-evidence` 独立运行：**70 passed / 0 failed**（28 shards，外部清理观察全过）；随后 `--validate-dir` 汇总返回 `{"ok": true, "expected_samples": 70, "observed_samples": 70, "status_counts": {"passed": 70}, "first_failures": [], "cleanup_failures": [], "conflicts": []}`。
+   - 归属说明：该矩阵运行时 `candidate_commit` 自动取当时 `git rev-parse HEAD`（`e627b33`），而测试读取的磁盘代码即随后提交为 `4276cc5` 的同一工作树内容；这是本地未提交状态验证记录，不冒充干净提交或 CI 发布证据。
+7. `bash scripts/check-skills-package.sh`：`check-skills-package: OK`（离线打包、解包树外 62 测试、skills 二进制 12 项离线检查通过；Nix 仍因本机无 `nix` 跳过）。
+
+### 7.3 仍无法在本机闭环的外部环境/授权门禁（非代码或文档缺口）
+
+- **CP24 授权样本**：设计上要求固定授权环境且 `NVIM_PILOT_CP24_AUTHORIZED=1`；本机不具备该授权，执行器按契约记 `blocked` 而不运行。本批不自行设置该变量伪造授权，全量含 CP24 的 `accept_cockpit.py` 全量汇总仍应按设计返回 `ok=false`（CP24 单样本 `blocked`）。
+- **Linux / 双平台 Nightly（10 次）与 PR（3 次）重复矩阵、干净候选提交上的远端 GitHub CI 结果**：本机为 macOS arm64，未获推送/远端工作流触发授权，不能在本地产出远端或 Linux 证据。需由维护者提交并推送候选后，在远端 CI/Nightly 收集。
+- **Nix flake 构建 / Nix 二进制资源包安装**：本机 `nix` 不存在，`check-skills-package.sh` 与 `release` 相关 Nix 检查按脚本记录为跳过（未验证）。
+- **E-3 外网 libgit2 克隆波动与 E-4 Unix socket 路径长度上限**：E-3 是外网传输环境因素，Forge 已显式报告 `partial_writes`（非静默零写入）；E-4 属 OS `sockaddr_un.sun_path` 上限（macOS 最大 103 字节路径字符串），测试 runner 已统一使用短路径 `/tmp/cp-*` TMPDIR 规避，`accept_cockpit.py` 超时与外部清理核验均在本次 70/70 样本中实测通过。
+- 后续另有并行验证提速计划 `docs/plans/2026-12-27-1424-test-parallel-verification-chain-plan.md`（`90e440f`，`status: proposed`、`execution: not-started`），与本批缺陷/契约收尾相互独立，未在本批混入实现。本第 7 节补记保留在工作区未提交，供维护者审阅后决定是否提交。

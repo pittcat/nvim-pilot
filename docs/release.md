@@ -258,7 +258,10 @@ released CLI and real media when available.
   Nix 构建通过 `postInstall` 以同一 `resources pack` 内容安装到
   `$out/share/nvim-pilot/resources/<version>`；Cargo 单独安装二进制没有资源，
   必须按报错提示或 README 执行 `nvim-pilot resources install` 安装配套资源包。
-  `uv` 环境与缓存位于可写用户目录（`XDG_CACHE_HOME`/`~/.cache/nvim-pilot`）。
+  `uv` 环境、Python 字节码缓存（`PYTHONPYCACHEPREFIX`）与缓存位于可写用户目录
+  （`XDG_CACHE_HOME`/`~/.cache/nvim-pilot`），不向已安装资源树写入 `__pycache__`；
+  资源包目录/归档校验同样忽略 `__pycache__` 与 `.pyc`/`.pyo`，同时仍拒绝任何清单内
+  文件的改动或额外非缓存文件。
 - `forge/` 的 Python wheel/sdist 通过 `hatch_build.py` 从 `skills/nvim-forge`
   打包 Skill；`nvim-pilot skills list` 现为 11 项，其中 `nvim-forge` 是全局
   专用项，生成工程仍只安装 10 个项目级 Skill。

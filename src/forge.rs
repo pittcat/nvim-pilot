@@ -324,17 +324,27 @@ fn build_command(uv: &Path, forge_root: &Path, command: &str, args: &[OsString])
     }
     cmd.env(FORGE_ROUTE_GUARD_ENV, "1");
     // Installed bundles may live in a read-only (for example Nix store)
-    // location; keep uv's virtualenv in the writable user cache.
-    if std::env::var_os("UV_PROJECT_ENVIRONMENT").is_none()
-        && is_resources_or_nix_forge(forge_root)
+    // location; keep uv's virtualenv and Python bytecode caches in the
+    // writable user cache so running Forge never mutates resource files.
+    if is_resources_or_nix_forge(forge_root)
         && let Some(cache) = crate::resources::cache_base()
     {
-        cmd.env(
-            "UV_PROJECT_ENVIRONMENT",
-            cache
-                .join("forge")
-                .join(format!("{}-venv", env!("CARGO_PKG_VERSION"))),
-        );
+        if std::env::var_os("UV_PROJECT_ENVIRONMENT").is_none() {
+            cmd.env(
+                "UV_PROJECT_ENVIRONMENT",
+                cache
+                    .join("forge")
+                    .join(format!("{}-venv", env!("CARGO_PKG_VERSION"))),
+            );
+        }
+        if std::env::var_os("PYTHONPYCACHEPREFIX").is_none() {
+            cmd.env(
+                "PYTHONPYCACHEPREFIX",
+                cache
+                    .join("forge")
+                    .join(format!("{}-pycache", env!("CARGO_PKG_VERSION"))),
+            );
+        }
     }
     cmd
 }
@@ -733,6 +743,41 @@ mod tests {
         assert_eq!(parse_version_tuple("uv 0.5.0 (abc 2024)"), Some((0, 5, 0)));
         assert_eq!(parse_version_tuple("uv 1.2"), Some((1, 2, 0)));
         assert_eq!(parse_version_tuple("no digits"), None);
+    }
+
+    #[test]
+    fn bundled_forge_command_keeps_venv_and_pycache_outside_resource_root() {
+        let forge_root =
+            PathBuf::from("/tmp/nvimpilot-test-root/nvim-pilot/resources/0.8.0-rc.1/forge");
+        let cmd = build_command(Path::new("/usr/bin/uv"), &forge_root, "templates", &[]);
+        let envs: std::collections::BTreeMap<OsString, OsString> = cmd
+            .as_std()
+            .get_envs()
+            .filter_map(|(key, value)| value.map(|v| (key.to_os_string(), v.to_os_string())))
+            .collect();
+        if std::env::var_os("UV_PROJECT_ENVIRONMENT").is_none() {
+            let venv = envs
+                .get(OsStr::new("UV_PROJECT_ENVIRONMENT"))
+                .expect("installed forge sets UV_PROJECT_ENVIRONMENT");
+            assert!(venv.to_string_lossy().ends_with("-venv"), "{venv:?}");
+            assert!(
+                !Path::new(venv.as_os_str()).starts_with(&forge_root),
+                "{venv:?}"
+            );
+        }
+        if std::env::var_os("PYTHONPYCACHEPREFIX").is_none() {
+            let pycache = envs
+                .get(OsStr::new("PYTHONPYCACHEPREFIX"))
+                .expect("installed forge sets PYTHONPYCACHEPREFIX");
+            assert!(
+                pycache.to_string_lossy().ends_with("-pycache"),
+                "{pycache:?}"
+            );
+            assert!(
+                !Path::new(pycache.as_os_str()).starts_with(&forge_root),
+                "{pycache:?}"
+            );
+        }
     }
 
     #[test]

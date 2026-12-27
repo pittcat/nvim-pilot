@@ -869,3 +869,45 @@ async fn j15_resource_version_manifest_corruption_rx_candidates_and_loaded_sourc
     );
     Ok(())
 }
+
+#[test]
+fn python_bytecode_caches_do_not_invalidate_installed_resources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_home = tmp.path().join("data");
+    let bundle = tmp.path().join("bundle");
+    pack(&bundle, &data_home);
+    run_ok(
+        &[
+            "resources".into(),
+            "install".into(),
+            "--from".into(),
+            bundle.to_string_lossy().into_owned(),
+            "--json".into(),
+        ],
+        &data_home,
+    );
+    let installed_root = resources_base(&data_home).join(version());
+    for rel in [
+        "forge/__pycache__/hatch_build.cpython-313.pyc",
+        "forge/src/nvim_forge/__pycache__/cli.cpython-313.pyc",
+    ] {
+        let target = installed_root.join(rel);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, b"fake-bytecode-cache").unwrap();
+    }
+    let status = run_ok(
+        &["resources".into(), "status".into(), "--json".into()],
+        &data_home,
+    );
+    assert_eq!(status["verified"], json!(true), "{status}");
+
+    let manifest_target = installed_root.join("forge/pyproject.toml");
+    let original = fs::read(&manifest_target).unwrap();
+    fs::write(&manifest_target, b"corrupted manifest member").unwrap();
+    let tampered = run_ok(
+        &["resources".into(), "status".into(), "--json".into()],
+        &data_home,
+    );
+    assert_eq!(tampered["verified"], json!(false), "{tampered}");
+    fs::write(&manifest_target, original).unwrap();
+}
