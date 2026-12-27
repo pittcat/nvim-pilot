@@ -1179,7 +1179,7 @@ def check_cockpit_acceptance_fixture() -> None:
     forge_e2e = ROOT / "forge" / "tests" / "e2e" / "test_pilot.py"
     require(forge_e2e.is_file(), "forge tests/e2e/test_pilot.py is missing")
     forge_text = forge_e2e.read_text(encoding="utf-8")
-    for template in ("basic", "library", "agent", "rpc", "tui"):
+    for template in ("basic", "library", "agent", "rpc", "tui", "cli"):
         require(template in forge_text, f"test_pilot.py lacks template {template}")
 
 

@@ -97,7 +97,7 @@ nvim-forge build [--sync] [--tests] [--check] [--verify-install] [--force] [--re
   stage list instead of inferring install or publish success.
 - `--verify-install` executes a local rockspec install check for templates
   whose runtime dependencies are LuaRocks-installable (`basic`, `library`,
-  `agent`, `rpc`). For Git-only projects (`tui` with pinned `morph-nvim`) it is
+  `agent`, `rpc`, `cli`). For Git-only projects (`tui` with pinned `morph-nvim`) it is
   reported `verify_install: skipped` with `verify_install_skipped` and
   `luarocks_publishable: false`; a skipped stage is not a passed installation
   check.
@@ -149,7 +149,7 @@ nvim-forge publish --execute --confirm [...]
 3. Verify the plan: `nvim-forge publish --dry-run --json` and require
    `ready: true` with an empty `blocking_reasons` list for a strict release.
 4. Push the tag manually (`git push origin v<version>`).
-5. For LuaRocks publishable templates (`basic`, `library`, `agent`, `rpc`
+5. For LuaRocks publishable templates (`basic`, `library`, `agent`, `rpc`, `cli`
    without Git-only runtime deps), upload the rockspec manually with the
    official LuaRocks tooling and a user-supplied `LUAROCKS_API_KEY`.
 6. For Python release: `nvim-forge skill export`, `uv build`, verify wheel/sdist
@@ -216,9 +216,10 @@ v0.2.4) or allow the pinned dependency installation.
   installation/upload (`publish_not_performed`), Git-only LuaRocks
   restrictions remain (`publish_restricted`), and verification evidence is a
   separate release-checklist gate rather than an implicit publish step.
-- **Template acceptance matrix:** five templates × two managers for local and
+- **Template acceptance matrix:** six templates × two managers for local and
   Git, with per-template success evidence and negative cases (broken entry,
-  missing pinned morph, transport interruption, server timeout, shadowed
+  missing pinned morph, transport interruption, server timeout, missing CLI
+  demo script, shadowed
   library module, error commit, dead network, timeout, cleanup failure, path
   escape, same-name global plugin, repeated runs), plus README install snippet
   replay. Reports are generated per Neovim version/source; minimum/stable CI

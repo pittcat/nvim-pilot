@@ -277,6 +277,14 @@ def test_other_templates_keep_their_capability_contracts(
     rpc_client = (rpc / "lua" / "local_rpc" / "client.lua").read_text(encoding="utf-8")
     assert "cancel" in rpc_test.lower() and "cancel" in rpc_client.lower()
 
+    cli = generate("local_cli.nvim", "cli")
+    assert (cli / "scripts" / "mock_cli.lua").is_file()
+    assert (cli / "lua" / "local_cli" / "runner.lua").is_file()
+    cli_runner = (cli / "lua" / "local_cli" / "runner.lua").read_text(encoding="utf-8")
+    assert "vim.system" in cli_runner and "teardown" in cli_runner
+    cli_test = (cli / "tests" / "integration" / "test_cli.lua").read_text(encoding="utf-8")
+    assert "cancel" in cli_test and "mock:" in cli_test
+
     tui = generate("git_tui.nvim", "tui")
     tui_manifest = json.loads((tui / ".nvim-forge.json").read_text(encoding="utf-8"))
     assert tui_manifest["template"] == "tui"
@@ -349,3 +357,393 @@ def test_upgraded_skills_complete_task_and_refuse_permission(
         assert list(readonly.iterdir()) == []
     finally:
         readonly.chmod(stat.S_IRWXU)
+
+
+def test_cli_template_pilot_routes_and_mcp_diagnostics(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    import time
+
+    from tests.support.mcp_stdio import McpStdioClient
+    from tests.support.verify_assets import ensure_verify_assets
+
+    pilot = tool_paths["nvim_pilot"]
+    nvim = tool_paths["nvim"]
+    parent = tmp_path / "pilot cli 目录"
+    parent.mkdir()
+    home = tmp_path / "pilot-home"
+    home.mkdir()
+
+    created = _run_pilot(
+        tool_paths,
+        [
+            "new",
+            "finder-e2e.nvim",
+            "--template",
+            "cli",
+            "--no-mcp",
+            "--path",
+            str(parent),
+            "--json",
+        ],
+        parent,
+        home,
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+    created_payload = json.loads(created.stdout)
+    assert created_payload["status"] == "ok"
+    assert created_payload["data"]["template"] == "cli"
+    project = parent / "finder-e2e.nvim"
+    assert (project / "scripts" / "mock_cli.lua").is_file()
+    assert (project / "tests" / "unit" / "test_runner.lua").is_file()
+    assert (project / "tests" / "integration" / "test_cli.lua").is_file()
+    assert (project / "doc" / "finder_e2e.txt").is_file()
+    assert (project / "scripts" / "verify.lua").is_file()
+
+    smoke = _run_pilot(
+        tool_paths,
+        ["test", "--suite", "smoke", "--json"],
+        project,
+        home,
+    )
+    assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+    smoke_payload = json.loads(smoke.stdout)
+    assert smoke_payload["status"] == "ok"
+
+    _sync(project, tool_paths, tmp_path / "lux-sandbox-pilot-cli")
+    full = _run_pilot(
+        tool_paths,
+        ["test", "--suite", "all", "--json"],
+        project,
+        home,
+    )
+    assert full.returncode == 0, full.stdout + full.stderr
+    full_payload = json.loads(full.stdout)
+    assert full_payload["status"] == "ok"
+    assert full_payload["data"]["counts"]["failed"] == 0
+
+    assets = ensure_verify_assets()
+    verify = _run_pilot(
+        tool_paths,
+        [
+            "verify",
+            "--manager",
+            "all",
+            "--source",
+            "local",
+            "--lazy-path",
+            str(assets["lazy_path"]),
+            "--plug-path",
+            str(assets["plug_path"]),
+            "--json",
+        ],
+        project,
+        home,
+        timeout=240.0,
+    )
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    verify_payload = json.loads(verify.stdout)
+    assert verify_payload["status"] == "ok"
+    assert verify_payload["data"]["status"] == "passed"
+    assert verify_payload["data"]["template"] == "cli"
+    assert verify_payload["data"]["cleanup"]["status"] == "passed"
+
+    # Isolated Neovim instance reached through authorized MCP exec_lua.
+    import tempfile
+
+    sock_dir = Path(tempfile.mkdtemp(prefix="np-s-", dir="/tmp"))
+    sock = sock_dir / "t.sock"
+    nvim_env = minimal_env(dict(os.environ))
+    for key in ("NVIM", "NVIM_LISTEN_ADDRESS"):
+        nvim_env.pop(key, None)
+    nvim_env["HOME"] = str(home)
+    target_proc = subprocess.Popen(
+        [
+            nvim,
+            "--headless",
+            "--clean",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "--listen",
+            str(sock),
+        ],
+        cwd=tmp_path,
+        env=nvim_env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not sock.exists():
+        time.sleep(0.05)
+    assert sock.exists(), "isolated Neovim socket did not appear"
+
+    mcp_env = dict(nvim_env)
+    mcp_env["XDG_CONFIG_HOME"] = str(home / ".config")
+    mcp_env["XDG_DATA_HOME"] = str(home / ".local" / "share")
+    mcp_env["XDG_STATE_HOME"] = str(home / ".local" / "state")
+    mcp_env["XDG_CACHE_HOME"] = str(home / ".cache")
+    mcp_env["NVIM_PILOT_FORGE_DIR"] = str(REPO_ROOT / "forge")
+    client = McpStdioClient([pilot, "--connect", "manual"], cwd=tmp_path, env=mcp_env)
+    cid = None
+    try:
+        conn = client.call_tool("connect", {"target": str(sock.resolve())}, timeout=30)
+        cid = conn.data.get("connection_id") or conn.structured.get("connection_id")
+        assert cid, f"no connection_id in connect response: {conn.structured}"
+
+        def run_lua(code: str) -> dict:
+            prelude = (
+                f"local root = {json.dumps(str(project), ensure_ascii=False)}\n"
+                "vim.opt.runtimepath:prepend(root)\n"
+                'package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;"\n'
+                "  .. package.path\n"
+            )
+            res = client.call_tool(
+                "exec_lua",
+                {"connection_id": cid, "code": prelude + code, "format": "json"},
+                timeout=40,
+            )
+            payload = res.structured
+            if isinstance(payload.get("result"), dict):
+                return payload["result"]
+            if isinstance(payload.get("data"), dict):
+                return payload["data"]
+            return payload
+
+        ok_out = run_lua(
+            """
+            local p = require("finder_e2e")
+            p.setup({ present = false, timeout_ms = 4000 })
+            local done, res, err = false, nil, nil
+            p.run("MCP 中文 space 'q'", {
+              notify = false,
+              on_done = function(r, e) done = true; res = r; err = e end,
+            })
+            vim.wait(5000, function() return done end, 10)
+            local st = p.status()
+            vim.cmd("checkhealth finder_e2e")
+            local hbuf = vim.api.nvim_get_current_buf()
+            vim.wait(3000, function()
+              local lines = vim.api.nvim_buf_get_lines(hbuf, 0, -1, false)
+              return table.concat(lines, "\\n"):find("Lua runtime:", 1, true) ~= nil
+            end, 20)
+            local htext = table.concat(vim.api.nvim_buf_get_lines(hbuf, 0, -1, false), "\\n")
+            return {
+              state = st.state,
+              stage = st.stage,
+              exit_code = st.exit_code,
+              err = err and err.state or nil,
+              text = res and res.text or nil,
+              health_text = htext,
+            }
+            """
+        )
+        assert ok_out.get("state") == "success", ok_out
+        assert ok_out.get("text") == "MCP 中文 space 'q'", ok_out
+        assert ok_out.get("exit_code") == 0
+        assert "module 'finder_e2e' loads" in ok_out.get("health_text", "")
+        assert "executable available" in ok_out.get("health_text", "")
+        assert "ERROR" not in ok_out.get("health_text", "")
+
+        miss_out = run_lua(
+            """
+            local p = require("finder_e2e")
+            p.setup({
+              executable = "/nonexistent/cli-bin-mcp-check",
+              args = { "x" },
+              present = false,
+              timeout_ms = 1000,
+            })
+            local done, err = false, nil
+            p.run("SECRET-MCP-QUERY", {
+              notify = false,
+              on_done = function(_, e) done = true; err = e end,
+            })
+            vim.wait(4000, function() return done end, 10)
+            local st = p.status()
+            vim.cmd("checkhealth finder_e2e")
+            local hbuf = vim.api.nvim_get_current_buf()
+            vim.wait(3000, function()
+              local lines = vim.api.nvim_buf_get_lines(hbuf, 0, -1, false)
+              return table.concat(lines, "\\n"):find("Lua runtime:", 1, true) ~= nil
+            end, 20)
+            local htext = table.concat(vim.api.nvim_buf_get_lines(hbuf, 0, -1, false), "\\n")
+            return {
+              state = st.state,
+              stage = st.stage,
+              err_state = err and err.state or nil,
+              result_is_nil = p.result() == nil,
+              health_has_error = htext:find("ERROR", 1, true) ~= nil,
+              health_has_missing = htext:find("not available", 1, true) ~= nil,
+              status_dump = vim.inspect(st),
+            }
+            """
+        )
+        assert miss_out.get("state") == "spawn_error", miss_out
+        assert miss_out.get("stage") == "start"
+        assert miss_out.get("err_state") == "spawn_error"
+        assert miss_out.get("result_is_nil") is True
+        assert miss_out.get("health_has_error") is True
+        assert miss_out.get("health_has_missing") is True
+        assert "SECRET-MCP-QUERY" not in miss_out.get("status_dump", "")
+    finally:
+        if cid is not None:
+            client.call_tool("disconnect", {"connection_id": cid}, timeout=10, raise_on_error=False)
+        client.close()
+        target_proc.terminate()
+        try:
+            target_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            target_proc.kill()
+            target_proc.wait(timeout=5)
+        shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+def test_cli_from_installed_pilot_resource_bundle_outside_source_tree(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    pilot = tool_paths["nvim_pilot"]
+    nvim = tool_paths["nvim"]
+    home = tmp_path / "bundle-home"
+    data_home = home / "data"
+    (data_home / "nvim-pilot").mkdir(parents=True)
+    home.mkdir(exist_ok=True)
+
+    bundle_dir = tmp_path / "packed-resource-bundle"
+    pack_env = minimal_env(dict(os.environ))
+    pack_env["HOME"] = str(home)
+    pack_env["XDG_DATA_HOME"] = str(data_home)
+    pack_env.pop("NVIM_PILOT_FORGE_DIR", None)
+    pack = subprocess.run(
+        [
+            pilot,
+            "resources",
+            "pack",
+            "--from",
+            str(REPO_ROOT),
+            "--output",
+            str(bundle_dir),
+            "--json",
+        ],
+        cwd=tmp_path,
+        env=pack_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert pack.returncode == 0, pack.stdout + pack.stderr
+    assert (
+        bundle_dir / "forge" / "src" / "nvim_forge" / "templates" / "cli" / "manifest.json"
+    ).is_file()
+    assert (bundle_dir / "skills" / "nvim-forge" / "references" / "cli.md").is_file()
+
+    install = subprocess.run(
+        [pilot, "resources", "install", "--from", str(bundle_dir), "--json"],
+        cwd=tmp_path,
+        env=pack_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert install.returncode == 0, install.stdout + install.stderr
+    install_payload = json.loads(install.stdout)
+    version = install_payload["version"]
+
+    isolated_env = dict(pack_env)
+    isolated_env["NVIM_PILOT_FORGE_DIR"] = ""
+    isolated_env.pop("NVIM_PILOT_FORGE_DIR", None)
+    # Ensure the active installed bundle exists in the isolated data home.
+    installed_forge = data_home / "nvim-pilot" / "resources" / str(version) / "forge"
+    assert (
+        installed_forge / "src" / "nvim_forge" / "templates" / "cli" / "manifest.json"
+    ).is_file()
+    bundled_skill = (
+        data_home
+        / "nvim-pilot"
+        / "resources"
+        / str(version)
+        / "skills"
+        / "nvim-forge"
+        / "references"
+        / "cli.md"
+    )
+    assert "One-shot CLI template" in bundled_skill.read_text(encoding="utf-8")
+
+    outside_cwd = tmp_path / "outside-any-checkout"
+    outside_cwd.mkdir()
+    create = subprocess.run(
+        [
+            pilot,
+            "new",
+            "bundle-cli.nvim",
+            "--template",
+            "cli",
+            "--no-mcp",
+            "--path",
+            str(outside_cwd),
+            "--json",
+        ],
+        cwd=outside_cwd,
+        env=isolated_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert create.returncode == 0, create.stdout + create.stderr
+    project = outside_cwd / "bundle-cli.nvim"
+    for rel in (
+        "scripts/mock_cli.lua",
+        "lua/bundle_cli/runner.lua",
+        "tests/unit/test_runner.lua",
+        "tests/integration/test_cli.lua",
+        "tests/smoke.lua",
+        "doc/bundle_cli.txt",
+        "scripts/verify.lua",
+        "scripts/verify/feature.lua",
+    ):
+        assert (project / rel).is_file(), rel
+
+    smoke = subprocess.run(
+        [pilot, "test", "--suite", "smoke", "--json"],
+        cwd=project,
+        env=isolated_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+    assert json.loads(smoke.stdout)["status"] == "ok"
+
+    # Run self-check from the bundled skill reference without any global PATH mutation.
+    import re
+
+    cli_md = bundled_skill.read_text(encoding="utf-8")
+    block = re.search(
+        r"<!-- skill-cli-check:start -->\s*```bash\n(.*?)```",
+        cli_md,
+        re.DOTALL,
+    )
+    assert block is not None
+    script = block.group(1).replace("<namespace>", "bundle_cli")
+    check_env = minimal_env(dict(os.environ))
+    check_env["PATH"] = os.pathsep.join(
+        [str(Path(nvim).parent), os.environ.get("PATH", "/usr/bin:/bin")]
+    )
+    proc = subprocess.run(
+        ["/bin/bash", "-c", script],
+        cwd=project,
+        env=check_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "SKILL_CLI_CHECK_OK" in proc.stdout

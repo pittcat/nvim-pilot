@@ -10,11 +10,11 @@ from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.scaffolding.render import render_project
 from nvim_forge.workflows.scaffold import run_templates
 
-TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc"]
+TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc", "cli"]
 SORTED_TEMPLATE_IDS = sorted(TEMPLATE_IDS)
 
 
-def test_all_five_templates_are_packaged_with_metadata() -> None:
+def test_all_six_templates_are_packaged_with_metadata() -> None:
     templates = list_templates()
     assert [item.id for item in templates] == SORTED_TEMPLATE_IDS
     for manifest in templates:
@@ -68,6 +68,13 @@ def test_template_feature_support_is_queryable() -> None:
     assert templates["rpc"]["features"]["network_ports"] is False
     assert templates["rpc"]["features"]["runtime_dependencies"] == []
     assert templates["rpc"]["requirements"]["runtime_lua_dependencies"] == []
+
+    assert templates["cli"]["features"]["oneshot"] is True
+    assert templates["cli"]["features"]["process_cleanup"] is True
+    assert templates["cli"]["features"]["streaming"] is False
+    assert templates["cli"]["features"]["runtime_dependencies"] == []
+    assert templates["cli"]["requirements"]["runtime_lua_dependencies"] == []
+    assert "managed" not in templates["cli"].get("variants", {})
 
 
 @pytest.mark.parametrize("template_id", TEMPLATE_IDS)

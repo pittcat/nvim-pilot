@@ -42,12 +42,13 @@ release checklist; `OWNER` and version/tag replacement are explicit.
 | `tui` | Interactive floating status panel via morph.nvim, keys/cleanup/screen | `plugin/<ns>.lua`, `lua/<ns>/{init,config,panel,health}.lua` | 0.12.0 | `morph-nvim` v0.2.4 (Git) | unit, integration, ui | **Git only** (pinned morph.nvim; lazy.nvim/vim-plug guides) |
 | `agent` | Replaceable-transport streaming sessions, state machine, cancel/timeout, streaming UI, mock CLI | `plugin/<ns>.lua`, `lua/<ns>/{init,config,transport,session,ui,health}.lua`, `scripts/mock_agent_cli.lua` | 0.10.0 | none | unit, integration | Git/pack, rockspec |
 | `rpc` | Local JSON-RPC 2.0 over stdio, strict Content-Length framing, timeout/cancel/shutdown | `plugin/<ns>.lua`, `lua/<ns>/{init,config,framing,client,health}.lua`, `scripts/mock_rpc_server.lua` | 0.10.0 | none | unit, integration | Git/pack, rockspec |
+| `cli` | One-shot external command via async `vim.system` argv, replaceable JSON `{text}` parser, timeout/cancel, child cleanup | `plugin/<ns>.lua`, `lua/<ns>/{init,config,runner,health}.lua`, `scripts/mock_cli.lua` | 0.10.0 | none (target CLI is external) | unit, integration | Git/pack, rockspec |
 
 Feature flags exposed via `templates --json` (`features` field):
 `plugin_entry`, `command`, `healthcheck`, `pure_lua`, `tui`, `ui_framework`,
 `streaming`, `streaming_ui`, `transports`, `jsonrpc`, `transport`,
-`network_ports`, `runtime_dependencies`, `consumer_install`,
-`luarocks_publishable`.
+`oneshot`, `process_cleanup`, `network_ports`, `runtime_dependencies`,
+`consumer_install`, `luarocks_publishable`.
 
 ## Template-specific notes
 
@@ -109,6 +110,32 @@ Feature flags exposed via `templates --json` (`features` field):
 - No TCP/UDP listeners or network ports; this is **not** an MCP
   implementation despite using JSON-RPC 2.0; no MCP claims.
 
+### cli
+- Runs one-shot external tools that exit after small stdout output. Choose
+  `agent` for streaming sessions and `rpc` for persistent JSON-RPC stdio
+  servers. `--managed` is rejected for `cli` (managed development remains
+  exclusive to `basic`).
+- Default runs the bundled `scripts/mock_cli.lua` using the current Neovim
+  binary (`vim.v.progpath`) in a separate process; the script path is derived
+  from the installed module root, never read back from the source tree. Plain
+  demo output is a single JSON object with string `text`.
+- `setup` accepts `executable`, fixed prefix `args`, `timeout_ms`,
+  `kill_grace_ms`, `parse(stdout, stderr)` and `present`/`false`. Query is
+  appended as ONE argv item via `vim.system` (never shell-concatenated). When
+  `executable` is missing, `status()` and the callback report `spawn_error`
+  (`stage = "start"`) with no demo fallback.
+- `status()` distinguishes `success`, `spawn_error`, `exit_error`,
+  `invalid_output`, `timeout`, `cancelled`, plus `stage`, `exit_code`, `signal`,
+  `has_stderr`, `cleanup_status` and a safe `error` summary (no query, argv or
+  raw output). Plugin timer records timeout intent, so tool-returned exit code
+  124 is `exit_error`, not `timeout`.
+- Cancellation, timeout and teardown lock reason before SIGTERM and escalate to
+  SIGKILL on the original handle after `kill_grace_ms`. `teardown()` is
+  idempotent and runs on reconfigure and `VimLeavePre`; stale callbacks cannot
+  overwrite newer results. `:checkhealth` only resolves executable path and
+  never runs the target program. Legacy detection uses `scripts/mock_cli.lua`
+  as marker (ordinary `cli.lua` alone is not a marker).
+
 ## Interactive testing guidance
 
 Forge generates project loading, development, testing and acceptance knowledge;
@@ -129,6 +156,7 @@ screenshot pipelines.
 | `tui` | Panel keys, focus, resize, rendering and close/reopen | `tests/scenarios/panel.md` |
 | `agent` | Streaming UI state, rendering and cancel key | `tests/scenarios/stream.md` |
 | `rpc` | User-visible command, status message, window or screen output | none |
+| `cli` | User-visible command or notification text | none |
 
 Generic debugging, interactive operation, authorization flow and cleanup are
 owned by the installed upstream nvim-pilot skills
@@ -167,7 +195,7 @@ automatic deletion or automatic upgrade path.
 |---|---|---|---|---|---|---|---|
 | `mini-nvim` | GitHub `echasnovski/mini.nvim` (Git) | pinned `v0.18.0` in every template `[test_dependencies]` | MIT | test/dev only (never shipped in runtime rockspec) | No (pure Lua) | Network needed for first `lx sync` to fetch the pinned tag; afterwards `.lux/5.1/test_dependencies/5.1/<hash>-mini-nvim@v0.18.0-1/src` is project-local and loaded by `tests/minimal_init.lua`; no network needed to run tests | Not a consumer dependency |
 | `morph-nvim` (tui only) | GitHub `jrop/morph.nvim` (Git) | pinned `v0.2.4` in `[dependencies.morph-nvim]` | MIT | runtime (tui template only) | No (pure Lua; vendors pure-Lua helpers `img.nvim` etc. inside its `src/morph/vendor`) | First `lx sync` requires network; afterwards loaded from project `.lux/5.1/<hash>-morph-nvim@v0.2.4-1/src`; no network at runtime | Git only: install `jrop/morph.nvim` at `v0.2.4` alongside plugin (lazy.nvim `tag = "v0.2.4"`, vim.pack/pack dir); not on LuaRocks |
-| Neovim | local/system or CI install | `>= 0.10.0` basic/library/agent/rpc, `>= 0.12.0` tui | Apache-2.0 (Neovim) | runtime host | N/A (LuaJIT 2.1 / Lua 5.1 ABI) | Required on dev/consumer machines; no Python/uv/Forge needed | Install Neovim |
+| Neovim | local/system or CI install | `>= 0.10.0` basic/library/agent/rpc/cli, `>= 0.12.0` tui | Apache-2.0 (Neovim) | runtime host | N/A (LuaJIT 2.1 / Lua 5.1 ABI) | Required on dev/consumer machines; no Python/uv/Forge needed | Install Neovim |
 | Lux (`lx`) | GitHub `lumen-oss/lux` release | tested `0.55.10` | LGPL-3.0+ | developer dependency sync / rockspec generation | Rust binary | Needed for `lx sync`; after sync native tests run with Neovim only | Not a consumer dependency |
 | Lua 5.1 interpreter | system `lua` (optional) | Lua 5.1 (or LuaJIT) | MIT (Lua) | standalone pure-Lua spec for `library` | No | Optional; LuaJIT via `nvim -l` also verified | Not required |
 
@@ -184,6 +212,7 @@ verification, and are not claimed.
 | `tui` | config validation | open window/extmarks/keymaps/keys/state/close/external WinClosed/repeat cleanup | screen text + key change + `q` close + committed baseline | `lx sync`, smoke, unit/integration/ui, dev, docs, stylua | Git pack/start with pinned `morph.nvim` copied from installed tree; panel renders & cleans; manager verify: open/+/−/q, window+buffer cleanup (`--morph-path` offline) |
 | `agent` | config + state machine/events/cancel/failure/timeout/repeat cleanup | child Neovim streaming UI, `c`/`q`, WinClosed, repeat cleanup, real mock CLI stream/fail/cancel | buffer state/response/error/cancel updates | `lx sync`, smoke, unit/integration, dev, docs, stylua | Git pack/start fixture session completes; no Forge/.lux; manager verify: terminal completed response, close leaves no active task; interruption fails |
 | `rpc` | strict framing + client state machine (fake transport) | real stdio mock server roundtrip, concurrent ids, malformed frame, timeout, cancel, shutdown/exit | N/A | `lx sync`, smoke, unit/integration, dev, docs, stylua | Git pack/start framing + real stdio echo/shutdown with copied mock server; manager verify: status + echo response + client/server exit; server timeout fails |
+| `cli` | runner/config with fake `vim.system` and real timers: argv, busy, 124 vs timeout, invalid output, stale callback, kill failure | real Neovim child processes, AE1/AE2/AE3, SIGTERM-ignore SIGKILL escalation, OS pid exit checks | N/A | smoke (no `lx` needed), `lx sync`, unit/integration, check, stylua | pack/install copy roundtrip from unrelated cwd + missing installed demo script failure; KTD5 real `git rev-parse --show-toplevel` via custom text parser; manager verify: roundtrip + health, missing demo script fails |
 
 MacOS/Windows execution and minimum/stable Neovim matrix are verified in Phase
 07 CI; anything not executed is reported as unverified.
@@ -201,6 +230,7 @@ Neovim processes for `--source local` and `--source git` (plus explicit HTTPS
 | `tui` | open panel, press keys, close | count changes, window/buffer cleanup, pinned morph.nvim | missing pinned morph.nvim |
 | `agent` | open streaming UI | deterministic local response reaches `completed`, close leaves no active task | simulated transport interruption |
 | `rpc` | view status and local request | echo matches request, client and subprocess exit | server timeout (`-32001`) |
+| `cli` | run bundled demo CLI command | stdout JSON `text` echoed verbatim, plugin state `success` | tampered demo script fails `first_use`; installed copy missing `scripts/mock_cli.lua` fails without source readback |
 | `library` | `require` then `clamp` | clamped boundary/interior values, no plugin command | module shadowed by same-name file |
 
 `scripts/verify/feature.lua` is the assertion source; authors update it with

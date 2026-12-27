@@ -1,0 +1,457 @@
+# {{ project_name }}
+
+{% include "shared/files/readme_common.md.j2" %}
+
+{{ template_description }}. Lua namespace: `{{ namespace }}`, user command: `:{{ command_name }}`.
+
+This project is self-contained: it can be developed, tested, debugged and
+consumed with native Neovim commands only. `nvim-forge` is a one-time
+generator, not a dependency. The plugin has **no runtime Lua dependencies by default**.
+
+## Runtime environment and capabilities
+
+- **Neovim >= {{ min_nvim }}** with LuaJIT (Lua 5.1 ABI) and `vim.system` / `vim.uv`.
+- **Runtime Lua dependencies:** No runtime Lua dependencies by default; no network port or external service is used.
+- **What you can do:** Run a one-shot command asynchronously with `:{{ command_name }}`, pass a query as a single argv item (never shell-concatenated), parse a JSON `{ "text": ... }` result, and cancel or time out cleanly. Switch to your own CLI by editing `setup({ executable = ..., args = ..., parse = ... })` and `lua/{{ namespace }}/runner.lua` result adaptation only.
+- **Distribution:** Git/pack and LuaRocks-style rockspec installation are supported (no runtime Lua dependencies by default).
+
+Consumers never need Python, uv, nvim-forge or `mini.test`. Code, config and
+starter verification are self-contained in the repository; Forge is only a
+one-time generator.
+
+## Choosing a template
+
+- `cli` (this template): run-once external command that exits after small stdout output.
+- `agent`: streaming sessions with event chunks and session state.
+- `rpc`: long-lived bidirectional JSON-RPC 2.0 stdio framing and request IDs.
+
+## Installation with lazy.nvim and vim-plug
+
+These examples install the same repository. Before publishing or sharing a
+remote install, **replace `OWNER`** with your GitHub user/organization and
+**replace `{{ version }}`/version references and tags** with your chosen
+release tag or full commit everywhere (repository URL, `git tag`, rockspec and
+CI). Paths like `/absolute/path/to/...` are literal local checkout paths.
+
+### lazy.nvim
+
+Remote repository (Git):
+
+<!-- install-config:lazy-remote -->
+```lua
+require("lazy").setup({
+  {
+    "OWNER/{{ project_name }}",
+    main = "{{ namespace }}",
+    cmd = "{{ command_name }}",
+    opts = { timeout_ms = 5000, kill_grace_ms = 1000 },
+  },
+})
+```
+
+Local checkout:
+
+<!-- install-config:lazy-local -->
+```lua
+require("lazy").setup({
+  {
+    dir = "/absolute/path/to/{{ project_name }}",
+    main = "{{ namespace }}",
+    cmd = "{{ command_name }}",
+    opts = { timeout_ms = 5000, kill_grace_ms = 1000 },
+  },
+})
+```
+
+Run `:Lazy install` (or `:Lazy sync`) in Neovim, wait for the install task to
+finish, then restart Neovim. For `lazy.nvim` the spec explicitly sets `main`
+and the triggering `cmd`; do not call `require` or `:checkhealth` before the
+first command when diagnosing lazy-loading failures, because that can hide a
+delayed-load error. For a release pin `"OWNER/{{ project_name }}"` with a
+tag/commit (for example `version` or `commit` in the lazy spec) or use the
+`lazy-lock.json` lockfile.
+
+### vim-plug
+
+Remote repository (Git):
+
+<!-- install-config:vim-plug-remote -->
+```lua
+vim.fn["plug#begin"](vim.fn.stdpath("data") .. "/plugged")
+vim.fn["plug#"]("https://github.com/OWNER/{{ project_name }}.git")
+vim.fn["plug#end"]()
+require("{{ namespace }}").setup({ timeout_ms = 5000, kill_grace_ms = 1000 })
+```
+
+Local checkout:
+
+<!-- install-config:vim-plug-local -->
+```lua
+vim.fn["plug#begin"](vim.fn.stdpath("data") .. "/plugged")
+vim.fn["plug#"]("/absolute/path/to/{{ project_name }}")
+vim.fn["plug#end"]()
+require("{{ namespace }}").setup({ timeout_ms = 5000, kill_grace_ms = 1000 })
+```
+
+Place `plug.vim` at a standard runtime path (for example
+`stdpath("data") .. "/site/autoload/plug.vim"`), then run `:PlugInstall --sync`
+(or `:PlugInstall`), wait for completion, and **restart Neovim**. Keep `Plug`
+declarations before `plug#end()` and configuration after `plug#end()` as shown.
+Pin a release with the full repository URL and a tag/commit when publishing.
+
+### Configuration
+
+```lua
+require("{{ namespace }}").setup({
+  -- executable: program name on PATH or absolute path (default: Neovim for demo).
+  executable = vim.v.progpath,
+  -- args: fixed arguments placed BEFORE the query argument.
+  args = { "--headless", "-u", "NONE", "-i", "NONE", "-l", require("{{ namespace }}.config").demo_script_path() },
+  timeout_ms = 5000,      -- positive integer; plugin timer records timeout intent
+  kill_grace_ms = 1000,   -- positive integer; grace before SIGKILL on original handle
+  -- parse: result adapter(stdout, stderr) -> result_table | nil, err
+  -- present: custom result display function(result, err_info), or false to disable vim.notify
+})
+```
+
+Unknown keys and invalid types raise clear errors. Switching to your own tool
+never falls back to the bundled demo when `executable` is missing or fails.
+
+### First operation and expected result
+
+Run `:{{ command_name }}` (runs the bundled demo script) or
+`:{{ command_name }} your query with spaces 中文`. Cancel a running command with
+`:{{ command_name }}!` or `require("{{ namespace }}").cancel()`.
+
+Expected result: the demo runs a separate Neovim process executing
+`scripts/mock_cli.lua` from the plugin's installed root, parses stdout JSON and
+notifies the exact query text inside `text`. Editor input and timers keep running
+while the child executes. `require("{{ namespace }}").status()` reports the
+latest state, stage, exit code, signal, cleanup status and safe error summary.
+
+### Wiring your own tool
+
+```lua
+local mytool = require("{{ namespace }}")
+mytool.setup({
+  executable = "git",
+  args = { "rev-parse", "--show-toplevel" },
+  timeout_ms = 5000,
+  parse = function(stdout)
+    local line = vim.trim(stdout or "")
+    if line == "" then
+      return nil, "empty path"
+    end
+    return { text = line, root = line }
+  end,
+})
+mytool.run(nil, {
+  on_done = function(result, err)
+    if err then
+      vim.notify("git rev-parse failed: " .. err.state, vim.log.levels.ERROR)
+      return
+    end
+    vim.notify("repo root: " .. result.root)
+  end,
+})
+```
+
+`parse` is the single place to adapt stdout. The runner calls it only after a
+clean exit (exit code 0, signal 0, no recorded timeout/cancel intent). Non-zero
+exit codes, signals, timeouts and cancellations never run `parse`. For Git use
+`git` only where the user has Git installed; this plugin does not install Git.
+
+### Diagnosis
+
+- `:checkhealth {{ namespace }}` resolves the configured executable path with
+  `exepath`/`executable` only (it never launches the target program) and reports
+  availability plus the last state/stage/cleanup summary.
+- `require("{{ namespace }}").status()` distinguishes `state` values:
+  `idle`, `running`, `success`, `spawn_error` (启动失败 / stage `start`),
+  `exit_error` (异常退出 / stage `execute`), `invalid_output` (无效输出 / stage
+  `parse`), `timeout` (插件计时器超时), `cancelled` (手动取消/重配置/卸载).
+- Status and health never include the query string, full argv, environment or
+  raw stdout/stderr; `has_stderr` indicates stderr was non-empty. Use
+  `require("{{ namespace }}").result()` for the last successful parsed result.
+- A program returning exit code `124` itself is `exit_error` with
+  `exit_code = 124`, not `timeout`; timeout requires the plugin timer intent.
+- Installation failures, missing files, startup errors and wrong commits are
+  classified by the author verification stages below (`prepare`, `install`,
+  `startup`, `first_use`, `config`, `feature`, `health`, `uninstall`,
+  `post_uninstall`, `cleanup`; libraries omit command-specific stages).
+- A missing manager path is reported as `blocked` with preparation steps; no
+  tool or plugin manager is installed silently.
+
+### Safe uninstall
+
+1. Call `require("{{ namespace }}").teardown()` if the plugin is active (removes
+   `plugin/{{ namespace }}.lua` config entry and removes the plugin entry from
+   your configuration: delete the lazy.nvim spec, or delete the `Plug` line for
+   this repository).
+2. Run the manager's reviewed cleanup: `:Lazy clean` (removes only plugins not
+   present in your config under the configured lazy root) or `:PlugClean`
+   (review the directories it lists; avoid unconditional forced deletion).
+3. Restart Neovim in a fresh instance and verify the command is gone and that
+   `pcall(require, "{{ namespace }}")` fails. Never batch
+   delete user directories, shared plugin roots or configuration files.
+
+## Author verification without nvim-forge
+
+Run from the project root; no Python, uv, Forge, Lux or `mini.test` is required:
+
+```bash
+# Verify the working tree (local reference only) with both managers.
+nvim -l scripts/verify.lua --manager all --source local \
+  --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+  --json
+
+# Verify the committed HEAD through a temporary read-only local Git mirror.
+nvim -l scripts/verify.lua --manager all --source git \
+  --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+  --json
+
+# Remote verification requires a trusted HTTPS repository and full 40-hex commit.
+nvim -l scripts/verify.lua --manager lazy --source remote \
+  --repo https://github.com/OWNER/{{ project_name }} --commit <40-hex-sha> \
+  --lazy-path /path/to/lazy.nvim --json
+```
+
+- Manager files are passed explicitly (`--lazy-path` points to the lazy.nvim
+  checkout containing `lua/lazy/init.lua`; `--plug-path` points to `plug.vim`).
+  Missing files are **blocked** with preparation steps and are never installed
+  silently. Pin manager versions in CI and record the reported
+  `manager_version`.
+- `local` references the working tree without copying it. `git` installs the
+  committed `HEAD` through a temporary read-only `file://` mirror using the
+  real manager; uncommitted changes are ignored and reported. `remote` requires
+  `--repo` (credential-free HTTPS) and `--commit` and checks the actual
+  installed HEAD. Do not reuse a `git` result for a remote claim; if remote is
+  not executed it remains unverified.
+- Every combination uses a fresh temporary HOME/XDG/manager root,
+  lockfile and cache, fails closed on path traversal/symlink escapes, rejects
+  credential-bearing URLs, disables auto-update and starts from outside the
+  project. Plugin code still runs with system permissions: only run trusted
+  commits. Temporary cleanup rechecks ownership/real paths and never deletes
+  user directories.
+- Results are JSON when `--json` is used: exactly one object on stdout, logs on
+  stderr. Statuses are `passed`, `failed`, `blocked`, `skipped`; stages include
+  `prepare`, `install`, `startup`, `first_use`, `config`, `feature`, `health`,
+  `uninstall`, `post_uninstall`, `cleanup` (`library` omits command stages).
+  Exit codes: `0` all required stages passed; `1` internal/report error; `2`
+  usage error; `3` environment blocked; `4` feature, uninstall or cleanup
+  failure. Any skipped required stage without a reason is invalid evidence.
+- Feature assertions live in `scripts/verify/feature.lua`. Update them together
+  with core user-visible behavior and keep this document in sync; the checks
+  also verify module source path and health output (`:checkhealth` success with
+  no errors, retaining warning text). Demo verification runs the script from
+  the installed copy (`scripts/mock_cli.lua`); deleting that script from the
+  installed copy fails verification rather than reading the source checkout.
+
+## Release checklist (no nvim-forge required)
+
+1. Run the native tests (`scripts/test.lua --suite all`), smoke checks and
+   static formatting (`stylua --check .`, `selene .`).
+2. Commit the candidate and record its full commit SHA
+   (`git rev-parse HEAD`); create the release tag when ready.
+3. Re-run verification on the candidate commit and archive both manager
+   results, then gate them against the candidate commit:
+
+   ```bash
+   nvim -l scripts/verify.lua --manager all --source git \
+     --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim \
+     --json > verify-git.json
+   nvim -l scripts/verify.lua --gate --report verify-git.json \
+     --expected-commit "$(git rev-parse HEAD)" --json
+   ```
+
+   The gate requires both `lazy` and `vim-plug` results, `source: git`, each
+   manager's actual `commit` equal to the candidate SHA, every required stage
+   `passed`, and `cleanup.status: passed`. Stale reports, a missing manager,
+   local-only results, skipped required stages or cleanup failures are **not**
+   release evidence. Archive report files with manager versions and Neovim
+   versions; do not rely on historical reports or file presence alone.
+4. When a trusted remote repository and commit are available, run
+   `--source remote --manager lazy` and `--manager vim-plug` separately and
+   archive them as remote availability evidence. If not executed, state
+   "remote unverified"; never reuse the `git` result.
+5. Build and package per the existing sections below (rockspec/source archive,
+   `OWNER` replacement, Git-only restrictions, preserved root rockspecs and
+   isolated copy rules). Keep build, install verification and publish
+   eligibility distinct.
+
+CI example (generated project, no Forge):
+
+```yaml
+- name: Verify candidate commit
+  run: |
+    nvim -l scripts/verify.lua --manager all --source git \
+      --lazy-path "$LAZY_NVIM_PATH" --plug-path "$PLUG_VIM_PATH" \
+      --json > verify-git.json
+    nvim -l scripts/verify.lua --gate --report verify-git.json \
+      --expected-commit "$(git rev-parse HEAD)" --json
+```
+
+## Scope and non-goals
+
+- One-shot commands with small stdout output that exit on their own. Streaming
+  output, long-lived sessions and persistent services belong to `agent` or
+  `rpc` templates.
+- Only direct child processes started by this plugin instance are managed; no
+  process groups, grandchildren or unbounded output guarantees are made.
+- Tool build, download, version checks and release belong to the external tool
+  project. This template never assumes `--version` and never modifies global
+  PATH or installs tools silently.
+- No TCP/UDP listener or network port is opened and no MCP protocol is claimed.
+
+## Requirements
+
+- Neovim >= {{ min_nvim }} with LuaJIT (uses `vim.system`, `vim.uv`, `vim.json`).
+- Lux (`lx`) for developer/test dependency management.
+- `mini.nvim` v0.18.0 is a pinned **test-only** Git dependency installed by
+  `lx sync --lua-version 5.1`; not shipped to consumers.
+- Optional: `stylua`, `selene`. Git is optional and used by one acceptance test only.
+
+## Native workflow (no nvim-forge required)
+
+```bash
+lx sync --lua-version 5.1
+
+nvim --headless -u tests/minimal_init.lua -c "luafile tests/smoke.lua" -c "qa!"
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite all --report /tmp/{{ namespace }}-report.json
+nvim -l scripts/dev.lua --headless
+nvim --headless -u tests/minimal_init.lua -c "checkhealth {{ namespace }}" -c "qa!"
+stylua --check .
+selene .
+```
+
+## Usage
+
+```lua
+local plugin = require("{{ namespace }}")
+plugin.setup({ timeout_ms = 5000, kill_grace_ms = 1000 })
+
+-- Asynchronous run; query is appended as ONE argv item (nil = no query arg).
+local task_id, start_err = plugin.run("hello 中文 world", {
+  on_done = function(result, err)
+    -- result: parsed value on success; err: { state, stage, exit_code, signal, cleanup_status, message }
+  end,
+})
+
+-- Busy instance rejects overlapping runs with nil, { kind = "busy", ... }.
+plugin.cancel()   -- SIGTERM then bounded SIGKILL on original handle; idempotent while stopping
+plugin.status()   -- safe diagnostic snapshot
+plugin.result()   -- last successful parsed result (deep copy), or nil
+plugin.teardown() -- invalidate old task, stop timers, kill & reap direct child; idempotent
+```
+
+### Public modules
+
+| Module | Purpose |
+|---|---|
+| `{{ namespace }}` | `setup`, `run`, `cancel`, `teardown`, `status`, `result`, `show` |
+| `{{ namespace }}.runner` | `new(cfg, deps?)` runner: spawn, timeout/cancel, SIGKILL grace, exit callback and task identity checks |
+| `{{ namespace }}.config` | Defaults, validation, `demo_script_path()`, `default_parse()` |
+| `{{ namespace }}.health` | `:checkhealth {{ namespace }}` (resolves executable only, never runs it) |
+
+### Lifecycle and diagnostic guarantees
+
+- Loading `plugin/{{ namespace }}.lua` or `require("{{ namespace }}")` starts no
+  process and creates no business timer.
+- One active task per plugin instance; busy submissions are rejected and never
+  spawn a second process.
+- Timeout and cancel lock the first stop reason before sending SIGTERM; repeated
+  cancel requests do not re-notify. Processes ignoring SIGTERM get SIGKILL on the
+  original handle after `kill_grace_ms`; failure to exit within bounded grace is
+  reported as `cleanup_status = "failed"`, never `"cleaned"`.
+- The exit callback closes all task timers. UI display, result storage and user
+  callbacks run via `vim.schedule` only after re-checking task identity and
+  generation; `setup`, `teardown` and `VimLeavePre` invalidate old tasks.
+
+## Mock CLI and tests
+
+`scripts/mock_cli.lua` is a deterministic example run via
+`nvim --headless -u NONE -i NONE -l scripts/mock_cli.lua [query]`. Plain queries
+return `{ "text": query }`. Control queries (`mock:sleep:<ms>`, `mock:exit:<code>`,
+`mock:signal`, `mock:empty`, `mock:badjson`, `mock:wrongtype`, `mock:stderr-ok`,
+`mock:ignore-term:<ms>`) cover failure, signal, timeout and cancellation paths.
+
+```bash
+# Unit: runner/config state machine with injected fake vim.system and real timers
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite unit
+
+# Integration: real Neovim child processes, cleanup and OS-level exit evidence
+nvim --headless -u tests/minimal_init.lua -l scripts/test.lua --suite integration
+```
+
+Available mini.test suites: `unit`, `integration` (no `ui` files). Exit codes
+from `scripts/test.lua`: `0` pass, `1` failure/empty, `2` usage, `3` missing
+mini.test.
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `lua/{{ namespace }}/init.lua` | Public API and result presentation |
+| `lua/{{ namespace }}/runner.lua` | `vim.system` invocation, timers, cancel/timeout, cleanup and identity guards |
+| `lua/{{ namespace }}/config.lua` | Defaults and validation |
+| `lua/{{ namespace }}/health.lua` | health check |
+| `plugin/{{ namespace }}.lua` | Lightweight `:{{ command_name }}` command and `VimLeavePre` cleanup |
+| `scripts/mock_cli.lua` | Deterministic local example CLI |
+| `scripts/test.lua`, `tests/` | mini.test runner and unit/integration/smoke tests |
+| `scripts/verify.lua`, `scripts/verify/managers.lua`, `scripts/verify/feature.lua` | Native manager/feature verification entry, shared manager logic and CLI assertions |
+| `doc/{{ namespace }}.txt` | Neovim help |
+| `lux.toml`, `lux.lock` | Lux manifest/lockfile (commit `lux.lock`) |
+| `.agents/rules/` | Shared project rules for humans and AI agents |
+
+## Dependencies and release
+
+`lx sync --lua-version 5.1` installs test dependencies into `.lux/`; commit
+`lux.lock`, never `.lux/`. Replace `OWNER` in the `lux.toml` `[source]`
+placeholder, commit and run `git tag v{{ version }}`, then run
+`lx generate-rockspec --lua-version 5.1 --version {{ version }}` and inspect
+package/modules/dependencies. Local consumption can be verified without Forge
+with `lx install-rockspec --lua-version 5.1 --tree <tree> <rockspec>` (using a
+reachable source URL or local `file://` archive) and loading modules from
+`lx path lua --tree <tree>`. Consumer installation is via Git/pack or a built
+rockspec (no runtime Lua dependencies by default); consumers need neither Python/uv nor
+nvim-forge.
+
+## Help tags, build outputs and delivery
+
+- **`doc/tags`:** generated, not shipped initially. After changing
+  `doc/{{ namespace }}.txt` or other help, run `nvim-forge docs`, review the
+  generated `doc/tags`, commit it together with the help change, then run
+  `nvim-forge docs --check` (read-only). A clean checkout without tags reports
+  `helptags_missing`; stale tags report `helptags_outdated`. Native equivalent:
+  `nvim --headless -u NONE -c "helptags doc" -c "qa!"`.
+- **Root rockspec:** `nvim-forge build` runs `lx generate-rockspec`, which
+  writes `<package>-<version>-1.rockspec` in the project root during
+  validation. If absent it appears after a successful build; a customized file
+  is preserved byte-for-byte (`existing_rockspec_preserved`) while `dist/`
+  receives the fresh rockspec; on failure the previous state is restored with
+  no new residue (symlinks are refused). For delivery, build in an isolated
+  copy, record pre-build file state and collect artifacts only from `dist/`.
+  Do not commit root generated files by default and never batch-delete or
+  `.gitignore` all `*.rockspec`.
+- **Build vs install verification vs publish eligibility:** a successful build
+  only means `dist/` artifacts were produced. `--verify-install` executes a
+  real local rockspec install check for LuaRocks-capable templates; for
+  Git-only projects it is `skipped` (`verify_install_skipped`) with
+  `luarocks_publishable: false`. `nvim-forge publish --dry-run` reports
+  eligibility and plans commands without side effects.
+  `source_owner_placeholder` is an independent warning about `OWNER` in
+  `lux.toml`; replacing `OWNER` does not lift a Git-only restriction.
+
+## Development rules
+
+- `.agents/rules/architecture.md`
+- `.agents/rules/lua-style.md`
+- `.agents/rules/neovim-api.md`
+- `.agents/rules/dependencies.md`
+- `.agents/rules/testing.md`
+- `.agents/rules/debugging.md`
+
+`AGENTS.md` and `CLAUDE.md` point to the same shared rule set.

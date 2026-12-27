@@ -153,7 +153,7 @@ def test_render_rejects_duplicate_outputs(monkeypatch) -> None:
         render_project(mutated, names)
 
 
-@pytest.mark.parametrize("template_id", ["basic", "library", "tui", "rpc", "agent"])
+@pytest.mark.parametrize("template_id", ["basic", "library", "tui", "rpc", "agent", "cli"])
 def test_debugging_rules_delegate_upstream_details_and_keep_project_constraints(
     template_id: str,
 ) -> None:
@@ -278,7 +278,7 @@ def test_bundled_skill_release_docs_cover_delivery_conventions() -> None:
         assert needle in compact_release_docs, needle
 
 
-@pytest.mark.parametrize("template_id", ["basic", "library", "tui", "rpc", "agent"])
+@pytest.mark.parametrize("template_id", ["basic", "library", "tui", "rpc", "agent", "cli"])
 def test_debugging_rules_keep_safe_headless_validation_entry(template_id: str) -> None:
     manifest = load_template(template_id)
     rendered = render_project(manifest, normalize_names("debug-safety.nvim"))
@@ -303,7 +303,7 @@ def test_bundled_skill_testing_doc_covers_safe_headless_wrapper() -> None:
     assert "temporary directory" in compact_testing
 
 
-TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc"]
+TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc", "cli"]
 SCENARIO_PATHS = {
     "tui": "tests/scenarios/panel.md",
     "agent": "tests/scenarios/stream.md",

@@ -2,7 +2,7 @@
 
 ## Generated interactive testing guidance
 
-All five templates generate `.agents/rules/testing.md` and
+All six templates generate `.agents/rules/testing.md` and
 `.agents/rules/debugging.md`; `AGENTS.md` and `CLAUDE.md` link to the local
 rules. The rules cover choosing between native mini.test suites and real
 terminal reproduction, reproducing before fixing, sending real keys, bounded

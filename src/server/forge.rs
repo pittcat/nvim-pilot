@@ -34,7 +34,7 @@ pub const PLAN_TTL: Duration = Duration::from_secs(30 * 60);
 pub const PLANNED_OPERATIONS: &[&str] = &["new", "init", "sync", "test", "verify"];
 const ALLOWED_SUITES: &[&str] = &["smoke", "unit", "integration", "ui", "all"];
 const ALLOWED_MANAGERS: &[&str] = &["lazy", "vim-plug", "all"];
-const ALLOWED_TEMPLATES: &[&str] = &["basic", "library", "tui", "agent", "rpc"];
+const ALLOWED_TEMPLATES: &[&str] = &["basic", "library", "tui", "agent", "rpc", "cli"];
 
 /// One pending plan record bound to a server session.
 #[derive(Debug, Clone)]

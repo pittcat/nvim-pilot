@@ -1,0 +1,30 @@
+if vim.g.loaded_{{ namespace }} == 1 then
+  return
+end
+vim.g.loaded_{{ namespace }} = 1
+
+vim.api.nvim_create_user_command("{{ command_name }}", function(opts)
+  local plugin = require("{{ namespace }}")
+  if opts.bang then
+    plugin.cancel()
+    return
+  end
+  local query = opts.args ~= "" and opts.args or nil
+  plugin.run(query)
+end, {
+  nargs = "*",
+  bang = true,
+  desc = "Run {{ project_name }} CLI query (! cancels a running command)",
+})
+
+local group = vim.api.nvim_create_augroup("{{ namespace }}_cli_lifecycle", { clear = true })
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  group = group,
+  desc = "Clean up {{ project_name }} direct child process on exit",
+  callback = function()
+    local ok, plugin = pcall(require, "{{ namespace }}")
+    if ok and type(plugin) == "table" and type(plugin.teardown) == "function" then
+      pcall(plugin.teardown, { wait_ms = 1000 })
+    end
+  end,
+})

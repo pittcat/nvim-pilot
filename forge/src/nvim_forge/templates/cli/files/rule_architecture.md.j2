@@ -1,0 +1,44 @@
+# Architecture rules — {{ project_name }}
+
+## Scope
+
+- Run one-shot external commands that exit after producing small stdout output.
+  Streaming sessions or persistent services belong in `agent` or `rpc`
+  templates, not here.
+- No shell strings: pass `{ executable, ...fixed_args, query }` directly to
+  `vim.system`. A missing or failing configured executable must never fall
+  back to `scripts/mock_cli.lua`.
+
+## Task lifecycle and identity
+
+- Runner state (`lua/{{ namespace }}/runner.lua`) is separate from result
+  presentation (`lua/{{ namespace }}/init.lua`).
+- Keep one active task per runner instance (`_active`) and track the latest run
+  separately (`_current`) plus a monotonically increasing `_generation`.
+- First stop intent wins (`stop_reason`): timer sets `"timeout"`, user cancel or
+  reconfigure/teardown sets `"cancelled"`. Lock reason BEFORE sending SIGTERM.
+- Escalate to SIGKILL only after `kill_grace_ms` and only on the original
+  `task.proc` handle. Mark `cleanup_status = "failed"` if the child has not
+  exited within bounded grace; never report `"cleaned"` for a live process.
+- Exit callback (`_on_exit`) stops/closes all task timers and schedules
+  `_complete` on the main loop. `_deliver` re-checks task identity, generation
+  and teardown state before writing `_last_result` or invoking callbacks.
+
+## Result adaptation and status
+
+- Only normal exit (no `stop_reason`, `signal == 0`, `exit_code == 0`) invokes
+  `cfg.parse(stdout, stderr)`. Non-zero exits, signals, timeout and cancel skip
+  parsing.
+- Default `parse` requires one JSON object with a string `text` field.
+- `status()` exposes safe fields only: `state`, `stage`, `phase`, `tool`,
+  `exit_code`, `signal`, `pid`, `has_stderr`, `cleanup_status`, `error` (fixed
+  category summaries, never query, full argv, environment or raw output).
+
+## Adding behavior (worked example)
+
+1. Add config options in `lua/{{ namespace }}/config.lua` with strict type checks.
+2. Update runner logic in `lua/{{ namespace }}/runner.lua` and add fake-system
+   cases in `tests/unit/test_runner.lua`.
+3. Add real-process coverage in `tests/integration/test_cli.lua` and mock CLI
+   control modes in `scripts/mock_cli.lua` when needed.
+4. Update `scripts/verify/feature.lua`, README and help together with behavior.

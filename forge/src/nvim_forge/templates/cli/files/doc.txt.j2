@@ -1,0 +1,139 @@
+*{{ namespace }}.txt*                         {{ project_name }} documentation
+
+==============================================================================
+CONTENTS                                             *{{ namespace }}-contents*
+
+1. Overview ......................................... |{{ namespace }}-overview|
+2. Setup ............................................ |{{ namespace }}-setup|
+3. Lua API .......................................... |{{ namespace }}-api|
+4. Commands and diagnostics ......................... |{{ namespace }}-commands|
+5. Installation and verification ..................... |{{ namespace }}-install|
+
+==============================================================================
+1. Overview                                             *{{ namespace }}-overview*
+
+{{ project_name }} runs one-shot external command-line tools asynchronously
+using `vim.system` with direct argv passing (never a shell string). It includes
+a deterministic demo script run with the current Neovim binary and expects a
+single JSON object containing string field `text` on stdout by default.
+
+Requires Neovim >= {{ min_nvim }} (LuaJIT, `vim.system`, `vim.uv`). Loading the
+plugin starts no process. Scope: small stdout output and direct child processes
+only; streaming or long-lived servers belong to `agent` or `rpc` templates.
+
+==============================================================================
+2. Setup                                                 *{{ namespace }}-setup*
+
+`require("{{ namespace }}").setup(opts)`
+
+Options:
+  `executable`    string, default `vim.v.progpath`. Program name on PATH or path.
+  `args`          list of strings, default demo argv prefix running
+                  `scripts/mock_cli.lua` located from the installed module root.
+  `timeout_ms`    positive integer, default 5000. Plugin timer records timeout
+                  intent (never uses `vim.system` timeout code 124).
+  `kill_grace_ms` positive integer, default 1000. Grace after SIGTERM before
+                  SIGKILL on the original process handle.
+  `parse`         `function(stdout, stderr) -> result|nil, err?`. Called only on
+                  normal exit (no timeout/cancel intent, code 0, signal 0).
+                  Default decodes JSON and requires string `decoded.text`.
+  `present`       `function(result, err_info)` or `false` (disable notify).
+
+Reconfiguring with `setup()` tears down and kills any running child process
+started by the previous configuration. Unknown keys or invalid types raise
+errors. Switching to your own tool only requires changing `executable`, `args`
+and `parse` (see README). There is no fallback to demo on missing tools.
+
+Example for `git rev-parse --show-toplevel`:
+>lua
+  require("{{ namespace }}").setup({
+    executable = "git",
+    args = { "rev-parse", "--show-toplevel" },
+    parse = function(stdout)
+      local root = vim.trim(stdout or "")
+      if root == "" then return nil, "empty" end
+      return { text = root, root = root }
+    end,
+  })
+  require("{{ namespace }}").run(nil, { on_done = function(result, err)
+    if result then print(result.root) else print(err.state) end
+  end })
+<
+
+==============================================================================
+3. Lua API                                               *{{ namespace }}-api*
+
+`run(query, opts?)` -> task_id | nil, start_err
+  Starts a run asynchronously. `query` (string or nil) is appended as ONE argv
+  item when non-nil. Returns `nil, { kind = "busy" | "torn_down" | ... }` if
+  rejected before spawn. Spawn failures return a task_id and report
+  `spawn_error` via `status()` and the async callback. `opts` keys: `on_done`
+  (function(result, err_info)), `notify` (boolean, default true).
+
+`cancel()` -> boolean
+  Requests cancellation of the active task. Locks reason before SIGTERM and
+  schedules bounded SIGKILL escalation. Repeated calls while stopping are
+  no-ops; terminal callback/notification fires at most once per task.
+
+`teardown(opts?)` -> ok, info
+  Invalidates current task identity, stops business timer, kills and waits up
+  to `opts.wait_ms` (default 1500 ms) for the direct child to exit. Idempotent.
+  `info.cleanup_status` is `"cleaned"`, `"not_needed"`, or `"failed"` (never
+  reports `"cleaned"` when the process did not exit). Also runs on VimLeavePre.
+
+`status()` -> table
+  Safe diagnostic snapshot: `name`, `version`, `state` (`idle`, `running`,
+  `success`, `spawn_error`, `exit_error`, `invalid_output`, `timeout`,
+  `cancelled`), `stage` (`start`, `execute`, `parse`, `done`, `idle`), `phase`,
+  `tool`, `exit_code`, `signal`, `pid`, `has_stderr`, `cleanup_status`,
+  `error` (safe summary only; never query, full argv, env or raw stdout/stderr).
+
+`result()` -> table | any | nil
+  Deep copy of the last successful parsed result, or nil. Never populated by
+  failed, cancelled or superseded tasks.
+
+==============================================================================
+4. Commands and diagnostics                              *{{ namespace }}-commands*
+
+:{{ command_name }} [query]                                  *:{{ command_name }}*
+  Runs the configured CLI asynchronously with `[query]` (or no query argument
+  and demo default text when empty) and notifies the parsed result or safe
+  error summary.
+
+:{{ command_name }}!                                         *:{{ command_name }}!*
+  Cancels the active run (same as `require("{{ namespace }}").cancel()`).
+
+:checkhealth {{ namespace }}
+  Resolves configured executable with `exepath`/`executable` without running
+  it, reports availability, last state/stage/cleanup summary and `vim.system`.
+
+==============================================================================
+5. Installation and verification                      *{{ namespace }}-install*
+
+Install from Git with lazy.nvim or vim-plug as documented in README.md:
+replace `OWNER` and version references, declare the repository with lazy's
+`main` plus triggering `cmd` or with vim-plug declarations before
+`plug#end()`, and configure `setup(...)` after `plug#end()`. Consumers need
+only Neovim >= {{ min_nvim }} and the target CLI executable they configure.
+
+Author verification works without nvim-forge:
+
+  nvim -l scripts/verify.lua --manager all --source local \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+  nvim -l scripts/verify.lua --manager all --source git \
+    --lazy-path /path/to/lazy.nvim --plug-path /path/to/plug.vim --json
+
+Local references the working tree; git installs committed HEAD via a
+temporary read-only file:// mirror; remote requires
+`--source remote --repo https://... --commit <40-hex-sha>` with a credential-free
+trusted repository. Update `scripts/verify/feature.lua` when changing
+user-visible behavior. Feature verification uses `scripts/mock_cli.lua` from
+the installed copy; if that script is deleted from the installed copy,
+verification fails instead of reading the source checkout. Release evidence:
+capture both managers' git reports and run
+`scripts/verify.lua --gate --report VERIFY.json --expected-commit SHA`.
+Remove the manager declaration, run reviewed manager cleanup (`:Lazy clean` or
+`:PlugClean`), restart Neovim and confirm the command/module no longer resolves.
+See README.md for full installation, diagnosis, uninstall and checklist details.
+
+vim:tw=78:ts=8:ft=help:norl:

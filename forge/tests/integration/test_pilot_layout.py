@@ -28,6 +28,8 @@ from nvim_forge.adapters.nvim_pilot import (
     SkillsInstallPlan,
 )
 from nvim_forge.config import AppConfig, ToolPaths
+from nvim_forge.errors import UsageError
+from nvim_forge.project import detect_template_id, resolve_project_selection
 from nvim_forge.scaffolding.manifest import list_templates, load_template
 from nvim_forge.scaffolding.mcp import (
     global_only_skill_names,
@@ -43,7 +45,9 @@ from nvim_forge.workflows.scaffold import run_init, run_new
 FORGE_ROOT = Path(__file__).resolve().parents[2]
 PILOT_ROOT = FORGE_ROOT.parent
 BASELINE_PATH = FORGE_ROOT / "tests" / "fixtures" / "template_baseline.json"
-TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
+FROZEN_TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
+CURRENT_TEMPLATE_IDS = ["agent", "basic", "cli", "library", "rpc", "tui"]
+TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 
 
 def _baseline() -> dict[str, Any]:
@@ -125,7 +129,7 @@ def test_embedded_layout_resolves_forge_assets_locally() -> None:
     paths = {item.path for item in bundle.files}
     assert "SKILL.md" in paths
     assert any(path.startswith("references/") for path in paths)
-    assert [manifest.id for manifest in list_templates()] == TEMPLATE_IDS
+    assert [manifest.id for manifest in list_templates()] == CURRENT_TEMPLATE_IDS
 
 
 def test_rendered_templates_match_frozen_source_baseline() -> None:
@@ -339,3 +343,107 @@ def test_init_twice_preserves_user_files_and_dry_run_writes_nothing(tmp_path: Pa
     assert _file_snapshot(project) == before
     assert "USER_MARKER" in readme.read_text(encoding="utf-8")
     assert user_file.read_text(encoding="utf-8") == "user content\n"
+
+
+@pytest.mark.real_tools
+def test_cli_template_generate_and_smoke_natively(tmp_path: Path) -> None:
+    nvim = _require("nvim")
+    config = _tool_config(tmp_path)
+    result = run_new(config, name="finder-cli.nvim", template="cli", path=tmp_path, no_mcp=True)
+    assert result.ok, result.message
+    assert result.data is not None
+    assert result.data["template"] == "cli"
+    target = Path(result.data["target"])
+    names = normalize_names("finder-cli.nvim")
+    assert result.data["names"] == names.to_dict()
+    assert names.namespace == "finder_cli"
+    assert (target / ".nvim-forge.json").is_file()
+    metadata = json.loads((target / ".nvim-forge.json").read_text(encoding="utf-8"))
+    assert metadata["template"] == "cli"
+    assert metadata["names"]["namespace"] == "finder_cli"
+    assert (target / "lua" / "finder_cli" / "runner.lua").is_file()
+    assert (target / "scripts" / "mock_cli.lua").is_file()
+    assert (target / "doc" / "finder_cli.txt").is_file()
+    assert (target / names.plugin_file).is_file()
+    plugin_text = (target / names.plugin_file).read_text(encoding="utf-8")
+    assert names.command_name in plugin_text
+    assert not (target / ".mcp.json").exists()
+
+    smoke = _run_smoke(nvim, target, tmp_path / "smoke-cli")
+    assert smoke.returncode == 0, (smoke.stdout, smoke.stderr)
+    assert "smoke: ok" in smoke.stdout + smoke.stderr
+
+
+def test_cli_init_idempotency_dry_run_and_managed_rejection(tmp_path: Path) -> None:
+    _require("nvim")
+    config = _tool_config(tmp_path)
+    dry = run_new(
+        config, name="cli-dry.nvim", template="cli", path=tmp_path, no_mcp=True, dry_run=True
+    )
+    assert dry.ok
+    assert not (tmp_path / "cli-dry.nvim").exists()
+
+    managed = tmp_path / "managed-target"
+    managed.mkdir()
+    with pytest.raises(UsageError) as err:
+        run_new(config, name="cli-managed.nvim", template="cli", path=managed, managed=True)
+    assert err.value.code == "managed_unsupported"
+    assert list(managed.iterdir()) == []
+
+    created = run_new(
+        config, name="cli-init-check.nvim", template="cli", path=tmp_path, no_mcp=True
+    )
+    assert created.ok, created.message
+    project = tmp_path / "cli-init-check.nvim"
+    readme = project / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8") + "\nCLI_USER_MARKER\n", encoding="utf-8")
+    before = _file_snapshot(project)
+
+    preview = run_init(config, path=project, template="cli", no_mcp=True, dry_run=True)
+    assert preview.ok
+    assert _file_snapshot(project) == before
+
+    for _ in range(2):
+        applied = run_init(config, path=project, no_mcp=True)
+        assert applied.ok, applied.message
+        assert applied.data is not None and applied.data["template"] == "cli"
+        assert _file_snapshot(project) == before
+    assert "CLI_USER_MARKER" in readme.read_text(encoding="utf-8")
+
+
+def test_cli_marker_detection_and_ambiguity_without_overwrite(tmp_path: Path) -> None:
+    _require("nvim")
+    config = _tool_config(tmp_path)
+    created = run_new(config, name="cli-marker.nvim", template="cli", path=tmp_path, no_mcp=True)
+    assert created.ok
+    project = tmp_path / "cli-marker.nvim"
+    names = normalize_names("cli-marker.nvim")
+
+    (project / PROJECT_METADATA_NAME).unlink()
+    assert detect_template_id(project, names) == "cli"
+    selection = resolve_project_selection(project)
+    assert selection.template == "cli"
+    before = _file_snapshot(project)
+    init_no_meta = run_init(config, path=project, no_mcp=True, dry_run=True)
+    assert init_no_meta.ok
+    assert init_no_meta.data is not None and init_no_meta.data["template"] == "cli"
+    assert _file_snapshot(project) == before
+
+    # An ordinary cli.lua file alone must not trigger cli template detection.
+    plain = tmp_path / "plain-project"
+    (plain / "lua" / "plain_project").mkdir(parents=True)
+    (plain / "lua" / "plain_project" / "cli.lua").write_text("return {}\n", encoding="utf-8")
+    plain_names = normalize_names("plain-project")
+    assert detect_template_id(plain, plain_names) == "basic"
+
+    # Multiple non-basic markers remain ambiguous and write nothing.
+    framing = project / "lua" / names.namespace / "framing.lua"
+    framing.write_text("return {}\n", encoding="utf-8")
+    ambiguous_before = _file_snapshot(project)
+    with pytest.raises(UsageError) as err:
+        run_init(config, path=project, no_mcp=True)
+    assert err.value.code == "template_ambiguous"
+    assert _file_snapshot(project) == ambiguous_before
+
+
+PROJECT_METADATA_NAME = ".nvim-forge.json"

@@ -129,7 +129,7 @@ async fn templates_and_doctor_are_read_only_structured_calls() {
         .iter()
         .map(|item| item["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, vec!["agent", "basic", "library", "rpc", "tui"]);
+    assert_eq!(ids, vec!["agent", "basic", "cli", "library", "rpc", "tui"]);
 
     let response = call_response(
         &mut session,
@@ -581,5 +581,134 @@ async fn diagnostics_tool_group_refuses_project_writes_but_allows_read_only() {
     )
     .await;
     assert_eq!(error_type(&response), "tool_group_restricted");
+    session.close().await;
+}
+
+#[tokio::test]
+async fn cli_template_mcp_and_cli_parity_tamper_and_unknown_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let parent = temp.path().join("mcp-cli-projects");
+    let cli_parent = temp.path().join("cli-projects");
+    fs::create_dir_all(&parent).unwrap();
+    fs::create_dir_all(&cli_parent).unwrap();
+    let mut session = start_session(&[]).await;
+
+    // Managed variant is rejected before any write.
+    let response = call_response(
+        &mut session,
+        json!({
+            "action": "plan",
+            "operation": "new",
+            "target": parent.to_string_lossy(),
+            "name": "managed-cli.nvim",
+            "template": "cli",
+            "managed": true,
+            "no_mcp": true
+        }),
+    )
+    .await;
+    if response.get("error").is_none() {
+        let plan = success_value(&response);
+        assert_eq!(plan["ok"], true);
+        let response = call_response(
+            &mut session,
+            json!({
+                "action": "apply",
+                "plan_id": plan["plan_id"],
+                "plan_digest": plan["plan_digest"]
+            }),
+        )
+        .await;
+        if response.get("error").is_none() {
+            let applied = success_value(&response);
+            assert_eq!(
+                applied["ok"], false,
+                "managed cli apply unexpectedly succeeded: {applied}"
+            );
+            assert_eq!(applied["exit_code"], 2, "expected usage exit 2: {applied}");
+        }
+    }
+    assert!(!parent.join("managed-cli.nvim").exists());
+
+    // Unknown template is rejected at plan time with invalid_parameter.
+    let response = call_response(
+        &mut session,
+        json!({
+            "action": "plan",
+            "operation": "new",
+            "target": parent.to_string_lossy(),
+            "name": "unknown-cli.nvim",
+            "template": "cli-unknown",
+            "no_mcp": true
+        }),
+    )
+    .await;
+    assert_eq!(error_type(&response), "invalid_parameter");
+    assert!(!parent.join("unknown-cli.nvim").exists());
+
+    let response = call_response(
+        &mut session,
+        json!({
+            "action": "plan",
+            "operation": "new",
+            "target": parent.to_string_lossy(),
+            "name": "mcp-cli.nvim",
+            "template": "cli",
+            "no_mcp": true
+        }),
+    )
+    .await;
+    let plan = success_value(&response);
+    assert_eq!(plan["ok"], true, "{plan}");
+    let plan_id = plan["plan_id"].as_str().unwrap().to_string();
+    let digest = plan["plan_digest"].as_str().unwrap().to_string();
+
+    // Changing template after confirmation is refused and writes nothing.
+    let response = call_response(
+        &mut session,
+        json!({
+            "action": "apply",
+            "plan_id": plan_id,
+            "plan_digest": digest,
+            "template": "basic"
+        }),
+    )
+    .await;
+    assert_eq!(error_type(&response), "plan_params_changed");
+    assert!(!parent.join("mcp-cli.nvim").exists());
+
+    let response = call_response(
+        &mut session,
+        json!({"action": "apply", "plan_id": plan_id, "plan_digest": digest}),
+    )
+    .await;
+    let applied = success_value(&response);
+    assert_eq!(applied["ok"], true, "{applied}");
+
+    let cli = Command::new(env!("CARGO_BIN_EXE_nvim-pilot"))
+        .args([
+            "new",
+            "mcp-cli.nvim",
+            "--template",
+            "cli",
+            "--no-mcp",
+            "--json",
+            "--path",
+        ])
+        .arg(&cli_parent)
+        .env("NVIM_PILOT_FORGE_DIR", forge_dir())
+        .output()
+        .expect("run CLI new cli");
+    assert!(
+        cli.status.success(),
+        "CLI new cli failed: {}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert_eq!(
+        tree_snapshot(&cli_parent.join("mcp-cli.nvim")),
+        tree_snapshot(&parent.join("mcp-cli.nvim")),
+        "MCP-applied cli project differs from CLI generation"
+    );
+    assert!(parent.join("mcp-cli.nvim/scripts/mock_cli.lua").is_file());
     session.close().await;
 }

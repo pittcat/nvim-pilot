@@ -20,7 +20,7 @@ from nvim_forge.scaffolding.naming import normalize_names
 from nvim_forge.scaffolding.render import render_project
 from nvim_forge.workflows.scaffold import run_init, run_new
 
-TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc"]
+TEMPLATE_IDS = ["basic", "library", "tui", "agent", "rpc", "cli"]
 
 
 def _require(name: str) -> str:
@@ -56,7 +56,7 @@ def test_only_basic_declares_managed_variant_and_default_render_is_unchanged() -
     templates = {manifest.id: manifest for manifest in list_templates()}
     assert sorted(templates) == sorted(TEMPLATE_IDS)
     assert "managed" in templates["basic"].variants
-    for template_id in ("library", "tui", "agent", "rpc"):
+    for template_id in ("library", "tui", "agent", "rpc", "cli"):
         assert templates[template_id].variants == {}
         assert "variants" not in templates[template_id].to_public_dict()
     assert "variants" in templates["basic"].to_public_dict()
@@ -94,7 +94,7 @@ def test_only_basic_declares_managed_variant_and_default_render_is_unchanged() -
     assert error.value.code == "variant_unsupported"
 
 
-@pytest.mark.parametrize("template_id", ["library", "tui", "agent", "rpc"])
+@pytest.mark.parametrize("template_id", ["library", "tui", "agent", "rpc", "cli"])
 def test_managed_request_rejected_for_unsupported_templates_without_writes(
     tmp_path: Path, template_id: str
 ) -> None:
@@ -268,7 +268,7 @@ def _run_nvim_smoke(
     )
 
 
-def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow(
+def test_six_templates_reject_or_accept_managed_then_normal_capability_workflow(
     tmp_path: Path,
 ) -> None:
     config = _config(tmp_path)
@@ -276,7 +276,7 @@ def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow
     parent.mkdir()
     capability_rows: list[dict[str, object]] = []
 
-    for template_id in ("library", "tui", "agent", "rpc"):
+    for template_id in ("library", "tui", "agent", "rpc", "cli"):
         work = parent / template_id
         work.mkdir()
         before = _snapshot(work)
@@ -368,6 +368,11 @@ def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow
             client_text = (project / "lua" / f"{template_id}_demo" / "client.lua").read_text()
             assert "cancel" in client_text.lower()
             detail += " + rpc cancel surface"
+        elif template_id == "cli":
+            assert (project / "scripts" / "mock_cli.lua").is_file()
+            runner_text = (project / "lua" / "cli_demo" / "runner.lua").read_text()
+            assert "teardown" in runner_text and "cancel" in runner_text
+            detail += " + cli runner cleanup surface"
 
         capability_rows.append(
             {
@@ -465,4 +470,4 @@ def test_five_templates_reject_or_accept_managed_then_normal_capability_workflow
             "lifecycle_items_after_reinit": payload["again"]["items"],
         }
     )
-    assert len(capability_rows) == 5
+    assert len(capability_rows) == 6

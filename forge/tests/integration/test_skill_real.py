@@ -240,7 +240,7 @@ def test_real_skill_guided_demo_templates_new_doctor_test_and_init_preview(
     templates = _run_cli(["templates", "--json"], cwd=tmp_path, env_extra=env)
     assert templates.returncode == 0, templates.stderr
     ids = {item["id"] for item in json.loads(templates.stdout)["data"]["templates"]}
-    assert {"basic", "library", "tui", "agent", "rpc"} <= ids
+    assert {"basic", "library", "tui", "agent", "rpc", "cli"} <= ids
 
     created = _run_cli(
         ["new", "skill-demo.nvim", "--template", "basic", "--json"],
@@ -345,5 +345,140 @@ def test_real_skill_guided_demo_templates_new_doctor_test_and_init_preview(
     assert len(list((existing / ".agents" / "skills").glob("*/SKILL.md"))) == 10
     assert not list(existing.rglob(f"{SKILL_NAME}/SKILL.md"))
     # Isolated HOME never receives a global Forge skill installation.
+    assert not (home / ".claude" / "skills" / SKILL_NAME).exists()
+    assert not (home / ".agents" / "skills" / SKILL_NAME).exists()
+
+
+@pytest.mark.parametrize("mode", ["fresh", "upgrade"])
+def test_installed_forge_skill_guides_cli_success_and_missing_tool(
+    tmp_path: Path, mode: str
+) -> None:
+    import hashlib
+    import re
+
+    nvim = _require("nvim")
+    pilot = shutil.which("nvim-pilot")
+    repo_pilot = REPO_ROOT.parent / "target" / "debug" / "nvim-pilot"
+    if repo_pilot.is_file():
+        pilot = str(repo_pilot)
+    if not pilot:
+        pytest.skip("nvim-pilot binary not available for default project skill install")
+
+    home = tmp_path / "skill-home"
+    (home / ".config").mkdir(parents=True)
+    (home / ".local" / "share").mkdir(parents=True)
+    env = {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "NVIM_FORGE_NVIM": nvim,
+        "NVIM_FORGE_NVIM_PILOT": pilot,
+        "PATH": os.pathsep.join([str(Path(nvim).parent), str(Path(pilot).parent)]),
+    }
+    skill_dir = tmp_path / f"installed-skill-{mode}"
+
+    if mode == "upgrade":
+        first = _run_cli(
+            ["skill", "install", "--target-dir", str(skill_dir), "--json"],
+            cwd=tmp_path,
+            env_extra=env,
+        )
+        assert first.returncode == 0, first.stderr
+        stale_ref = skill_dir / SKILL_NAME / "references" / "cli.md"
+        stale_text = "stale pre-upgrade cli reference\n"
+        stale_ref.write_text(stale_text, encoding="utf-8")
+        manifest_file = skill_dir / SKILL_NAME / MANIFEST_NAME
+        manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+        for entry in manifest_data["files"]:
+            if entry["path"] == "references/cli.md":
+                entry["sha256"] = hashlib.sha256(stale_text.encode("utf-8")).hexdigest()
+        manifest_file.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+    preview = _run_cli(
+        ["skill", "install", "--target-dir", str(skill_dir), "--dry-run", "--json"],
+        cwd=tmp_path,
+        env_extra=env,
+    )
+    assert preview.returncode == 0, preview.stderr
+    if mode == "fresh":
+        assert not skill_dir.exists()
+    else:
+        preview_payload = json.loads(preview.stdout)
+        assert preview_payload["data"]["plan"]["counts"]["update"] >= 1
+        assert "stale pre-upgrade" in (skill_dir / SKILL_NAME / "references" / "cli.md").read_text(
+            encoding="utf-8"
+        )
+
+    installed = _run_cli(
+        ["skill", "install", "--target-dir", str(skill_dir), "--json"],
+        cwd=tmp_path,
+        env_extra=env,
+    )
+    assert installed.returncode == 0, installed.stderr
+
+    skill_root = skill_dir / SKILL_NAME
+    skill_md = (skill_root / "SKILL.md").read_text(encoding="utf-8")
+    cli_ref = (skill_root / "references" / "cli.md").read_text(encoding="utf-8")
+    templates_ref = (skill_root / "references" / "templates.md").read_text(encoding="utf-8")
+    assert "cli" in skill_md
+    assert "One-shot CLI template" in cli_ref
+    assert "`cli`" in templates_ref
+    for needle in ("spawn_error", "exit_error", "invalid_output", "timeout", "cancelled", "parse"):
+        assert needle in cli_ref, needle
+    assert "stale pre-upgrade" not in cli_ref
+
+    # Follow the installed skill: preview dry-run, then create with default MCP skills.
+    name = f"skill-cli-{mode}.nvim"
+    names = normalize_names(name)
+    project = tmp_path / name
+    dry = _run_cli(
+        ["new", name, "--template", "cli", "--path", str(tmp_path), "--dry-run", "--json"],
+        cwd=tmp_path,
+        env_extra=env,
+    )
+    assert dry.returncode == 0, dry.stderr
+    assert not project.exists()
+
+    created = _run_cli(
+        ["new", name, "--template", "cli", "--path", str(tmp_path), "--json"],
+        cwd=tmp_path,
+        env_extra=env,
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+    assert (project / ".mcp.json").is_file()
+    assert not list(project.rglob(f"{SKILL_NAME}/SKILL.md")), (
+        "global nvim-forge skill was written into generated project"
+    )
+    assert (project / "scripts" / "mock_cli.lua").is_file()
+
+    # Run smoke via skill-documented command without lx sync or global PATH mutation.
+    smoke = _run_cli(["test", "--suite", "smoke", "--json"], cwd=project, env_extra=env)
+    assert smoke.returncode == 0, smoke.stdout + smoke.stderr
+
+    # Extract and run the installed skill's self-check block verbatim (substituting namespace).
+    match = re.search(
+        r"<!-- skill-cli-check:start -->\s*```bash\n(.*?)```",
+        cli_ref,
+        re.DOTALL,
+    )
+    assert match is not None, "installed cli.md lacks self-check block"
+    script = match.group(1).replace("<namespace>", names.namespace)
+    run_env = minimal_env(dict(os.environ))
+    run_env["PATH"] = os.pathsep.join(
+        [str(Path(nvim).parent), os.environ.get("PATH", "/usr/bin:/bin")]
+    )
+    proc = subprocess.run(
+        ["/bin/bash", "-c", script],
+        cwd=project,
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "SKILL_CLI_CHECK_OK" in proc.stdout
+
+    # Skill stays outside the generated project and outside HOME skill roots.
     assert not (home / ".claude" / "skills" / SKILL_NAME).exists()
     assert not (home / ".agents" / "skills" / SKILL_NAME).exists()

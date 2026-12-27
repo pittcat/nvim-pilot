@@ -10,12 +10,21 @@ requirements, capabilities, generated files).
 | `tui` | Interactive floating panel with keys/screen tests | unit/integration/ui + smoke | pinned Git `morph-nvim` v0.2.4; **Git-only**, not LuaRocks publishable |
 | `agent` | Streaming agent session, replaceable transport, local fixture/mock CLI, streaming UI | unit/integration + smoke | none; Git/pack, rockspec |
 | `rpc` | Local JSON-RPC 2.0 over stdio with strict framing/timeout/cancel/shutdown | unit/integration + smoke | none; Git/pack, rockspec |
+| `cli` | One-shot external CLI invocation with async `vim.system` argv, replaceable result adapter, timeout/cancel and child cleanup | unit/integration + smoke (smoke needs no `lx sync`) | none (external target tool is user-configured); Git/pack, rockspec |
+
+Selection rule: use `cli` when the external program runs once and exits, `agent`
+for streaming sessions/events, and `rpc` for long-lived JSON-RPC stdio servers.
+`cli` rejects `--managed` (only `basic` has managed variant support), records
+template `cli` in `.nvim-forge.json`, and uses `scripts/mock_cli.lua` (not
+`lua/<ns>/cli.lua`) as its legacy detection marker. To wire your own tool,
+adapt `parse`, run diagnostics and check `checkhealth`, see the
+`One-shot CLI template` section of `references/cli.md`.
 
 All templates share `AGENTS.md`/`CLAUDE.md`, `.agents/rules/`, native
 `lux.toml`/`lux.lock`, `tests/minimal_init.lua`, `scripts/test.lua`,
 `scripts/dev.lua`, docs and default MCP configs/project skills (unless
 `--no-mcp`). Features such as `plugin_entry`, `pure_lua`, `tui`, `streaming`,
-`jsonrpc`, `runtime_dependencies`, `consumer_install` and
+`jsonrpc`, `oneshot`, `process_cleanup`, `runtime_dependencies`, `consumer_install` and
 `luarocks_publishable` are queryable in JSON.
 
 ## Release conventions shared by all templates

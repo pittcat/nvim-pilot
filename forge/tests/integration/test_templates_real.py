@@ -696,7 +696,7 @@ def test_all_templates_default_and_no_mcp_generation_contracts(
     parent.mkdir()
     config = _config(tmp_path, tool_paths)
     stylua = _optional_stylua()
-    for template_id in ("basic", "library", "tui", "agent", "rpc"):
+    for template_id in ("basic", "library", "tui", "agent", "rpc", "cli"):
         name = f"{template_id}-default.nvim"
         created = run_new(config, name=name, template=template_id, path=parent)
         assert created.ok, (template_id, created.message)
@@ -733,12 +733,13 @@ def test_all_templates_default_and_no_mcp_generation_contracts(
     assert sorted(item["id"] for item in catalog.data["templates"]) == [
         "agent",
         "basic",
+        "cli",
         "library",
         "rpc",
         "tui",
     ]
     # Templates do not leak each other's namespaces or generated files.
-    for template_id in ("basic", "library", "tui", "agent", "rpc"):
+    for template_id in ("basic", "library", "tui", "agent", "rpc", "cli"):
         project = parent / f"{template_id}-default.nvim"
         lua_dirs = [p.name for p in (project / "lua").iterdir() if p.is_dir()]
         assert len(lua_dirs) == 1
@@ -761,7 +762,7 @@ def test_all_templates_init_twice_fills_missing_and_is_idempotent(
     parent = tmp_path / "init matrix"
     parent.mkdir()
     config = _config(tmp_path, tool_paths)
-    for template_id in ("basic", "library", "tui", "agent", "rpc"):
+    for template_id in ("basic", "library", "tui", "agent", "rpc", "cli"):
         name = f"{template_id}-init.nvim"
         created = run_new(config, name=name, template=template_id, path=parent, no_mcp=True)
         assert created.ok, (template_id, created.message)
@@ -984,3 +985,208 @@ def test_init_restores_missing_verify_scripts_and_never_overwrites_readme(
     repeated = run_init(config, path=project, no_mcp=True)
     assert repeated.ok, repeated.message
     assert _tree_hashes(project) == after
+
+
+def test_cli_template_real_sync_tests_and_consumer(
+    tmp_path: Path, tool_paths: dict[str, str]
+) -> None:
+    config = _config(tmp_path, tool_paths)
+    created = run_new(config, name="cli-runner.nvim", template="cli", path=tmp_path)
+    assert created.ok, created.message
+    project = tmp_path / "cli-runner.nvim"
+    _verify_contract(project, "cli", "cli-runner.nvim", mcp_enabled=True)
+
+    adapter = _sync(project, tool_paths, tmp_path / "lux-sandbox-cli")
+    lock_data = json.loads((project / "lux.lock").read_text(encoding="utf-8"))
+    assert not lock_data.get("dependencies", {}).get("rocks")
+    assert any(
+        rock["name"] == "mini-nvim"
+        for rock in lock_data.get("test_dependencies", {}).get("rocks", {}).values()
+    )
+
+    test_config = _config(project, tool_paths)
+    smoke_test = run_test(test_config, suite="smoke")
+    assert smoke_test.ok, smoke_test.message
+    tested = run_test(test_config, suite="all")
+    assert tested.ok, tested.message
+    assert tested.data is not None
+    assert tested.data["counts"]["failed"] == 0
+    assert tested.data["counts"]["passed"] >= 16
+    check = run_check(test_config)
+    assert check.exit_code == EXIT_OK, check.message
+
+    _commit_and_tag(project, tool_paths)
+    rockspec = adapter.generate_rockspec(project, version="0.1.0", lua_version="5.1")
+    assert rockspec.ok, rockspec.summary()
+    rockspec_text = sorted(project.glob("*.rockspec"))[0].read_text(encoding="utf-8")
+    assert "cli_runner.runner" in rockspec_text
+    assert "mini-nvim" not in rockspec_text
+
+    # Install a consumer copy with only runtime files + demo script in native pack layout.
+    home = _pack_home(tmp_path, "cli-consumer-home")
+    pack_plugin = _install_into_pack(home, "cli-runner", project)
+    scripts_dir = pack_plugin / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(project / "scripts" / "mock_cli.lua", scripts_dir / "mock_cli.lua")
+
+    unrelated_cwd = tmp_path / "consumer-cwd-1"
+    unrelated_cwd.mkdir()
+    script = f"""
+local plugin = require("cli_runner")
+local src = debug.getinfo(plugin.setup, 'S').source or ''
+if src:sub(1, 1) == '@' then src = src:sub(2) end
+local real = vim.uv.fs_realpath(src) or vim.fs.normalize(src)
+local expected_root = vim.uv.fs_realpath({json.dumps(str(pack_plugin))})
+assert(real:find(expected_root, 1, true) == 1, 'consumer loaded module from source tree: ' .. real)
+plugin.setup({{ present = false }})
+local done, got, run_err = false, nil, nil
+plugin.run("consumer 中文 pack", {{
+  on_done = function(res, err)
+    done = true
+    got = res
+    run_err = err
+  end,
+}})
+assert(vim.wait(5000, function() return done end, 10), "consumer run timeout")
+assert(run_err == nil, vim.inspect(run_err))
+assert(got and got.text == "consumer 中文 pack", vim.inspect(got))
+assert(plugin.teardown({{ wait_ms = 1000 }}) == true)
+io.stdout:write("CONSUMER_OK")
+io.stdout:flush()
+"""
+    consumer = _run_consumer_script(tool_paths, home, tmp_path, script, cwd=unrelated_cwd)
+    assert consumer.returncode == 0, consumer.stdout + consumer.stderr
+    assert "CONSUMER_OK" in consumer.stdout
+
+    # Delete demo script from installed pack copy only: must fail without reading source tree.
+    (pack_plugin / "scripts" / "mock_cli.lua").unlink()
+    assert (project / "scripts" / "mock_cli.lua").is_file()
+    unrelated_cwd2 = tmp_path / "consumer-cwd-2"
+    unrelated_cwd2.mkdir()
+    fail_script = """
+local plugin = require("cli_runner")
+plugin.setup({ present = false })
+local done, got, run_err = false, nil, nil
+plugin.run("must-not-fallback", {
+  on_done = function(res, err)
+    done = true
+    got = res
+    run_err = err
+  end,
+})
+assert(vim.wait(5000, function() return done end, 10), "missing script run did not finish")
+assert(got == nil, "missing script unexpectedly returned result")
+assert(run_err and run_err.state == "exit_error", vim.inspect(run_err))
+assert(plugin.result() == nil, "result retained after failure")
+io.stdout:write("PACK_MISSING_OK")
+io.stdout:flush()
+"""
+    failed_consumer = _run_consumer_script(
+        tool_paths, home, tmp_path, fail_script, cwd=unrelated_cwd2
+    )
+    assert failed_consumer.returncode == 0, failed_consumer.stdout + failed_consumer.stderr
+    assert "PACK_MISSING_OK" in failed_consumer.stdout
+
+
+def test_cli_git_rev_parse_ktd5_independent_tool_acceptance(tmp_path: Path) -> None:
+    git_bin = shutil.which("git")
+    if not git_bin:
+        pytest.skip("blocked: git executable not available for KTD5 independent tool acceptance")
+    nvim = _require("nvim")
+
+    repo = tmp_path / "独立 git repo space"
+    repo.mkdir()
+    init_git = subprocess.run(
+        [git_bin, "init", "-q"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert init_git.returncode == 0, init_git.stderr
+    nested = repo / "sub dir"
+    nested.mkdir()
+    rev_parse = subprocess.run(
+        [git_bin, "rev-parse", "--show-toplevel"],
+        cwd=nested,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert rev_parse.returncode == 0, rev_parse.stderr
+    expected_root = Path(rev_parse.stdout.strip()).resolve()
+
+    config = AppConfig(
+        cwd=tmp_path,
+        env=minimal_env(dict(os.environ)),
+        tools=ToolPaths(nvim=nvim, lx=shutil.which("lx"), git=git_bin, nvim_pilot=None),
+    )
+    created = run_new(config, name="git-adapter.nvim", template="cli", path=tmp_path, no_mcp=True)
+    assert created.ok, created.message
+    project = tmp_path / "git-adapter.nvim"
+    lux_text = (project / "lux.toml").read_text(encoding="utf-8")
+    assert "[dependencies]" not in lux_text
+    assert load_template("cli").requirements["runtime_lua_dependencies"] == []
+
+    script_path = tmp_path / "ktd5_check.lua"
+    script_path.write_text(
+        f"""
+local plugin = require("git_adapter")
+plugin.setup({{
+  executable = {json.dumps(git_bin)},
+  args = {{ "rev-parse", "--show-toplevel" }},
+  timeout_ms = 5000,
+  present = false,
+  parse = function(stdout)
+    if type(stdout) ~= "string" then return nil, "not string" end
+    local line = vim.trim(stdout)
+    if line == "" then return nil, "empty" end
+    local real = vim.uv.fs_realpath(line) or line
+    return {{ text = line, root = vim.fs.normalize(real) }}
+  end,
+}})
+local done, got, run_err = false, nil, nil
+plugin.run(nil, {{
+  on_done = function(res, err)
+    done = true
+    got = res
+    run_err = err
+  end,
+}})
+assert(vim.wait(6000, function() return done end, 10), "git run timed out")
+assert(run_err == nil, vim.inspect(run_err))
+local st = plugin.status()
+assert(st.state == "success" and st.tool == "git", vim.inspect(st))
+assert(vim.uv.kill(st.pid, 0) == nil, "git subprocess still running")
+assert(plugin.teardown({{ wait_ms = 500 }}) == true)
+io.stdout:write(vim.json.encode({{ root = got.root, text = got.text, state = st.state }}))
+io.stdout:flush()
+os.exit(0)
+""",
+        encoding="utf-8",
+    )
+    env = minimal_env(dict(os.environ))
+    proc = subprocess.run(
+        [
+            nvim,
+            "--headless",
+            "--clean",
+            "-u",
+            str(project / "tests" / "minimal_init.lua"),
+            "-l",
+            str(script_path),
+        ],
+        cwd=nested,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert Path(payload["root"]).resolve() == expected_root
+    assert Path(payload["text"]).resolve() == expected_root
+    assert payload["state"] == "success"

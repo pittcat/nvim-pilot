@@ -1,0 +1,424 @@
+local MiniTest = require("mini.test")
+local expect = MiniTest.expect
+local namespace = "{{ namespace }}"
+local config = require(namespace .. ".config")
+local runner_mod = require(namespace .. ".runner")
+
+local function fake_system()
+  local fake = {
+    calls = {},
+    callbacks = {},
+    procs = {},
+    spawn_error = false,
+  }
+  fake.spawn = function(argv, opts, on_exit)
+    if fake.spawn_error then
+      error("ENOENT: no such file or directory (simulated)")
+    end
+    local proc = {
+      pid = 50000 + #fake.procs,
+      signals = {},
+      kill_error = false,
+    }
+    function proc:kill(sig)
+      self.signals[#self.signals + 1] = sig
+      if self.kill_error then
+        error("simulated kill failure")
+      end
+      return 0
+    end
+    function proc:is_closing()
+      return false
+    end
+    fake.calls[#fake.calls + 1] = vim.deepcopy(argv)
+    fake.callbacks[#fake.callbacks + 1] = on_exit
+    fake.procs[#fake.procs + 1] = proc
+    return proc
+  end
+  return fake
+end
+
+local function make_runner(fake, overrides)
+  local cfg = config.resolve(vim.tbl_extend("force", {
+    executable = "demo-tool",
+    args = { "--flag", "fixed value" },
+    timeout_ms = 300,
+    kill_grace_ms = 25,
+  }, overrides or {}))
+  return runner_mod.new(cfg, { system = fake.spawn }), cfg
+end
+
+local function exit_cb(fake, index, out)
+  fake.callbacks[index]({
+    code = out.code or 0,
+    signal = out.signal or 0,
+    stdout = out.stdout or "",
+    stderr = out.stderr or "",
+  })
+end
+
+local T = MiniTest.new_set()
+
+T["config validates options and rejects unknown or bad values"] = function()
+  local resolved = config.resolve(nil)
+  expect.equality(type(resolved.executable), "string")
+  expect.equality(type(resolved.parse), "function")
+  local custom =
+    config.resolve({ executable = "mytool", args = { "a b", "中文" }, timeout_ms = 123 })
+  expect.equality(custom.executable, "mytool")
+  expect.equality(custom.args[1], "a b")
+  local ok = pcall(config.resolve, { unknown_key = 1 })
+  expect.equality(ok, false)
+  ok = pcall(config.resolve, { timeout_ms = 0 })
+  expect.equality(ok, false)
+  ok = pcall(config.resolve, { args = { "ok", 12 } })
+  expect.equality(ok, false)
+  ok = pcall(config.resolve, { executable = "" })
+  expect.equality(ok, false)
+  ok = pcall(config.resolve, { parse = "not a function" })
+  expect.equality(ok, false)
+end
+
+T["argv is passed directly without shell joining and busy rejects overlap"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake)
+  local results = {}
+  local query = "中文 'single' \"double\" $(touch /tmp/should_not_exist) ; & | *"
+  local id1, err1 = r:start(query, {
+    on_done = function(res, err)
+      results[#results + 1] = { res = res, err = err }
+    end,
+  })
+  expect.equality(type(id1), "number")
+  expect.equality(err1, nil)
+  expect.equality(#fake.calls, 1)
+  local sent = fake.calls[1]
+  expect.equality(#sent, 4)
+  expect.equality(sent[1], "demo-tool")
+  expect.equality(sent[2], "--flag")
+  expect.equality(sent[3], "fixed value")
+  expect.equality(sent[4], query)
+
+  local id2, err2 = r:start("second", {})
+  expect.equality(id2, nil)
+  expect.equality(err2.kind, "busy")
+  expect.equality(#fake.calls, 1)
+
+  local st_running = r:status()
+  expect.equality(st_running.state, "running")
+  expect.equality(st_running.phase, "running")
+
+  exit_cb(fake, 1, { stdout = vim.json.encode({ text = query }) })
+  vim.wait(500, function()
+    return #results == 1
+  end, 5)
+  expect.equality(#results, 1)
+  expect.equality(results[1].err, nil)
+  expect.equality(results[1].res.text, query)
+  local st = r:status()
+  expect.equality(st.state, "success")
+  expect.equality(st.stage, "done")
+  expect.equality(r:result().text, query)
+  expect.equality(r:teardown({ wait_ms = 10 }), true)
+end
+
+T["exit code 124 from tool itself is exit_error, not timeout"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake)
+  local got_err
+  r:start("mock:exit:124", {
+    on_done = function(_, err)
+      got_err = err
+    end,
+  })
+  exit_cb(fake, 1, { code = 124, signal = 0, stdout = "", stderr = "own exit 124" })
+  vim.wait(300, function()
+    return got_err ~= nil
+  end, 5)
+  expect.equality(got_err.state, "exit_error")
+  expect.equality(got_err.exit_code, 124)
+  expect.equality(r:status().state, "exit_error")
+  r:teardown({ wait_ms = 10 })
+end
+
+T["invalid output variants map to invalid_output and stderr on success is noted"] = function()
+  for _, bad_stdout in ipairs({ "", "not-json", '{"other":1}', '{"text":42}' }) do
+    local fake = fake_system()
+    local r = make_runner(fake)
+    local got_err
+    r:start("x", {
+      on_done = function(_, err)
+        got_err = err
+      end,
+    })
+    exit_cb(fake, 1, { code = 0, stdout = bad_stdout })
+    vim.wait(300, function()
+      return got_err ~= nil
+    end, 5)
+    expect.equality(got_err.state, "invalid_output")
+    expect.equality(got_err.stage, "parse")
+    expect.equality(r:status().stage, "parse")
+    r:teardown({ wait_ms = 10 })
+  end
+
+  local fake = fake_system()
+  local r = make_runner(fake)
+  local got_result
+  r:start("x", {
+    on_done = function(res)
+      got_result = res
+    end,
+  })
+  exit_cb(fake, 1, { code = 0, stdout = '{"text":"ok"}', stderr = "harmless warning" })
+  vim.wait(300, function()
+    return got_result ~= nil
+  end, 5)
+  expect.equality(got_result.text, "ok")
+  expect.equality(r:status().has_stderr, true)
+  expect.equality(r:status().state, "success")
+
+  local custom_fake = fake_system()
+  local custom = make_runner(custom_fake, {
+    parse = function(stdout)
+      if not stdout:find("PREFIX", 1, true) then
+        return nil, "missing prefix"
+      end
+      return { value = vim.trim(stdout) }
+    end,
+  })
+  local custom_res
+  custom:start("query", {
+    on_done = function(res)
+      custom_res = res
+    end,
+  })
+  exit_cb(custom_fake, 1, { code = 0, stdout = "  PREFIX payload  " })
+  vim.wait(300, function()
+    return custom_res ~= nil
+  end, 5)
+  expect.equality(custom_res.value, "PREFIX payload")
+
+  local throwing_fake = fake_system()
+  local throwing = make_runner(throwing_fake, {
+    parse = function()
+      error("parser exploded with raw payload")
+    end,
+  })
+  local threw_err
+  throwing:start("query", {
+    on_done = function(_, err)
+      threw_err = err
+    end,
+  })
+  exit_cb(throwing_fake, 1, { code = 0, stdout = "sensitive" })
+  vim.wait(300, function()
+    return threw_err ~= nil
+  end, 5)
+  expect.equality(threw_err.state, "invalid_output")
+  expect.equality(tostring(r:status().error):find("parser exploded", 1, true), nil)
+  expect.equality(tostring(throwing:status().error):find("parser exploded", 1, true), nil)
+  throwing:teardown({ wait_ms = 10 })
+  r:teardown({ wait_ms = 10 })
+end
+
+T["signal and non-zero exits map to exit_error"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake)
+  local errs = {}
+  r:start("sig", {
+    on_done = function(_, err)
+      errs[#errs + 1] = err
+    end,
+  })
+  exit_cb(fake, 1, { code = 0, signal = 9, stdout = "" })
+  vim.wait(300, function()
+    return #errs == 1
+  end, 5)
+  expect.equality(errs[1].state, "exit_error")
+  expect.equality(r:status().signal, 9)
+
+  r:start("code", {
+    on_done = function(_, err)
+      errs[#errs + 1] = err
+    end,
+  })
+  exit_cb(fake, 2, { code = 3, signal = 0 })
+  vim.wait(300, function()
+    return #errs == 2
+  end, 5)
+  expect.equality(errs[2].state, "exit_error")
+  expect.equality(errs[2].exit_code, 3)
+  r:teardown({ wait_ms = 10 })
+end
+
+T["plugin timer timeout and manual cancel lock reason and notify once"] = function()
+  local fake2 = fake_system()
+  local r2 = make_runner(fake2, { timeout_ms = 40, kill_grace_ms = 30 })
+  local calls2 = {}
+  r2:start("slow-timeout", {
+    on_done = function(_, err)
+      calls2[#calls2 + 1] = err.state
+    end,
+  })
+  vim.wait(500, function()
+    return fake2.procs[1] and #fake2.procs[1].signals >= 1
+  end, 5)
+  expect.equality(r2:status().state, "timeout")
+  exit_cb(fake2, 1, { code = 143, signal = 0 })
+  vim.wait(300, function()
+    return #calls2 == 1
+  end, 5)
+  expect.equality(r2:status().cleanup_status, "cleaned")
+  expect.equality(r2:status().state, "timeout")
+
+  local fake3 = fake_system()
+  local r3 = make_runner(fake3, { timeout_ms = 5000, kill_grace_ms = 30 })
+  local calls3 = {}
+  r3:start("slow-cancel", {
+    on_done = function(_, err)
+      calls3[#calls3 + 1] = err.state
+    end,
+  })
+  expect.equality(r3:cancel(), true)
+  expect.equality(r3:cancel(), true)
+  exit_cb(fake3, 1, { code = 0, signal = 15 })
+  vim.wait(300, function()
+    return #calls3 == 1
+  end, 5)
+  vim.wait(50, function()
+    return false
+  end, 10)
+  expect.equality(calls3[1], "cancelled")
+  expect.equality(#calls3, 1)
+  expect.equality(r3:cancel(), false)
+  expect.equality(r3:status().cleanup_status, "cleaned")
+  r2:teardown({ wait_ms = 10 })
+  r3:teardown({ wait_ms = 10 })
+end
+
+T["repeated submissions and manual cancel never double notify"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake, { timeout_ms = 5000 })
+  local count = 0
+  for _ = 1, 3 do
+    r:start("dup", {
+      on_done = function()
+        count = count + 1
+      end,
+    })
+  end
+  expect.equality(#fake.calls, 1)
+  expect.equality(r:cancel(), true)
+  expect.equality(r:cancel(), true)
+  exit_cb(fake, 1, { code = 143 })
+  vim.wait(300, function()
+    return count == 1
+  end, 5)
+  expect.equality(count, 1)
+  r:teardown({ wait_ms = 10 })
+end
+
+T["late old callbacks after teardown and restart cannot overwrite new result"] = function()
+  local fake = fake_system()
+  local r_old = make_runner(fake)
+  local old_cb_count = 0
+  r_old:start("old-query", {
+    on_done = function()
+      old_cb_count = old_cb_count + 1
+    end,
+  })
+  local ok_old, info_old = r_old:teardown({ wait_ms = 10 })
+  expect.equality(ok_old, false)
+  expect.equality(info_old.cleanup_status, "failed")
+  expect.equality(r_old:status().cleanup_status, "failed")
+
+  -- Old task starts a fresh runner on the same module wrapper; late exit arrives later.
+  local fake2 = fake_system()
+  local r_new = make_runner(fake2)
+  local new_result
+  r_new:start("new-query", {
+    on_done = function(res)
+      new_result = res
+    end,
+  })
+  exit_cb(fake2, 1, { code = 0, stdout = '{"text":"NEW"}' })
+  vim.wait(300, function()
+    return new_result ~= nil
+  end, 5)
+  expect.equality(new_result.text, "NEW")
+
+  exit_cb(fake, 1, { code = 0, stdout = '{"text":"OLD"}' })
+  vim.wait(80, function()
+    return false
+  end, 10)
+  expect.equality(old_cb_count, 0)
+  expect.equality(r_new:result().text, "NEW")
+  expect.equality(r_new:status().state, "success")
+  r_new:teardown({ wait_ms = 10 })
+
+  -- Same-runner stale task invalidation (superseded after teardown is rejected, so verify generation guard).
+  expect.equality(r_old:start("after-teardown", {}), nil)
+end
+
+T["simulated kill failure and stuck process never report cleaned"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake, { timeout_ms = 5000, kill_grace_ms = 20 })
+  r:start("stuck", {})
+  fake.procs[1].kill_error = true
+  expect.equality(r:cancel(), true)
+  vim.wait(200, function()
+    return r:status().cleanup_status == "failed"
+  end, 10)
+  expect.equality(r:status().cleanup_status, "failed")
+  expect.equality(#fake.procs[1].signals >= 1, true)
+  local ok, info = r:teardown({ wait_ms = 20 })
+  expect.equality(ok, false)
+  expect.equality(info.cleanup_status, "failed")
+  expect.equality(r:teardown({ wait_ms = 20 }), false)
+end
+
+T["spawn throw reports spawn_error without fallback or raw leaks"] = function()
+  local fake = fake_system()
+  local r = make_runner(fake, { executable = "definitely-missing-bin-xyz" })
+  fake.spawn_error = true
+  local got_err
+  local id = r:start("SECRET_QUERY_MARKER_123", {
+    on_done = function(_, err)
+      got_err = err
+    end,
+  })
+  expect.equality(type(id), "number")
+  expect.equality(r:status().state, "spawn_error")
+  vim.wait(300, function()
+    return got_err ~= nil
+  end, 5)
+  expect.equality(got_err.state, "spawn_error")
+  expect.equality(got_err.stage, "start")
+  expect.equality(#fake.calls, 0)
+
+  -- Non-spawn error output must also avoid leaking query, raw stdout/stderr in status.
+  fake.spawn_error = false
+  local r2 = make_runner(fake)
+  r2:start("SECRET_QUERY_MARKER_123", {})
+  exit_cb(fake, 1, {
+    code = 1,
+    stdout = "SECRET_STDOUT_MARKER_456",
+    stderr = "SECRET_STDERR_MARKER_789",
+  })
+  vim.wait(300, function()
+    return r2:status().state == "exit_error"
+  end, 5)
+  local rendered = vim.inspect(r2:status())
+  for _, marker in ipairs({
+    "SECRET_QUERY_MARKER_123",
+    "SECRET_STDOUT_MARKER_456",
+    "SECRET_STDERR_MARKER_789",
+  }) do
+    expect.equality(rendered:find(marker, 1, true), nil)
+    expect.equality(tostring(r2:status().error):find(marker, 1, true), nil)
+  end
+  r:teardown({ wait_ms = 10 })
+  r2:teardown({ wait_ms = 10 })
+end
+
+return T

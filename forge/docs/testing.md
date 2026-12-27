@@ -145,9 +145,9 @@ Sources and evidence:
   error, `3` blocked environment, `4` feature/uninstall/cleanup failure.
 - Feature assertions live in each template's `scripts/verify/feature.lua`;
   authors update them with core behavior changes. The verification matrix
-  covers all five templates with both managers for local and Git sources, plus
+  covers all six templates with both managers for local and Git sources, plus
   negative cases (missing/broken entry, missing morph, transport interruption,
-  server timeout, shadowed library module, wrong/dead remote, timeout, cleanup
+  server timeout, CLI missing/tampered demo script, shadowed library module, wrong/dead remote, timeout, cleanup
   failure, path escape and same-name global plugin isolation). Generated README
   install snippets are extracted and replayed in isolated Neovim by
   `tests/integration/test_verify_managers.py`.
@@ -196,7 +196,7 @@ Verification test coverage:
 - `tests/integration/test_verify_managers.py`: Git/HTTPS-remote installs and
   HEAD checks, missing files/broken entry, timeout, network-off with local Git
   mirror, cleanup failure, symlink escape, inherited same-name global plugin,
-  consecutive runs, full five-template matrix with negative cases, README
+  consecutive runs, full six-template matrix with negative cases, README
   snippet replay, release gate acceptance/rejections.
 - `tests/unit/test_verify_workflow.py` and `tests/unit/test_cli.py`: selection,
   argument validation, corrupted/missing reports, subprocess exceptions,
@@ -421,7 +421,7 @@ remove only this run's temporary directory. Real-subprocess coverage lives in
   pure-Lua dependency (`inspect 3.1.3`) consumer and pack dependency limitation;
   `tui` Git-only build/publish restriction.
 - `tests/integration/test_release_packaging.py`: `uv build` wheel/sdist,
-  `uv tool install` clean wheel install outside the repository, all five
+  `uv tool install` clean wheel install outside the repository, all six
   templates generated from the installed wheel, Git track/clone hidden-file
   completeness, dev/test/build/skill install/export from the wheel, sdist wheel
   rebuild and resource-set equality, home-path/credential checks.

@@ -1,0 +1,438 @@
+local M = {}
+
+local Runner = {}
+Runner.__index = Runner
+
+local function close_one_timer(task, key)
+  local timer = task[key]
+  task[key] = nil
+  if timer then
+    pcall(function()
+      timer:stop()
+    end)
+    local ok, closing = pcall(function()
+      return timer:is_closing()
+    end)
+    if not ok or not closing then
+      pcall(function()
+        timer:close()
+      end)
+    end
+  end
+end
+
+local function close_all_timers(task)
+  close_one_timer(task, "timer")
+  close_one_timer(task, "kill_timer")
+  close_one_timer(task, "hard_timer")
+  task.timers_closed = true
+end
+
+local function request_kill(task, signal)
+  if task.exited or not task.proc then
+    return false
+  end
+  local ok = pcall(function()
+    task.proc:kill(signal)
+  end)
+  if not ok then
+    task.kill_failed = true
+  end
+  return ok
+end
+
+local function tool_label(executable)
+  if type(executable) ~= "string" then
+    return "unknown"
+  end
+  return executable:match("([^/\\]+)$") or executable
+end
+
+local function safe_spawn_summary(err)
+  local text = tostring(err or "")
+  local code = text:match("%f[%w](E[A-Z0-9]+):")
+  if code then
+    return "failed to start executable (" .. code .. ")"
+  end
+  return "failed to start executable"
+end
+
+function M.new(cfg, deps)
+  assert(type(cfg) == "table", "{{ namespace }}.runner.new: cfg table is required")
+  deps = deps or {}
+  local self = setmetatable({}, Runner)
+  self._cfg = cfg
+  self._system = deps.system or vim.system
+  self._new_timer = deps.new_timer or vim.uv.new_timer
+  self._schedule = deps.schedule or vim.schedule
+  self._active = nil
+  self._current = nil
+  self._last_result = nil
+  self._seq = 0
+  self._generation = 1
+  self._torn_down = false
+  self._teardown_result = nil
+  return self
+end
+
+function Runner:_make_timer()
+  local ok, timer = pcall(self._new_timer)
+  if ok and timer ~= nil then
+    return timer
+  end
+  return nil
+end
+
+function Runner:_request_stop(task, reason)
+  if task.exited or task.done then
+    return
+  end
+  if task.stop_reason == nil then
+    task.stop_reason = reason
+  end
+  task.state = task.stop_reason
+  task.stage = "execute"
+  task.phase = "stopping"
+  task.cleanup_status = "pending"
+  if not task.term_sent then
+    task.term_sent = true
+    request_kill(task, 15)
+  end
+  if task.kill_timer == nil then
+    local timer = self:_make_timer()
+    task.kill_timer = timer
+    if timer then
+      local started = pcall(function()
+        timer:start(self._cfg.kill_grace_ms, 0, function()
+          close_one_timer(task, "kill_timer")
+          if not task.exited then
+            request_kill(task, 9)
+          end
+        end)
+      end)
+      if not started then
+        close_one_timer(task, "kill_timer")
+      end
+    end
+  end
+  if task.hard_timer == nil then
+    local timer = self:_make_timer()
+    task.hard_timer = timer
+    if timer then
+      local started = pcall(function()
+        timer:start(self._cfg.kill_grace_ms * 2, 0, function()
+          close_one_timer(task, "hard_timer")
+          if not task.exited then
+            task.cleanup_status = "failed"
+          end
+        end)
+      end)
+      if not started then
+        close_one_timer(task, "hard_timer")
+      end
+    end
+  end
+end
+
+function Runner:_on_exit(task, out)
+  if task.exited then
+    return
+  end
+  task.exited = true
+  task.exit_code = (out and tonumber(out.code)) or 0
+  task.signal = (out and tonumber(out.signal)) or 0
+  local stderr_text = (out and type(out.stderr) == "string") and out.stderr or ""
+  task.has_stderr = #stderr_text > 0
+  task._stdout = (out and type(out.stdout) == "string") and out.stdout or ""
+  task._stderr = stderr_text
+  task.proc = nil
+  close_all_timers(task)
+  task.cleanup_status = task.stop_reason and "cleaned" or "not_needed"
+  if self._active == task then
+    self._active = nil
+  end
+  self._schedule(function()
+    self:_complete(task)
+  end)
+end
+
+function Runner:_deliver(task, parsed_result)
+  if task.delivered then
+    return
+  end
+  if
+    task.invalidated
+    or self._torn_down
+    or self._current ~= task
+    or task.generation ~= self._generation
+  then
+    task.delivered = true
+    return
+  end
+  task.delivered = true
+  if task.state == "success" then
+    self._last_result = type(parsed_result) == "table" and vim.deepcopy(parsed_result)
+      or parsed_result
+  else
+    self._last_result = nil
+  end
+  if type(task.on_done) == "function" and not task.callback_called then
+    task.callback_called = true
+    local result_arg = nil
+    if task.state == "success" then
+      result_arg = type(parsed_result) == "table" and vim.deepcopy(parsed_result) or parsed_result
+    end
+    local err_arg = nil
+    if task.state ~= "success" then
+      err_arg = {
+        state = task.state,
+        stage = task.stage,
+        exit_code = task.exit_code,
+        signal = task.signal,
+        cleanup_status = task.cleanup_status,
+        message = task.error_summary or "command did not succeed",
+      }
+    end
+    task.on_done(result_arg, err_arg)
+  end
+end
+
+function Runner:_complete(task)
+  if task.done then
+    return
+  end
+  task.done = true
+  local parsed_result = nil
+  if task.stop_reason == "timeout" then
+    task.state = "timeout"
+    task.stage = "execute"
+    task.error_summary = "command timed out after " .. tostring(self._cfg.timeout_ms) .. "ms"
+  elseif task.stop_reason == "cancelled" then
+    task.state = "cancelled"
+    task.stage = "execute"
+    task.error_summary = "command cancelled"
+  elseif (task.signal or 0) ~= 0 then
+    task.state = "exit_error"
+    task.stage = "execute"
+    task.error_summary = "command terminated by signal " .. tostring(task.signal)
+  elseif (task.exit_code or 0) ~= 0 then
+    task.state = "exit_error"
+    task.stage = "execute"
+    task.error_summary = "command exited with code " .. tostring(task.exit_code)
+  else
+    local ok_parse, parsed = pcall(self._cfg.parse, task._stdout or "", task._stderr or "")
+    if ok_parse and parsed ~= nil then
+      task.state = "success"
+      task.stage = "done"
+      task.error_summary = nil
+      parsed_result = parsed
+    else
+      task.state = "invalid_output"
+      task.stage = "parse"
+      task.error_summary = "stdout did not match the result parser contract"
+    end
+  end
+  task._stdout = nil
+  task._stderr = nil
+  task.phase = "done"
+  self:_deliver(task, parsed_result)
+end
+
+function Runner:start(query, opts)
+  opts = opts or {}
+  if self._torn_down then
+    return nil, { kind = "torn_down", message = "runner is shut down; call setup() first" }
+  end
+  if query ~= nil and type(query) ~= "string" then
+    return nil, { kind = "invalid_query", message = "query must be a string or nil" }
+  end
+  if self._active and self._active.exited then
+    self._active = nil
+  end
+  if self._active then
+    return nil, { kind = "busy", message = "a command is already running" }
+  end
+
+  local argv = { self._cfg.executable }
+  for _, item in ipairs(self._cfg.args or {}) do
+    argv[#argv + 1] = item
+  end
+  if query ~= nil then
+    argv[#argv + 1] = query
+  end
+
+  self._seq = self._seq + 1
+  local task = {
+    id = self._seq,
+    generation = self._generation,
+    proc = nil,
+    pid = nil,
+    timer = nil,
+    kill_timer = nil,
+    hard_timer = nil,
+    exited = false,
+    done = false,
+    delivered = false,
+    invalidated = false,
+    callback_called = false,
+    stop_reason = nil,
+    term_sent = false,
+    kill_failed = false,
+    state = "running",
+    stage = "start",
+    phase = "running",
+    exit_code = nil,
+    signal = nil,
+    has_stderr = false,
+    cleanup_status = "not_needed",
+    error_summary = nil,
+    timers_closed = false,
+    on_done = opts.on_done or opts.callback,
+  }
+  self._current = task
+  self._active = task
+
+  local ok_spawn, proc_or_err = pcall(self._system, argv, { text = true }, function(out)
+    self:_on_exit(task, out)
+  end)
+  if not ok_spawn then
+    self._active = nil
+    close_all_timers(task)
+    task.done = true
+    task.exited = false
+    task.state = "spawn_error"
+    task.stage = "start"
+    task.phase = "done"
+    task.cleanup_status = "not_needed"
+    task.error_summary = safe_spawn_summary(proc_or_err)
+    self._schedule(function()
+      self:_deliver(task, nil)
+    end)
+    return task.id, nil
+  end
+
+  task.proc = proc_or_err
+  task.pid = proc_or_err and proc_or_err.pid or nil
+  task.stage = "execute"
+  if not task.exited then
+    local timer = self:_make_timer()
+    task.timer = timer
+    if timer then
+      timer:start(self._cfg.timeout_ms, 0, function()
+        self:_request_stop(task, "timeout")
+      end)
+    end
+  end
+  return task.id
+end
+
+function Runner:cancel()
+  local task = self._active
+  if not task or task.exited then
+    return false
+  end
+  if task.stop_reason == "cancelled" then
+    return true
+  end
+  self:_request_stop(task, "cancelled")
+  return true
+end
+
+function Runner:result()
+  if self._last_result == nil then
+    return nil
+  end
+  return type(self._last_result) == "table" and vim.deepcopy(self._last_result) or self._last_result
+end
+
+function Runner:status()
+  local task = self._current
+  if self._torn_down and not task then
+    return {
+      state = "idle",
+      stage = "idle",
+      phase = "idle",
+      tool = tool_label(self._cfg.executable),
+      has_stderr = false,
+      cleanup_status = self._teardown_result and self._teardown_result.info.cleanup_status
+        or "none",
+    }
+  end
+  if not task then
+    return {
+      state = "idle",
+      stage = "idle",
+      phase = "idle",
+      tool = tool_label(self._cfg.executable),
+      has_stderr = false,
+      cleanup_status = "none",
+    }
+  end
+  local phase = task.phase
+  if self._torn_down and not task.exited then
+    phase = "stopping"
+  end
+  local cleanup_status = task.cleanup_status
+  if self._torn_down and self._teardown_result and not task.exited then
+    cleanup_status = self._teardown_result.info.cleanup_status
+  end
+  return {
+    state = task.state,
+    stage = task.stage,
+    phase = phase,
+    tool = tool_label(self._cfg.executable),
+    task_id = task.id,
+    pid = task.pid,
+    exit_code = task.exit_code,
+    signal = task.signal,
+    has_stderr = task.has_stderr == true,
+    cleanup_status = cleanup_status,
+    error = task.error_summary,
+  }
+end
+
+function Runner:teardown(opts)
+  if self._teardown_result then
+    return self._teardown_result.ok, vim.deepcopy(self._teardown_result.info)
+  end
+  opts = opts or {}
+  local wait_ms = opts.wait_ms or 1500
+  self._torn_down = true
+  self._generation = self._generation + 1
+
+  local task = self._active
+  self._active = nil
+  if not task then
+    local info = { cleanup_status = "not_needed", exited = true }
+    self._teardown_result = { ok = true, info = info }
+    return true, vim.deepcopy(info)
+  end
+
+  task.invalidated = true
+  close_one_timer(task, "timer")
+  if not task.exited then
+    self:_request_stop(task, "cancelled")
+    if not vim.in_fast_event() and wait_ms > 0 then
+      vim.wait(wait_ms, function()
+        return task.exited
+      end, 10)
+    end
+  end
+
+  local exited = task.exited
+  local cleanup_status
+  if exited then
+    task.cleanup_status = task.stop_reason and "cleaned" or "not_needed"
+    cleanup_status = task.cleanup_status
+  else
+    task.cleanup_status = "failed"
+    cleanup_status = "failed"
+  end
+  local info = { cleanup_status = cleanup_status, exited = exited, state = task.stop_reason }
+  self._teardown_result = { ok = exited, info = info }
+  return exited, vim.deepcopy(info)
+end
+
+M.Runner = Runner
+
+return M
