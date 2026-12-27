@@ -74,7 +74,7 @@ jobs:
             bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode nightly --platform "${{ matrix.platform }}" \
               --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" \
-              --out-dir "nightly-evidence-${{ matrix.platform }}"
+              --jobs 2 --out-dir "nightly-evidence-${{ matrix.platform }}"
             python3 tests/accept_cockpit.py --validate-dir "nightly-evidence-${{ matrix.platform }}" \
               --mode nightly --platform "${{ matrix.platform }}" \
               --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" --json

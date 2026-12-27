@@ -282,7 +282,7 @@ jobs:
             bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode pr --platform linux \
               --candidate-commit "$GITHUB_SHA" --neovim-version "0.13.0" \
-              --out-dir ci-artifacts/cockpit-evidence
+              --jobs 2 --out-dir ci-artifacts/cockpit-evidence
             python3 tests/accept_cockpit.py --validate-dir ci-artifacts/cockpit-evidence \
               --mode pr --platform linux --candidate-commit "$GITHUB_SHA" \
               --neovim-version "0.13.0" --json

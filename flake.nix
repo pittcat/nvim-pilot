@@ -121,6 +121,7 @@
                 rust-analyzer-nightly
                 grcov
                 pre-commit
+                cargo-nextest
 
                 # Integration tests
                 neovim-unwrapped

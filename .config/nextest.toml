@@ -1,0 +1,169 @@
+# cargo-nextest scheduling for the parallel verification chain.
+#
+# The `joint` profile runs the independent Rust integration targets in one
+# nextest invocation. Each target is assigned its own test group with
+# `max-threads = 1`, preserving the original `--test-threads=1` semantics
+# inside a target while the scheduler runs different targets concurrently.
+#
+# The `accept` profile is used by tests/accept_cockpit.py for one isolated
+# sample. It keeps every target serial internally; the evidence runner adds
+# bounded sample concurrency and serializes repeated (scenario, variant) keys.
+#
+# Add new integration test targets here only after auditing isolation
+# (TMPDIR/XDG, fixed paths/ports, shared evidence files, timing-sensitive
+# assertions) and update tests/accept_cockpit.py fixtures when needed.
+
+[profile.joint]
+fail-fast = false
+retries = 0
+test-threads = 6
+slow-timeout = { period = "600s", terminate-after = 2 }
+
+[profile.accept]
+fail-fast = false
+retries = 0
+test-threads = 1
+slow-timeout = { period = "600s", terminate-after = 2 }
+
+[test-groups.serial-forge_cli]
+max-threads = 1
+
+[test-groups.serial-forge_mcp]
+max-threads = 1
+
+[test-groups.serial-cockpit_iteration]
+max-threads = 1
+
+[test-groups.serial-sandbox_lifecycle]
+max-threads = 1
+
+[test-groups.serial-resources_cli]
+max-threads = 1
+
+[test-groups.serial-debug_trace_record]
+max-threads = 1
+
+[test-groups.serial-cockpit_e2e]
+max-threads = 1
+
+[test-groups.serial-cockpit_faults]
+max-threads = 1
+
+[test-groups.serial-cockpit_stress]
+max-threads = 1
+
+[test-groups.serial-cockpit_real_plugin]
+max-threads = 1
+
+[test-groups.serial-skills_catalog]
+max-threads = 1
+
+[test-groups.serial-skills_cli]
+max-threads = 1
+
+[test-groups.serial-skills_install]
+max-threads = 1
+
+[[profile.joint.overrides]]
+filter = 'binary(forge_cli)'
+test-group = 'serial-forge_cli'
+
+[[profile.joint.overrides]]
+filter = 'binary(forge_mcp)'
+test-group = 'serial-forge_mcp'
+
+[[profile.joint.overrides]]
+filter = 'binary(cockpit_iteration)'
+test-group = 'serial-cockpit_iteration'
+
+[[profile.joint.overrides]]
+filter = 'binary(sandbox_lifecycle)'
+test-group = 'serial-sandbox_lifecycle'
+
+[[profile.joint.overrides]]
+filter = 'binary(resources_cli)'
+test-group = 'serial-resources_cli'
+
+[[profile.joint.overrides]]
+filter = 'binary(debug_trace_record)'
+test-group = 'serial-debug_trace_record'
+
+[[profile.joint.overrides]]
+filter = 'binary(cockpit_e2e)'
+test-group = 'serial-cockpit_e2e'
+
+[[profile.joint.overrides]]
+filter = 'binary(cockpit_faults)'
+test-group = 'serial-cockpit_faults'
+
+[[profile.joint.overrides]]
+filter = 'binary(cockpit_stress)'
+test-group = 'serial-cockpit_stress'
+
+[[profile.joint.overrides]]
+filter = 'binary(cockpit_real_plugin)'
+test-group = 'serial-cockpit_real_plugin'
+
+[[profile.joint.overrides]]
+filter = 'binary(skills_catalog)'
+test-group = 'serial-skills_catalog'
+
+[[profile.joint.overrides]]
+filter = 'binary(skills_cli)'
+test-group = 'serial-skills_cli'
+
+[[profile.joint.overrides]]
+filter = 'binary(skills_install)'
+test-group = 'serial-skills_install'
+
+[[profile.accept.overrides]]
+filter = 'binary(forge_cli)'
+test-group = 'serial-forge_cli'
+
+[[profile.accept.overrides]]
+filter = 'binary(forge_mcp)'
+test-group = 'serial-forge_mcp'
+
+[[profile.accept.overrides]]
+filter = 'binary(cockpit_iteration)'
+test-group = 'serial-cockpit_iteration'
+
+[[profile.accept.overrides]]
+filter = 'binary(sandbox_lifecycle)'
+test-group = 'serial-sandbox_lifecycle'
+
+[[profile.accept.overrides]]
+filter = 'binary(resources_cli)'
+test-group = 'serial-resources_cli'
+
+[[profile.accept.overrides]]
+filter = 'binary(debug_trace_record)'
+test-group = 'serial-debug_trace_record'
+
+[[profile.accept.overrides]]
+filter = 'binary(cockpit_e2e)'
+test-group = 'serial-cockpit_e2e'
+
+[[profile.accept.overrides]]
+filter = 'binary(cockpit_faults)'
+test-group = 'serial-cockpit_faults'
+
+[[profile.accept.overrides]]
+filter = 'binary(cockpit_stress)'
+test-group = 'serial-cockpit_stress'
+
+[[profile.accept.overrides]]
+filter = 'binary(cockpit_real_plugin)'
+test-group = 'serial-cockpit_real_plugin'
+
+[[profile.accept.overrides]]
+filter = 'binary(skills_catalog)'
+test-group = 'serial-skills_catalog'
+
+[[profile.accept.overrides]]
+filter = 'binary(skills_cli)'
+test-group = 'serial-skills_cli'
+
+[[profile.accept.overrides]]
+filter = 'binary(skills_install)'
+test-group = 'serial-skills_install'

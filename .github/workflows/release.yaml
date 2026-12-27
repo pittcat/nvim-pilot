@@ -141,7 +141,7 @@ jobs:
             export PATH="$RUNNER_TEMP/tools/bin:$PATH"
             bash scripts/test-plugin-development.sh
             python3 tests/accept_cockpit.py --run --mode release --platform linux \
-              --candidate-commit "$SHA" --neovim-version "0.13.0" --out-dir release-evidence
+              --candidate-commit "$SHA" --neovim-version "0.13.0" --jobs 2 --out-dir release-evidence
             python3 tests/accept_cockpit.py --validate-dir release-evidence --mode release \
               --platform linux --candidate-commit "$SHA" --neovim-version "0.13.0" --json
           ' 2>&1 | tee release-evidence.log

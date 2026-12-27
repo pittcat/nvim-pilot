@@ -26,8 +26,9 @@ verification (business probe marker + same-frame visible marker + resource
 diff), the CLI-owned `nvim-pilot dev --managed` session, failure routing
 (`precheck_failed`, `recovered_old_revision`, `restart_required`, unknown and
 authorization refusals — never auto-retry), trace correlation and cold
-re-verification; the same reference documents the CP01-CP24 evidence runner,
-sample manifest and report-reading rules (`tests/accept_cockpit.py`).
+re-verification; the same reference documents the CP01-CP24 evidence runner
+(nextest exact filterset, bounded `--jobs` and serial reproduction), sample
+manifest and report-reading rules (`tests/accept_cockpit.py`).
 
 ## User instance and sandbox
 

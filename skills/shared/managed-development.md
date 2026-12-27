@@ -207,17 +207,25 @@ treat the refusal as a plugin failure.
 ## 7. Reproduce acceptance evidence
 
 The CP01-CP24 matrix has a single runner and validator:
-`tests/accept_cockpit.py`. Reproduce one scenario directly first (for example
-`cargo test --test cockpit_e2e cp04_ -- --test-threads=1`), then inspect the
-expected sample manifest with
+`tests/accept_cockpit.py`. Reproduce one scenario directly first with the
+nextest profile used by acceptance (requires `cargo-nextest` 0.9.140+), for
+example
+`NEXTEST_EXPERIMENTAL_LIBTEST_JSON=1 cargo nextest run --locked --profile accept --test cockpit_e2e -E 'test(=cp04_hundred_iterations_keep_counter_selection_and_no_old_generation_resources)' --message-format libtest-json --no-fail-fast --retries 0`,
+then inspect the expected sample manifest with
 `python3 tests/accept_cockpit.py --dry-run --mode pr --platform linux`.
 
 - `--run --mode pr|nightly|release --platform linux|macos
-  --candidate-commit <sha> --out-dir <dir>` executes each variant's bound
-  `--exact` Rust test in a fresh process (private XDG/TMPDIR, fixture copies),
-  observes leftover processes/directories externally before any runner
-  fallback cleanup, and writes report shards with schema
-  `nvim-pilot-cockpit-evidence/v1`.
+  --candidate-commit <sha> --out-dir <dir> [--jobs N]` first precompiles with
+  `cargo nextest list --locked --tests --message-format json`, then executes
+  each variant's exact nextest filterset `test(=name)` in a fresh process
+  (private XDG/TMPDIR, fixture copies), saves per-sample stdout/stderr logs
+  under `<out-dir>/logs/`, observes leftover processes/directories externally
+  before any runner fallback cleanup, and writes report shards with schema
+  `nvim-pilot-cockpit-evidence/v1`. `--jobs` defaults to the conservative
+  `min(4, max(1, cpu_count / 2))`; repeated `(scenario, variant)` samples stay
+  serial, results aggregate in manifest order, and `--jobs 1` (or
+  `NVIM_PILOT_JOBS=1`) is the serial reproduction path. `--runner cargo-test`
+  keeps the older `cargo test --exact` diagnostic fallback.
 - `--validate-dir <dir> --mode ... --platform ... --candidate-commit ...`
   expands expected scenario/variant samples, requires every repeat with its
   exact `executed_tests` set, non-empty matching `neovim_version`, unique
@@ -227,7 +235,9 @@ expected sample manifest with
   Neovim-version shards.
 - Read the report before claiming a pass: a missing shard or repeat is a
   failure, `blocked`/`skipped`/`incomplete`/timeout samples are not passes,
-  and a diagnostic retry never clears the original first failure.
+  ignored tests, zero matches, failed tests, corrupt libtest-json and missing
+  summaries cannot pass, and a diagnostic retry never clears the
+  original first failure.
 - CP24 uses the real picker-demo temporary copy through the recorded adapter
   differences and only runs when `NVIM_PILOT_CP24_AUTHORIZED=1` is set;
   without it `--run` records `blocked` with an empty `command` (not a pass).

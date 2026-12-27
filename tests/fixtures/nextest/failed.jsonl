@@ -1,0 +1,4 @@
+{"type":"suite","event":"started","test_count":1}
+{"type":"test","event":"started","name":"nx-fail::nx_fail$cp_fixture_fails"}
+{"type":"test","event":"failed","name":"nx-fail::nx_fail$cp_fixture_fails","exec_time":0.008709625,"stdout":"\nthread 'cp_fixture_fails' (21322469) panicked at src/lib.rs:3:5:\nboom fixture failure\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}
+{"type":"suite","event":"failed","passed":0,"failed":1,"ignored":0,"measured":0,"filtered_out":0,"exec_time":0.008709625}

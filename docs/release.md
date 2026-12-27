@@ -274,8 +274,11 @@ released CLI and real media when available.
 ## Cockpit 联调证据门槛
 
 PR、Nightly 和正式发布都先运行 `bash scripts/test-plugin-development.sh`。
-该命令用本次构建的 Pilot 验证模板、原生 Lua、受管迭代、CLI/MCP 和离线证据。
-Forge 必测报告为空、有跳过或失败时立即停止。具体操作见[联合验收](development/acceptance.md)。
+该命令用本次构建的 Pilot 验证模板、原生 Lua、受管迭代、CLI/MCP 和离线证据；
+它先串行构建并预编译全部测试二进制，再在受限并发池中运行独立作业（`NVIM_PILOT_JOBS` /
+`--jobs`，默认 `min(4, max(1, cpu_count / 2))`），每个作业保留独立日志、退出码和首次失败。
+`cargo-nextest` 最小版本为 0.9.140。Forge 必测报告为空、有跳过或失败时该作业失败。
+具体操作与并行回退见[联合验收](development/acceptance.md)。
 接下来的 CP 矩阵另行验证重复性和故障恢复。
 
 发布候选（同一提交）必须同时具备以下证据，缺项、超时、清理未核验或首次失败均不能放行：
@@ -299,6 +302,12 @@ Forge 必测报告为空、有跳过或失败时立即停止。具体操作见[�
   `release-github`、`release-cargo` 均依赖该作业。
 
 聚合器由 `tests/accept_cockpit.py` 实现：预期样本按场景、变体、平台和重复次数展开；
+`--run` 先串行执行一次 `cargo nextest list --locked --tests --message-format json`
+预编译 CP 目标，再以 `cargo nextest run --profile accept --message-format libtest-json
+--no-fail-fast --retries 0` 和精确 filterset `test(=name)` 执行每个样本，并记录实际
+`cargo-nextest` 版本与每样本独立 stdout/stderr 日志。`--jobs N` 控制有限并发，
+同一 `(scenario, variant)` 的重复样本串行；`--runner cargo-test` 保留为诊断回退路径，
+`--jobs 1` / `NVIM_PILOT_JOBS=1` 可用单并发复现。
 同一 `sample_id` 的完全重复上传会去重，冲突重复、缺分片、缺失独立重复、跨提交或
 跨平台混入、清理未核验、非 `passed` 状态（含 blocked/skipped/incomplete/timeout）
 都会使门槛失败；诊断性重试单独列出，不清除原始首次失败。CP24 缺少授权样本时记为

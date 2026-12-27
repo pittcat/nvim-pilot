@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -865,6 +866,8 @@ impl ManagedCli {
     }
 }
 
+static EVIDENCE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 pub fn record_j_evidence(scenario: &str, variant: &str, payload: &Value) {
     let dir = repo_root().join("target/adv-j-evidence");
     if let Err(e) = fs::create_dir_all(&dir) {
@@ -882,11 +885,20 @@ pub fn record_j_evidence(scenario: &str, variant: &str, payload: &Value) {
         sanitize_name(scenario),
         sanitize_name(variant)
     );
-    fs::write(
-        dir.join(name),
-        serde_json::to_string_pretty(&record).unwrap(),
-    )
-    .expect("write J evidence");
+    let serial = EVIDENCE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tmp_name = format!(".{name}.{}.{nanos}.{serial}.tmp", std::process::id());
+    let final_path = dir.join(name);
+    let tmp_path = dir.join(tmp_name);
+    let bytes = serde_json::to_vec_pretty(&record).unwrap();
+    fs::write(&tmp_path, bytes).expect("write J evidence temp file");
+    if let Err(error) = fs::rename(&tmp_path, &final_path) {
+        let _ = fs::remove_file(&tmp_path);
+        panic!("rename J evidence file into place: {error}");
+    }
 }
 
 fn sanitize_name(s: &str) -> String {

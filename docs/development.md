@@ -85,6 +85,44 @@ nix run .#test -- --show-output
 `IN_NIX_SHELL` environment variable is not set. If you're already in a Nix
 shell, use the commands directly without the `nix develop . --command` prefix.
 
+### Parallel verification (cargo-nextest)
+
+The local verification chain requires `cargo-nextest` **0.9.140 or newer**
+(provided by `nix develop .`; the same minimum is checked at script startup).
+Scheduling profiles live in `.config/nextest.toml`: `joint` runs independent
+Rust integration targets concurrently while each target's test group stays
+internal serial (`max-threads = 1`), and `accept` runs one exact variant test
+per sample for `tests/accept_cockpit.py`.
+
+```bash
+# Full chain: fmt/clippy, joint verification, skills targets, static checks,
+# CP matrix and validation (defaults: --platform from uname, --mode pr)
+bash scripts/run-verification-chain.sh --platform macos --jobs 4
+
+# Joint verification only (bounded concurrency, per-job logs, preserved exit codes)
+bash scripts/test-plugin-development.sh --jobs 4
+
+# Serial reproduction of a failure
+NVIM_PILOT_JOBS=1 bash scripts/test-plugin-development.sh
+python3 tests/accept_cockpit.py --run --mode pr --platform macos --jobs 1
+
+# Diagnostic rollback runner for the CP evidence chain
+python3 tests/accept_cockpit.py --run --mode pr --platform macos --runner cargo-test --jobs 1
+
+# Scheduler self-test
+python3 scripts/run-parallel-jobs.py --self-test
+```
+
+`NVIM_PILOT_JOBS` / `--jobs` defaults to `min(4, max(1, cpu_count / 2))`.
+`scripts/test-plugin-development.sh` builds and precompiles test binaries once
+with `cargo nextest list --locked --tests --message-format json`, records the
+candidate binary digest before and after the parallel pool, and never overlaps
+build, precompile, lint or format stages with tests. `tests/accept_cockpit.py`
+records the actual `cargo-nextest` version and each sample's stdout/stderr log
+under `<out-dir>/logs/`; repeated `(scenario, variant)` samples are serialized.
+See [联合验收](development/acceptance.md) for the evidence gate, test counts
+and measured timings.
+
 ### Optional agent-tty and offline trace checks
 
 The default suite needs no external terminal CLI or browser. Fake-CLI tests
@@ -118,6 +156,7 @@ This project uses Nix flakes for reproducible development environments.
 The flake provides:
 
 - Rust toolchain (stable) with clippy, rustfmt, rust-analyzer, and LLVM tools
+- `cargo-nextest` 0.9.140+ for bounded parallel verification
 - grcov for code coverage analysis
 - Neovim 0.11.3+ for integration testing
   - Minimum supported version: **0.11.3**. The support declaration in this

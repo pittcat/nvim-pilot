@@ -1212,6 +1212,60 @@ def check_evidence_gate_guidance() -> None:
         require("accept_cockpit.py" in text, f"{workflow} must run Cockpit acceptance")
 
 
+@check("Z05 Parallel verification chain wiring")
+def check_parallel_verification_wiring() -> None:
+    accept = (ROOT / "tests" / "accept_cockpit.py").read_text(encoding="utf-8")
+    for token in (
+        "nextest",
+        "--profile",
+        "accept",
+        "libtest-json",
+        "test(=",
+        "VARIANT_TESTS",
+        "external_observation",
+        "--jobs",
+        "--runner",
+        "cargo-test",
+    ):
+        require(token in accept, f"accept_cockpit.py lacks parallel verification token: {token}")
+    nextest_config = ROOT / ".config" / "nextest.toml"
+    require(nextest_config.is_file(), ".config/nextest.toml is missing")
+    config_text = nextest_config.read_text(encoding="utf-8")
+    for token in (
+        "[profile.joint]",
+        "[profile.accept]",
+        "fail-fast = false",
+        "retries = 0",
+        "max-threads = 1",
+        "binary(cockpit_iteration)",
+        "binary(sandbox_lifecycle)",
+        "binary(skills_install)",
+    ):
+        require(token in config_text, f".config/nextest.toml lacks {token}")
+    joint = (ROOT / "scripts" / "test-plugin-development.sh").read_text(encoding="utf-8")
+    for token in (
+        "cargo nextest list --locked --tests --message-format json",
+        "cargo nextest run --locked --profile joint",
+        "scripts/run-parallel-jobs.py",
+        "NVIM_PILOT_JOBS",
+    ):
+        require(token in joint, f"test-plugin-development.sh lacks parallel token: {token}")
+    chain = ROOT / "scripts" / "run-verification-chain.sh"
+    require(chain.is_file(), "scripts/run-verification-chain.sh is missing")
+    chain_text = chain.read_text(encoding="utf-8")
+    for token in ("accept_cockpit.py", "--validate-dir", "checks:skills_package", "residual check"):
+        require(token in chain_text, f"run-verification-chain.sh lacks {token}")
+    scheduler = ROOT / "scripts" / "run-parallel-jobs.py"
+    require(scheduler.is_file(), "scripts/run-parallel-jobs.py is missing")
+    shared = " ".join(
+        (ROOT / "skills" / "shared" / "managed-development.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
+    for phrase in ("cargo-nextest", "test(=name)", "libtest-json", "--jobs", "--runner cargo-test"):
+        require(phrase in shared, f"managed-development.md lacks parallel verification guidance: {phrase}")
+
+
 def main() -> int:
     results = []
     failed = 0

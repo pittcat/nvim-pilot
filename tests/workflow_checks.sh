@@ -235,10 +235,29 @@ for name, job in [("CI", cockpit_job), ("nightly", nightly_cockpit), ("release",
 for required in ("tests/e2e/test_pilot.py", "check_junit.py", "tests/cockpit/scripts/test.lua",
                  "--test cockpit_iteration", "--test forge_mcp", "accept_trace_viewer.py"):
     check(required in joint, f"missing joint check: {required}")
+check("cargo nextest list --locked --tests --message-format json" in joint and
+      "cargo nextest run --locked --profile joint" in joint and
+      "scripts/run-parallel-jobs.py" in joint and "NVIM_PILOT_JOBS" in joint,
+      "joint script must precompile with nextest and schedule jobs concurrently")
+nextest_config = root / ".config" / "nextest.toml"
+check(nextest_config.is_file(), "missing .config/nextest.toml")
+if nextest_config.is_file():
+    nextest_text = nextest_config.read_text(encoding="utf-8")
+    check("[profile.joint]" in nextest_text and "[profile.accept]" in nextest_text,
+          "nextest.toml must define joint and accept profiles")
+    check("fail-fast = false" in nextest_text and "retries = 0" in nextest_text,
+          "nextest profiles must disable fail-fast and retries")
+    for target in ("forge_cli", "forge_mcp", "cockpit_iteration", "sandbox_lifecycle",
+                   "resources_cli", "debug_trace_record", "cockpit_e2e", "cockpit_faults",
+                   "cockpit_stress", "cockpit_real_plugin", "skills_catalog",
+                   "skills_cli", "skills_install"):
+        check(f"binary({target})" in nextest_text,
+              f"nextest.toml missing serial test group binding for {target}")
 check("pilot-development-benchmark.md" in gate, "release must check benchmark evidence")
 accept_src = (root / "tests/accept_cockpit.py").read_text(encoding="utf-8")
-check("VARIANT_TESTS" in accept_src and "--exact" in accept_src and "external_observation" in accept_src,
-      "accept_cockpit.py must bind exact variant tests and external cleanup observation")
+check("VARIANT_TESTS" in accept_src and "test(=" in accept_src and "libtest-json" in accept_src and
+      "external_observation" in accept_src and "--jobs" in accept_src and "--runner" in accept_src,
+      "accept_cockpit.py must bind exact nextest filtersets, variant tests and external cleanup observation")
 for candidate_job in ["release-github", "release-cargo"]:
     check("evidence-gate" in release_jobs.get(candidate_job, ""),
           f"{candidate_job} must depend on evidence-gate")

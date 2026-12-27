@@ -1,0 +1,2 @@
+{"type":"suite","event":"started","test_count":1}
+{"type":"test","event":"started","name":"nx-pass::nx_pass$cp_fixture_passes"}

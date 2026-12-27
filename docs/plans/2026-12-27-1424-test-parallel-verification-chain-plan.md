@@ -2,8 +2,8 @@
 title: Parallel Verification Chain with cargo-nextest - Plan
 type: test
 date: 2026-12-27
-status: proposed
-execution: not-started
+status: implemented
+execution: code
 ---
 
 # Parallel Verification Chain with cargo-nextest - Plan
@@ -12,7 +12,8 @@ execution: not-started
 
 - **目标** 将当前串行联合验证和 Cockpit CP 证据矩阵改为有限并发执行，在保持验收语义、证据 schema 和首次失败保留不变的前提下，明显缩短等待时间。
 - **方法** 用 `cargo-nextest` 调度 Rust 测试；用预编译和显式并发池并发运行独立套件；`tests/accept_cockpit.py --run` 增加 `--jobs` 并用 nextest 执行每个隔离样本。
-- **状态** 仅计划落盘，尚未修改任何实现、脚本、配置或文档；执行前需等待当前外部串行验证链结束或由用户明确中止。
+- **状态** 已实施第一阶段并完成本机验证；实测、并发参数与通过分母见
+  [并行验证链报告](../reports/parallel-verification-chain.md)。
 - **边界** 不改变产品行为，不改变验收契约，不引入自动重试或把 flaky 当通过。`scripts/run-test.sh`、`scripts/run-cov.sh` 与覆盖率链路暂不在本计划首轮范围内。
 
 ---
