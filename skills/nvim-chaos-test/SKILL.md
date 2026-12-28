@@ -132,6 +132,13 @@ digest.
   failure, actual consumption, unfinished items and seed.
 - Seven-layer summary per template when using a Forge project: applicable,
   verified, failed, undetermined and `not_applicable` counts with evidence.
+  For composed/multi-component projects, also give per-capability/component
+  and cross-boundary seven-layer summaries (see `references/seven-layers.md`
+  and `references/capabilities.md` cross-boundary sections, grounded in
+  .agents/rules/composition.md and ./docs/architecture.md), including old
+  response races, close/focus loss and process residue after exit. Never
+  change the recorded base template ID or mark unrun real-binary checks passed
+  on mock-only evidence.
 - Target regression file/case name, collection check, old-version failure and
   fixed-version pass results; visual/interactive gaps listed separately.
 - Cleanup receipt and any residual process/directory.

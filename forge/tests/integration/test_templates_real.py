@@ -175,6 +175,19 @@ def _verify_contract(
     assert ".agents/rules/interactive-testing.md" not in agents
     assert ".agents/rules/testing.md" in agents
     assert ".agents/rules/debugging.md" in agents
+    assert ".agents/rules/composition.md" in manifest.rules
+    assert ".agents/rules/composition.md" in agents
+    assert "docs/architecture.md" in agents
+    composition = (project / ".agents/rules/composition.md").read_text(encoding="utf-8")
+    architecture = (project / "docs/architecture.md").read_text(encoding="utf-8")
+    assert "`docs/architecture.md`" in composition
+    assert "agent-tty" not in composition.lower() and "agent-tty" not in architecture.lower()
+    if template_id == "library":
+        assert names.plugin_file and not (project / names.plugin_file).exists()
+        assert ".agents/rules/neovim-api.md" not in composition
+    if template_id != "tui":
+        assert "For LuaRocks distribution" not in composition
+        assert "For LuaRocks distribution" not in architecture
     for entry in manifest.files:
         rendered_rel = entry.output.replace("{{ namespace }}", names.namespace)
         owned = (project / rendered_rel).read_text(encoding="utf-8").lower()

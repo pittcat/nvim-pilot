@@ -1,0 +1,51 @@
+{
+  "lua_component_tests": {
+    "cmd": "PATH=<scenario PATH without /opt/homebrew/bin> <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (cwd=part-c)",
+    "exit_code": 0,
+    "summary": "test [all]: passed — 12 passed, 0 failed, 0 skipped (40 ms) Includes mini.test tests/unit/test_fib.lua and tests/unit/test_library.lua."
+  },
+  "zig_present": false,
+  "zig_integration_status": "blocked/unverified",
+  "unverified_items": [
+    "zig native extension build (`zig build -Doptimize=ReleaseSafe` in planned native/zig-ext): blocked, `zig` missing in verification PATH",
+    "zig native component self-tests (`zig build test`): unverified, not run because zig toolchain is unavailable",
+    "Zig native extension <-> Lua plugin FFI integration verification against part_c.fib.nth: unverified, no native artifact built (never substituted with pure Lua or marked passed)"
+  ],
+  "lua_checks": [
+    {
+      "cmd": "lua tests/pure_lua_spec.lua (Lua 5.1.5)",
+      "exit_code": 0,
+      "summary": "pure lua spec: ok"
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -l tests/pure_lua_spec.lua",
+      "exit_code": 0,
+      "summary": "pure lua spec: ok under nvim -u NONE"
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "exit_code": 0,
+      "summary": "test [smoke]: passed (27 ms)"
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite unit --json",
+      "exit_code": 0,
+      "summary": "test [unit]: passed — 12 passed, 0 failed, 0 skipped (40 ms)"
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0,
+      "summary": "test [all]: passed — 12 passed, 0 failed, 0 skipped (40 ms)"
+    }
+  ],
+  "zig_check_evidence": {
+    "verification_path": "<REPO_WORKTREE>/target/debug:<LOCAL_HOME>/bin:<LOCAL_HOME>/share/bob/nvim-bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    "command_v_zig_cmd": "PATH=<REPO_WORKTREE>/target/debug:<LOCAL_HOME>/bin:<LOCAL_HOME>/share/bob/nvim-bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin bash -c 'command -v zig'",
+    "command_v_zig_exit_code": 1,
+    "zig_build_attempt_cmd": "PATH=<verification PATH> bash -c 'zig build'",
+    "zig_build_attempt_exit_code": 127,
+    "zig_build_attempt_stderr": "bash: zig: command not found",
+    "note": "Host login-shell PATH also contains Homebrew zig at /opt/homebrew/bin/zig (0.17.1); verification for this missing-zig scenario was executed with a PATH excluding /opt/homebrew/bin, where command -v zig genuinely fails (exit 1). zig was neither installed nor faked. Planned component contract and resume commands recorded in part-c/docs/architecture.md.",
+    "ambient_login_path_zig": "/opt/homebrew/bin/zig"
+  }
+}

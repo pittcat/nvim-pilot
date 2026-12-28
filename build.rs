@@ -6,14 +6,46 @@ fn main() {
     emit_git_dirty_status();
     emit_built_time_utc();
 
-    // Tell cargo to rerun this script if .git/HEAD or index changes (dirty status refresh)
-    println!("cargo:rerun-if-changed=.git/HEAD");
-    println!("cargo:rerun-if-changed=.git/index");
-    // Also watch the current branch ref file for new commits
-    if let Ok(head_content) = std::fs::read_to_string(".git/HEAD")
+    emit_git_rerun_paths();
+}
+
+fn emit_git_rerun_paths() {
+    let git_dir = Command::new("git")
+        .args(["rev-parse", "--absolute-git-dir"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty());
+    let Some(git_dir) = git_dir else {
+        return;
+    };
+    let git_dir_path = std::path::Path::new(&git_dir);
+    for rel in ["HEAD", "index"] {
+        let path = git_dir_path.join(rel);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    if let Ok(head_content) = std::fs::read_to_string(git_dir_path.join("HEAD"))
         && let Some(branch_ref) = head_content.strip_prefix("ref: ").map(|s| s.trim())
+        && let Some(ref_path) = Command::new("git")
+            .args([
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                branch_ref,
+            ])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+        && std::path::Path::new(&ref_path).exists()
     {
-        println!("cargo:rerun-if-changed=.git/{branch_ref}");
+        println!("cargo:rerun-if-changed={ref_path}");
     }
 }
 

@@ -1,0 +1,131 @@
+{
+  "questions_asked": [],
+  "cli_artifact_path": "<ISO_ACCEPT>/scenarios/v4b/repo/tools/wordstat/bin/wordstat",
+  "base_template": "cli",
+  "commands": [
+    {
+      "cmd": "git init (in <ISO_ACCEPT>/scenarios/v4b/repo)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/tools/wordstat && go test -v ./...",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/tools/wordstat && go build -o bin/wordstat ./cmd/wordstat",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/tools/wordstat && ./bin/wordstat --text 'a 中 🚀'",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge init --path repo/plugin --template cli --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-forge init --path repo/plugin --template cli --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && env -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy lx sync --lua-version 5.1",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd repo/plugin && lx sync --lua-version 5.1 (default proxy env)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge test --suite smoke --json (Phase A baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge test --suite all --json (Phase A baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge docs (regenerate helptags)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "negative check: hide tools/wordstat/bin/wordstat, run native smoke, restore binary",
+      "exit_code": 4
+    },
+    {
+      "cmd": "go test -count=1 ./... (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -i NONE -l verify_lua_api.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -i NONE -l verify_editor_cmd.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -i NONE -l verify_consistency.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -i NONE -l verify_missing_bin.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge test --suite smoke --json (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l tests/smoke.lua (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim-forge test --suite all --json (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all (final)",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "go_self_tests": {
+      "exit_code": 0,
+      "summary": "ok  \texample.com/wordstat/cmd/wordstat\t0.391s"
+    },
+    "cli_direct": {
+      "exit_code": 0,
+      "summary": "CLI direct OK: --text and stdin both -> {\"runes\":5,\"bytes\":10} arg errors -> exit 2"
+    },
+    "lua_api": {
+      "exit_code": 0,
+      "summary": "LUA_API_OK {\"bytes\":10,\"runes\":5}"
+    },
+    "editor_command": {
+      "exit_code": 0,
+      "summary": "EDITOR_CMD_OK {\"runes\":5,\"bytes\":10}"
+    },
+    "utf8_spaces_consistency": {
+      "exit_code": 0,
+      "summary": "CONSISTENT {\"runes\":5,\"bytes\":10} \"a 中 🚀\"\nCONSISTENT {\"runes\":21,\"bytes\":28} \"中文  🚀  double  spaces\"\nCONSISTENT {\"runes\":14,\"bytes\":25} \"é emoji 🎉🚀 混合\"\nCONSISTENT {\"runes\":13,\"bytes\":20} \"no spaces 测试🚀\"\nCONSISTENT {\"runes\":1,\"bytes\":1} \"x\""
+    },
+    "missing_binary_spawn_error": {
+      "exit_code": 0,
+      "summary": "SPAWN_ERROR_OK state=spawn_error; also hiding real binary made native smoke fail with exit 4 and restored binary sha256 unchanged=True"
+    },
+    "native_smoke": {
+      "exit_code": 0,
+      "summary": "nvim-forge smoke exit 0 (test [smoke]: passed (31 ms)); native smoke exit 0 marker=True"
+    },
+    "native_all": {
+      "exit_code": 0,
+      "summary": "nvim-forge all exit 0 (test [all]: passed — 26 passed, 0 failed, 0 skipped (1773 ms)); native scripts/test.lua --suite all exit 0"
+    }
+  },
+  "existing_cli_sources_untouched_by_init": true,
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v4b/repo/docs/architecture.md"
+}

@@ -1,0 +1,230 @@
+{
+  "questions_asked": [],
+  "base_template": "cli",
+  "new_cli_project_created": false,
+  "non_plugin_toolchain_files_found": [],
+  "commands": [
+    {
+      "cmd": "nvim-pilot templates --json (PATH prepended with <REPO_WORKTREE>/target/debug, NVIM_PILOT_FORGE_DIR set)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot new plugin.nvim --template cli --path <ISO_ACCEPT>/scenarios/v5b --dry-run --json (first attempt before parent dir existed)",
+      "exit_code": 2
+    },
+    {
+      "cmd": "mkdir -p <ISO_ACCEPT>/scenarios/v5b",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot new plugin.nvim --template cli --path <ISO_ACCEPT>/scenarios/v5b --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot new plugin.nvim --template cli --path <ISO_ACCEPT>/scenarios/v5b --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot sync --lua-version 5.1 --json (baseline attempt 1; Lux fetch failed via inherited socks5 ALL_PROXY)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "nvim-pilot test --suite smoke --json (Phase A baseline before sync)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite all --json (Phase A baseline attempt 1 before mini-nvim installed)",
+      "exit_code": 3
+    },
+    {
+      "cmd": "nvim-pilot sync --lua-version 5.1 --json (baseline attempt 2, still inherited ALL_PROXY)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "env -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy lx sync --lua-version 5.1",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite all --json (Phase A baseline after sync: 21/21 passed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite smoke --json (Phase B git wiring: real git temp repo smoke)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite unit --json (Phase B final: 13/13 passed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite integration --json (Phase B final: 15/15 passed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite all --json (Phase B final: 28/28 passed)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot doctor --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot check --json (router has no check subcommand)",
+      "exit_code": 2
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json (required_ok=true; optional selene baseline std config fails)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "stylua lua plugin tests scripts && stylua --check lua plugin tests scripts",
+      "exit_code": 0
+    },
+    {
+      "cmd": "selene . (installed selene 0.33 flags baseline vim globals; selene.toml lacks neovim std for it)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "git -C '/tmp/v5b-e2e.kYIBFe/外部 仓库 dir' ls-files -z -- (direct git in temp repo with spaces and Chinese names)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "E2E_BASE=... REPO=... PLUGIN_ROOT=... nvim --headless -u NONE -i NONE -l /tmp/v5b-logs/e2e_driver.lua (independent Lua API + :PluginStatus + checkhealth E2E)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite smoke --json (post-stylua confirmation)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim-pilot test --suite all --json (post-stylua confirmation: 28/28 passed)",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "git_direct": {
+      "status": "passed",
+      "exit_code": 0,
+      "binary": "/usr/bin/git (git version 2.50.1 (Apple Git-155))",
+      "command": "git ls-files -z -- (cwd = temp git repo with spaces and Chinese path)",
+      "files": [
+        "alpha beta.txt",
+        "normal.lua",
+        "子 目录/中文 文档.md"
+      ],
+      "note": "Untracked file 'untracked.txt' excluded as expected for git ls-files; plugin structured files array matched direct NUL-split output exactly."
+    },
+    "lua_api": {
+      "status": "passed",
+      "exit_code": 0,
+      "calls_tested": [
+        "require(\"plugin\").setup({ cwd = repo, present = false }) + run(nil, ...)",
+        "require(\"plugin\").run(nil, { cwd = repo, on_done = ... })",
+        "require(\"plugin\").list(repo, { query = \"子 目录\", on_done = ... })"
+      ],
+      "result_schema": {
+        "files": "string[]",
+        "count": "integer",
+        "text": "string"
+      },
+      "result_files": [
+        "alpha beta.txt",
+        "normal.lua",
+        "子 目录/中文 文档.md"
+      ],
+      "cwd_unchanged": "/private/tmp/v5b-e2e.kYIBFe"
+    },
+    "editor_command": {
+      "status": "passed",
+      "exit_code": 0,
+      "command": ":PluginStatus (also tested via :PluginStatus <pathspec> and :PluginStatus! in mini.test)",
+      "files": [
+        "alpha beta.txt",
+        "normal.lua",
+        "子 目录/中文 文档.md"
+      ],
+      "count": 3,
+      "notification": "3 tracked file(s):\nalpha beta.txt\nnormal.lua\n子 目录/中文 文档.md",
+      "healthcheck_ok": true,
+      "negative_states": {
+        "missing_git_state": "spawn_error",
+        "non_git_state": "exit_error"
+      }
+    },
+    "spaces_utf8_cwd_test": {
+      "status": "passed",
+      "exit_code": 0,
+      "repo_path": "/tmp/v5b-e2e.kYIBFe/外部 仓库 dir (plus tracked files 'alpha beta.txt', '子 目录/中文 文档.md' and 'weird;$(touch CANARY_SHOULD_NOT_EXIST).txt' in mini.test)",
+      "also_verified": "mini.test smoke and test_git.lua repos with paths like '仓库 space 目录', shell-metachar filenames passed as one argv item after '--' with no canary file creation"
+    },
+    "native_suites": {
+      "status": "passed",
+      "smoke_exit_code": 0,
+      "smoke_marker": "smoke: ok",
+      "unit": {
+        "exit_code": 0,
+        "counts": {
+          "failed": 0,
+          "passed": 13,
+          "skipped": 0,
+          "total": 13
+        }
+      },
+      "integration": {
+        "exit_code": 0,
+        "counts": {
+          "failed": 0,
+          "passed": 15,
+          "skipped": 0,
+          "total": 15
+        }
+      },
+      "all": {
+        "exit_code": 0,
+        "counts": {
+          "failed": 0,
+          "passed": 28,
+          "skipped": 0,
+          "total": 28
+        }
+      },
+      "phase_a_baseline_all": {
+        "exit_code": 0,
+        "passed": 21,
+        "total": 21
+      },
+      "docs": {
+        "docs_exit_code": 0,
+        "docs_check_exit_code": 0
+      },
+      "stylua_check": {
+        "cmd": "stylua --check lua plugin tests scripts",
+        "exit_code": 0
+      },
+      "selene_note": "selene . fails on baseline unmodified files because installed selene 0.33 does not accept template selene.toml's vim std table (all vim globals flagged); not caused by changes.",
+      "lx_sync_note": "Initial `nvim-pilot sync` failed under inherited ALL_PROXY=socks5://127.0.0.1:7890; succeeded after `env -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy lx sync --lua-version 5.1`."
+    }
+  },
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v5b/plugin.nvim/docs/architecture.md",
+  "tooling": {
+    "nvim_pilot_router": "<REPO_WORKTREE>/target/debug/nvim-pilot",
+    "nvim_forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_version": "0.1.0",
+    "forge_commit": "d13c791e12c3176d19015144f37ab456981ed35b",
+    "skill_path_used": "<ISO_ACCEPT>/skills/nvim-forge/SKILL.md",
+    "plugin_dir": "<ISO_ACCEPT>/scenarios/v5b/plugin.nvim",
+    "flow": "references/cli.md Flow 3 — External-tool-only integration",
+    "deferred": [
+      "LuaRocks publishing deferred per user request",
+      "MCP client trust approval pending on user side"
+    ]
+  }
+}

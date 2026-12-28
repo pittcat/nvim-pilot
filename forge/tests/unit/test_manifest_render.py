@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -54,6 +55,7 @@ def test_list_templates_has_basic_manifest_contract() -> None:
         ".agents/rules/dependencies.md",
         ".agents/rules/testing.md",
         ".agents/rules/debugging.md",
+        ".agents/rules/composition.md",
     }
     assert rules <= outputs
     assert set(public["rules"]) == rules
@@ -560,3 +562,34 @@ def test_bundled_skill_docs_cover_interactive_guidance() -> None:
         assert needle in templates_doc, needle
     for forbidden in ("agent-tty", "AGENT_TTY_HOME", "result.ok", "result.timedOut", "Chromium"):
         assert forbidden not in templates_doc, forbidden
+
+
+@pytest.mark.parametrize("template_id", TEMPLATE_IDS)
+def test_all_rendered_lua_files_pass_real_nvim_syntax_check(template_id: str) -> None:
+    import shutil
+    import tempfile
+
+    nvim_path = shutil.which("nvim")
+    if not nvim_path:
+        pytest.skip("real nvim not available")
+    from pathlib import Path
+
+    from nvim_forge.adapters import CommandRunner
+    from nvim_forge.adapters.neovim import NeovimAdapter
+
+    adapter = NeovimAdapter(nvim_path, runner=CommandRunner(), env=dict(os.environ))
+    variants = [None, "managed"] if template_id == "basic" else [None]
+    for variant in variants:
+        rendered = render_project(
+            load_template(template_id), normalize_names("syntax-gate.nvim"), variant=variant
+        )
+        with tempfile.TemporaryDirectory() as td:
+            paths = []
+            for item in rendered.files:
+                if item.path.endswith(".lua"):
+                    dest = Path(td) / item.path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(item.content, encoding="utf-8")
+                    paths.append(dest)
+            result = adapter.check_lua_syntax(paths)
+            assert result.ok, (template_id, variant, result.stderr)

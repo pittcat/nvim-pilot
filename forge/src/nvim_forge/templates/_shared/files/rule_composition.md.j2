@@ -1,0 +1,172 @@
+# Capability composition and multi-component rules — {{ project_name }}
+
+These rules govern how this project grows beyond its generated starting
+point (template `{{ template_id }}`) without losing its native tests,
+dependency boundaries or safety guarantees. Everything here works with the
+project's own files and commands; no global skill or MCP client is required.
+
+Read together with `.agents/rules/architecture.md`, `.agents/rules/dependencies.md`
+and `.agents/rules/testing.md`. Component decisions and contracts are recorded
+once in `docs/architecture.md` (or an existing project architecture document
+linked from there); link to that record instead of copying tech choices into
+several rule files.
+
+## 1. One base project, explicit increments
+
+- Template `{{ template_id }}` is the starting point recorded in project
+  metadata. Adding a capability (CLI invocation, panel, service client, pure
+  computation core) does not change the project's template ID and never
+  requires running `init` with another template into this directory.
+- Never concatenate full file trees from two templates or run two different
+  templates' generators into the same path. When you need a module, test or
+  rule pattern from another template, render a throwaway reference project in
+  a temporary directory (`nvim-forge new ref-<name> --template <t> --no-mcp`)
+  and merge only the specific files you need. Never copy `.git`, `.mcp.json`,
+  `.codex/config.toml` or client skill/trust directories from a reference.
+- `nvim-forge init` previews and fills missing files only. Before applying to
+  an existing directory, inspect `--dry-run --json` (`conflicts`, `preserved`,
+  `migration_differences`) and stop on non-empty `conflicts` without writing.
+- Distinguish the repository root from the plugin project root. When a CLI,
+  server or compute crate lives beside the plugin in one repository, keep
+  root-level build files, lockfiles and README intact and place plugin files
+  in their own subdirectory. Never create a nested `.git` inside an existing
+  repository.
+
+## 2. Component boundaries and contracts
+
+- Record every component in `docs/architecture.md`: responsibility, directory
+  and entry point, language/toolchain, callers, input/output contract, error
+  states, startup and working directory, exit/cancellation semantics, build
+  command, verify command, process/resource owner, and whether the decision
+  is confirmed, inferred, a candidate, deferred or just a reference example.
+- A repository may mix languages and external, in-repo and pre-installed
+  dependencies. Do not infer the whole repository's stack from one lockfile or
+  one manifest file, and do not maintain a language whitelist.
+- Pure Lua modules that promise no `vim` global must stay free of `vim` and
+  Neovim-only `require` calls and stay Lua 5.1/LuaJIT compatible. If a native
+  (C/Rust) extension or Neovim-only module breaks that promise, update
+  `lux.toml`, docs, build steps and pure-Lua tests together rather than
+  leaving stale compatibility claims.
+
+{% if template_id == "library" -%}
+### Pure library boundary (this starting template)
+
+- `lua/{{ namespace }}/` is pure Lua: it has no plugin entry under `plugin/`,
+  no user commands, no autocmds and no `vim` dependency.
+- When editor behavior is needed, add a separate adapter (in the calling
+  plugin or in a clearly separated adapter module outside the pure contract)
+  and test the pure module independently with `tests/pure_lua_spec.lua`.
+{% else -%}
+### Plugin entry and configuration (this starting template)
+
+- Public API and state live in `lua/{{ namespace }}/init.lua`, option defaults
+  and validation in `lua/{{ namespace }}/config.lua` (where present), and the
+  lightweight editor entry in `plugin/{{ namespace }}.lua`.
+- Merge new capabilities into that single `setup(opts)` config validation and
+  public entry. Repeated `setup()` with equal or partial options must not
+  duplicate user commands, autocmds, keymaps or listeners; failed validation
+  leaves the previous working configuration intact.
+{% if template_id == "basic" -%}
+- Only `basic` supports `--managed` (Cockpit). If `nvim-pilot.toml` exists,
+  keep its `modules` whitelist and entry aligned with modules you edit and
+  still run ordinary native regression before delivery.
+{%- endif %}
+{% endif %}
+
+## 3. Template-specific starting constraints
+
+{% if template_id == "cli" -%}
+- The default runner is a one-shot external command via `vim.system` argv with
+  a replaceable `parse(stdout, stderr)` adapter and timeout/cancel cleanup.
+- Point `executable` at the real built artifact for this project (for example
+  an explicit absolute path resolved from project configuration). A missing
+  real binary is a `spawn_error` to report — never silently fall back to
+  `scripts/mock_cli.lua` or to a different same-name program on `PATH`.
+- `scripts/mock_cli.lua` is a controllable stand-in for fault and unit tests
+  only. Passing demo smoke tests with the mock does not prove the real CLI works.
+{%- elif template_id == "rpc" -%}
+- Default protocol is JSON-RPC 2.0 over stdio with `Content-Length` framing
+  (`lua/{{ namespace }}/framing.lua`). If the target service does not speak
+  JSON-RPC with that framing, define its real framing/transport module and
+  tests instead of forcing messages through incompatible framing tests.
+- Record who owns the server process. Reuse an already-running external
+  service without killing it on teardown; only spawn and reap a child server
+  you own, and cover reconnect/restart behavior explicitly.
+{%- elif template_id == "tui" -%}
+- Panel UI depends on pinned Git `morph-nvim` v0.2.4; distribution stays
+  Git-only (`luarocks_publishable` false, install verification skipped as not
+  applicable). If the user explicitly excludes morph.nvim or a floating-panel
+  UI, remove that dependency and panel code before running `lx sync` and tests,
+  and record the replacement UI approach in `docs/architecture.md`.
+- Opening/closing the panel must restore prior window focus and cursor, and
+  late asynchronous callbacks must not mutate a closed or newer panel.
+{%- elif template_id == "agent" -%}
+- Streaming session state, cancellation and transport live behind a replaceable
+  transport boundary. Tag session state with a session/generation identity so
+  late chunks or duplicate end events from cancelled session A cannot write
+  into a newly started session B.
+- Local fixtures and mock CLIs are reference stand-ins. Real backends may need
+  credentials or network access: keep secrets out of repo files, docs, error
+  summaries and test fixtures, and make missing credentials an explicit
+  environment limitation rather than a silent mock fallback.
+{%- elif template_id == "basic" -%}
+- Default deliverables are `setup`, one command (`:{{ command_name }}`), status
+  snapshot and checkhealth. Adding a CLI backend, service client or pure
+  computation module extends this module rather than creating parallel
+  top-level setup entry points.
+{%- elif template_id == "library" -%}
+- Deterministic functions validate inputs and never mutate caller tables.
+  Multi-round processing must not retain released large inputs indefinitely;
+  keep optional GC/weak-table checks in tests when caching is introduced.
+{%- endif %}
+
+## 4. Real processes, arguments and ownership
+
+- Pass external arguments as an explicit argv list (for example
+  `vim.system({ exe, arg1, arg2 }, { cwd = cwd, text = true }, on_exit)`), never
+  by concatenating a shell command string. Always set the working directory
+  explicitly when the component depends on repository-relative paths.
+- Resolve and record the actual artifact entry and build/version identity used
+  in verification. Before claiming integration works, run the built component
+  directly with the same input (including spaces and multi-byte UTF-8) and
+  compare with the plugin API and editor command result.
+- Track process ownership: only signal, cancel or reap child processes spawned
+  and confirmed by this plugin/session. Pre-existing services and user-managed
+  processes are never killed by `teardown()` or test cleanup. Timeout and
+  manual cancel lock the first reason before escalating SIGTERM to bounded
+  SIGKILL on the owned handle, and reaping happens via exit callbacks.
+
+## 5. Verification layers and optional Chaos
+
+Verify and report three separate layers in `docs/architecture.md` and test output:
+
+1. **Component self-tests** in each component's own toolchain (for example
+   `cargo test`, `go test` or pure Lua `lua tests/pure_lua_spec.lua`, plus this
+   plugin's native smoke and mini.test suites via `scripts/test.lua`).
+2. **Cross-component contract tests** against the real built binary or real
+   protocol endpoint (not only mocks): check argument boundaries, working
+   directory, output parsing, non-zero exit, missing binary and cancellation.
+   Tests that assert real integration must fail when the target binary is
+   removed or replaced by an incompatible older artifact.
+3. **User-visible behavior**: editor command output, buffer/screen content,
+   focus/cursor restoration and state transitions observed after actions.
+
+Normal generation, `lx sync` and `scripts/test.lua` never start long Chaos
+exploration implicitly. When capability-level robustness exploration is
+authorized, use the upstream `nvim-chaos-test` skill if installed (reusing its
+seven layers: UI, interaction, state, protocol, lifecycle, resources,
+environment) or follow the project native test/scenario rules directly. Add
+cross-boundary assertions for stale responses overwriting newer state, focus
+loss on close, session cross-contamination and leftover child processes or
+timers after exit. Anything not observed or blocked by a missing tool is
+reported as unverified/blocked, never counted as passed.
+
+## 6. Safe reruns and handoff
+
+- Before re-running a multi-step adaptation, re-read the current worktree
+  (`git status`, target files, `docs/architecture.md` and `lux.toml`). Earlier
+  Agent edits are outside Forge's dry-run and transaction rollback.
+- Keep changes idempotent: merge into existing config keys, module files,
+  `lux.toml` dependencies and test files rather than appending duplicate
+  entries or creating parallel files on every run. Preserve user edits and
+  existing README/architecture content; record what remains to be resumed.

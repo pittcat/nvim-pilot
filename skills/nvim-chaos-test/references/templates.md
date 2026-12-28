@@ -47,6 +47,41 @@ network, accounts or external tools.
    installed by nvim-pilot. Never copy the global `nvim-forge` skill into a
    generated project.
 
+## Multi-component and adapted projects
+
+Forge records one base template in .nvim-forge.json and `chaos.json`'s template
+field. When a project has been adapted to combine capabilities (CLI + panel,
+pure library + command adapter, RPC/agent service + UI, or an external tool
+wrapper without a new CLI):
+
+1. Keep `template` in `chaos.json` equal to the base template ID and keep
+   existing matrix cells' scenario IDs stable. Never run a second template's
+   `init` or rewrite template metadata to claim another template's default
+   scenarios exist on disk.
+2. Select variants from `capabilities.md` — several capability rows plus its
+   `Multi-component and cross-boundary capabilities` section. Use
+   `seven-layers.md`'s per-template matrix for matching archetypes and its
+   `Composed and multi-component projects` section for cross-boundary layers.
+   Report per-component/capability and cross-boundary seven-layer summaries
+   alongside the base template matrix, each with its own applicable,
+   verified, failed, undetermined and `not_applicable` counts.
+3. Ground assertions in the project's own component contracts
+   (.agents/rules/composition.md and ./docs/architecture.md): real built
+   artifact path (not PATH decoy and not a mock stand-in), cwd and argv
+   contract, excluded dependencies/protocols and process ownership. An
+   exclusion requested by the user (e.g. morph.nvim removed or non-JSON-RPC
+   protocol) means tests built for the excluded implementation are
+   `not_applicable` with the exclusion recorded as basis — or replaced by
+   tests of the actual chosen implementation. Do not count an unrun required
+   real-integration test as `not_applicable` just to pass.
+4. Stand-ins under `scripts/` or `tests/support/` still serve fault tests.
+   Add cross-boundary regressions as native `tests/{unit,integration,ui}/test_*.lua`
+   files run by `scripts/test.lua` or `nvim-pilot test --suite all --json`;
+   never add Chaos exploration to default smoke runs. Without MCP or this
+   skill's automation, native mini.test cases plus manual isolated scenarios
+   still execute the same falsifiable checks and report unobserved items as
+   unverified.
+
 ## Template-specific pitfalls
 
 - **basic:** validate before mutating config; `status()` must return a deep

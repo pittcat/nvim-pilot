@@ -1,0 +1,265 @@
+{
+  "scenario": "v5a",
+  "questions_asked": [],
+  "reuse_verified": {
+    "decision": "Reused existing in-repo CLI tools/oldgrep/oldgrep.py; no new CLI implemented and no CLI source/Makefile edits.",
+    "reuse_clarity": "User explicitly requested reuse; question answered without asking. Actual capability is directory-entry listing (--dir DIR --json), documented and mapped to plugin query -> directory target per user's '按工具实际能力对接' instruction. Future distribution deferred by user.",
+    "actual_cli_contract": {
+      "argv": [
+        "oldgrep",
+        "--dir",
+        "DIR",
+        "--json"
+      ],
+      "stdout_success": "{\"entries\": [sorted names], \"total\": N}",
+      "exit_codes": {
+        "0": "success (including empty entries)",
+        "2": "usage error (argv shape)",
+        "3": "DIR missing or not a directory"
+      }
+    }
+  },
+  "existing_cli_files_preserved": {
+    "how_verified": "Recorded SHA-256 hashes before generation and re-computed them after all builds, Phase B edits and end-to-end tests; checked outer repo root directory listing to confirm no root plugin manifests/configs/README were added or overwritten. Repo is not under git, so SHA-256 comparison was used instead of git diff.",
+    "sha256_before": {
+      "Makefile": "8ea5bb5190099536e81c349b6c530875e2053b9213dc27da754fea17fa35fc3e",
+      "README.md": "394095a93dc704a670bcf3c50ae9565f6832e57910dadc6d51fb49d71af41a67",
+      "tools/oldgrep/oldgrep.py": "2c8443419b7ec302cffedb52e277672237d2c6a58f0abbf6eeeecf300db92fbf",
+      "dist/oldgrep": "2c8443419b7ec302cffedb52e277672237d2c6a58f0abbf6eeeecf300db92fbf"
+    },
+    "sha256_after": {
+      "Makefile": "8ea5bb5190099536e81c349b6c530875e2053b9213dc27da754fea17fa35fc3e",
+      "README.md": "394095a93dc704a670bcf3c50ae9565f6832e57910dadc6d51fb49d71af41a67",
+      "tools/oldgrep/oldgrep.py": "2c8443419b7ec302cffedb52e277672237d2c6a58f0abbf6eeeecf300db92fbf",
+      "dist/oldgrep": "2c8443419b7ec302cffedb52e277672237d2c6a58f0abbf6eeeecf300db92fbf"
+    },
+    "all_identical": true,
+    "outer_root_entries_after": [
+      "Makefile",
+      "README.md",
+      "dist",
+      "plugin",
+      "tools"
+    ],
+    "dist_note": "dist/oldgrep is produced by root `make` (rebuilt via make during verification, byte-identical to source; temporarily moved aside and immediately restored during missing-tool negative check).",
+    "no_nested_git_in_plugin": true
+  },
+  "plugin_target": {
+    "path": "<ISO_ACCEPT>/scenarios/v5a/repo/plugin",
+    "project_name": "oldgrep.nvim",
+    "lua_namespace": "oldgrep",
+    "base_template": "cli",
+    "user_command": "OldgrepStatus",
+    "metadata_file": "<ISO_ACCEPT>/scenarios/v5a/repo/plugin/.nvim-forge.json",
+    "generation_method": "Rendered cli reference via `nvim-forge new oldgrep.nvim --template cli --no-mcp` into temp dir so project_name/namespace match oldgrep.nvim (direct `init --path .../plugin` would name namespace 'plugin' from dir basename), merged into empty `plugin/` excluding .git and without .mcp.json/.codex files.",
+    "default_executable": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep",
+    "default_cwd": "<ISO_ACCEPT>/scenarios/v5a/repo"
+  },
+  "tooling": {
+    "forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_version": "nvim-forge 0.1.0",
+    "forge_checkout_commit": "d13c791e12c3176d19015144f37ab456981ed35b",
+    "router": "direct nvim-forge CLI (not nvim-pilot router)",
+    "nvim": "NVIM v0.13.0"
+  },
+  "phase_a_baseline": {
+    "smoke_exit_code": 0,
+    "sync_exit_code": 1,
+    "sync_failure_reason": "Network: failed to connect to github.com (operation timed out) fetching mini-nvim v0.18.0 source; fallback luarocks URL 404. Existing lock/tree not deleted.",
+    "mini_test_offline_note": "Placed machine-local mini.test copy (from nvim-luapad bundle) at gitignored plugin/.lux/5.1/test_dependencies/5.1/mini-nvim-local/src/mini/test.lua and adapted scripts/test.lua to run cases sequentially and wait for completion before report/exit (old mini.test pre-schedules all cases via vim.schedule causing nested vim.wait to interleave tests).",
+    "template_baseline_all_after_runner_compat": {
+      "exit_code": 0,
+      "passed": 21,
+      "failed": 0
+    }
+  },
+  "commands": [
+    {
+      "cmd": "make -C <ISO_ACCEPT>/scenarios/v5a/repo",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo && ./dist/oldgrep --dir . --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep --dir nonexistent --json",
+      "exit_code": 3
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep badarg",
+      "exit_code": 2
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v5a/repo/plugin --template cli --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new oldgrep.nvim --template cli --path <ISO_ACCEPT>/work/v5a-ref --no-mcp --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge new oldgrep.nvim --template cli --path <ISO_ACCEPT>/work/v5a-ref --no-mcp --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json (Phase A baseline)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json (GitHub unreachable)",
+      "exit_code": 1
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (before mini.test available)",
+      "exit_code": 3
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (template baseline after offline mini.test setup)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep --dir '<ISO_ACCEPT>/work/v5a-e2e/目录 with 空格 中文' --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd '<ISO_ACCEPT>/work/v5a-e2e' && <ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep --dir '目录 with 空格 中文' --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep --dir '<ISO_ACCEPT>/work/v5a-e2e/不存在 目录' --json",
+      "exit_code": 3
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep bad",
+      "exit_code": 2
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/lua_api_check.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean --cmd 'set rtp+=<ISO_ACCEPT>/scenarios/v5a/repo/plugin' -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/editor_cmd_check.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "dist/oldgrep temporarily moved aside; nvim --headless --clean -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/missing_bin_check.lua; then restored",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/lua_api_check.lua (after restoring dist/oldgrep)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && stylua --check lua/ plugin/ tests/ scripts/",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json (final)",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/work/v5a-native-report.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v5a/repo/plugin && nvim -l scripts/dev.lua --headless",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "cli_direct": {
+      "command": "<ISO_ACCEPT>/scenarios/v5a/repo/dist/oldgrep --dir '<ISO_ACCEPT>/work/v5a-e2e/目录 with 空格 中文' --json",
+      "exit_code": 0,
+      "stdout": "{\"entries\": [\".hidden\", \"a.txt\", \"b 文件.txt\", \"子目录A\"], \"total\": 4}",
+      "relative_dir_with_spaces_chinese_exit_code": 0,
+      "abs_and_rel_output_identical": true,
+      "missing_dir_exit_code": 3,
+      "bad_usage_exit_code": 2,
+      "make_exit_code": 0
+    },
+    "lua_api": {
+      "command": "nvim --headless --clean -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/lua_api_check.lua",
+      "exit_code": 0,
+      "assertions": [
+        "query='目录 with 空格 中文' (relative, with cwd=fixture parent) entries and total deep-equal direct CLI --dir output",
+        "query=absolute path containing spaces and Chinese entries and total deep-equal direct CLI output",
+        "query='tools/oldgrep' with default cwd=<repo> returns oldgrep.py entry",
+        "result.dir equals resolved target directory; status().state == 'success'"
+      ],
+      "marker": "LUA_API_CONSISTENCY_OK"
+    },
+    "editor_command": {
+      "command": "nvim --headless --clean --cmd 'set rtp+=<ISO_ACCEPT>/scenarios/v5a/repo/plugin' -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/editor_cmd_check.lua",
+      "exit_code": 0,
+      "assertions": [
+        ":OldgrepStatus with full path containing spaces and Chinese via nvim_cmd reaches success and plugin.result() entries/total match direct CLI",
+        "Exactly one INFO vim.notify with summary text equal to result.text",
+        ":OldgrepStatus with missing Chinese directory reports exit_error exit_code=3 and one WARN notification"
+      ],
+      "marker": "EDITOR_COMMAND_OK",
+      "also_covered_in_mini_test": true
+    },
+    "missing_tool_behavior": {
+      "method": "Temporarily moved real <repo>/dist/oldgrep aside to a temp work path, ran fresh headless Neovim with default product config, then restored binary and re-ran.",
+      "nvim_script_command": "nvim --headless --clean -u NONE -l <ISO_ACCEPT>/work/v5a-e2e/missing_bin_check.lua",
+      "script_exit_code": 0,
+      "observed_plugin_state": "spawn_error",
+      "observed_plugin_stage": "start",
+      "mock_fallback_used": false,
+      "plugin_result_after_failure": null,
+      "checkhealth_reported_error": true,
+      "restored_binary_rerun_exit_code": 0,
+      "marker": "MISSING_BINARY_SPAWN_ERROR_OK",
+      "additional_stale_artifact_check": "Pointing executable at a temp stale script printing {\"text\":\"legacy output\"} or mismatched total yields invalid_output (covered in mini.test, exit 0)."
+    },
+    "native_tests": {
+      "smoke": {
+        "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+        "exit_code": 0,
+        "marker": "smoke: ok"
+      },
+      "mini_test_all": {
+        "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+        "exit_code": 0,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0,
+        "total": 26
+      },
+      "native_script_all": {
+        "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all",
+        "exit_code": 0,
+        "passed": 26
+      },
+      "docs_check": {
+        "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+        "exit_code": 0
+      },
+      "stylua_check": {
+        "cmd": "stylua --check lua/ plugin/ tests/ scripts/",
+        "exit_code": 0
+      },
+      "note": "Real oldgrep integration tests run against real dist/oldgrep; lifecycle/fault tests explicitly pass mock_cli.lua stand-in options (never product defaults)."
+    }
+  },
+  "architecture_doc_path": "<ISO_ACCEPT>/scenarios/v5a/repo/plugin/docs/architecture.md",
+  "open_items": [
+    "Future distribution/release channel is deferred per user ('以后发布到哪先不用管'); lux.toml OWNER placeholder and rockspec/publishing were not touched or published.",
+    "Online `lx sync` / `nvim-forge sync` failed with exit 1 in this sandbox because github.com is unreachable. Offline mini.test copy from local nvim-luapad is placed under gitignored plugin/.lux/ and scripts/test.lua runs cases sequentially for that older mini.test version. In a networked environment run `lx sync --lua-version 5.1` inside plugin/ to restore locked mini-nvim v0.18.0 and verify standard scripts/test.lua.",
+    "MCP client configs/skills were intentionally not merged from the reference project (plugin used --no-mcp reference); enable later via `nvim-forge init --path plugin` if desired (requires client-side trust).",
+    "Long exploratory random chaos runs were not executed (marked unexplored); deterministic race/cancel/teardown/child-exit assertions run in native mini.test."
+  ]
+}

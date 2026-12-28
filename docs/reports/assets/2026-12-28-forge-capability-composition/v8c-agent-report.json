@@ -1,0 +1,415 @@
+{
+  "scenario": "v8c",
+  "project_root": "<ISO_ACCEPT>/scenarios/v8c/demo.nvim",
+  "questions_asked": [],
+  "questions_asked_note": "No blocking questions. User already fixed target path, Python stdlib server language, stdio JSON-RPC framing, service location service/server.py, chat methods and cleanup/cancellation semantics; non-interactive delegated run (auto permission mode).",
+  "base_template": "rpc",
+  "base_template_justification": "User transport is JSON-RPC 2.0 over stdio with strict Content-Length framing, matching rpc template's framing.lua/client.lua exactly (framing.lua kept unchanged, client extended in place). Choosing rpc avoids agent template's local fixture/mock transport and duplicate demo session entry points. Only session state/generation-guard and native panel patterns from agent archetype were adapted in place (session.lua, ui.lua) with one public setup/open entry and one command (:DemoChat); .nvim-forge.json template remains 'rpc'.",
+  "service_script": "<ISO_ACCEPT>/scenarios/v8c/demo.nvim/service/server.py",
+  "service_script_sha256": "3c59a5150ec08b27eda90f182d53f76ea5830a86b73d76d2bb8a66fba347e6e9",
+  "service_framing_and_schema": "Content-Length: <utf8 byte length>\\r\\n\\r\\n<JSON>. ping -> {pong:true}; chat.send {session_id,text,generation?,delay_ms?,chunk_delay_ms?,parts?,ignore_cancel?} -> chat.chunk notifications {session_id,request_id,generation,seq,text} + result {session_id,request_id,generation,text,chunks,pid}; $/cancelRequest {id} cancels normal jobs with -32800 (ignore_cancel=true continues to emit late frames for fault tests); shutdown->null then exit exits 0; stdin EOF exits 0.",
+  "tooling": {
+    "forge_cli": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge",
+    "forge_cli_version": "nvim-forge 0.1.0",
+    "nvim_router_binary_on_path_for_env": "<REPO_WORKTREE>/target/debug/nvim-pilot",
+    "used_router_or_cli": "nvim-forge CLI (plus native lx and nvim commands directly per prompt)",
+    "python_runtime": "python3 (Homebrew /usr/bin/env python3 resolved via vim.fn.exepath)",
+    "neovim_version": "NVIM v0.13.0",
+    "mcp": "Default Forge MCP configs (.mcp.json, .codex/config.toml) and project skills were generated (init/new default without --no-mcp). Client-side MCP trust approval was not requested or needed; all verification used native lx/nvim scripts and Forge CLI."
+  },
+  "commands": [
+    {
+      "cmd": "lx sync --lua-version 5.1",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v8c/evidence/native-all-final.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge dev --headless",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 <ISO_ACCEPT>/scenarios/v8c/evidence/server_direct_test.py",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v8c/evidence/collect_evidence.lua <ISO_ACCEPT>/scenarios/v8c/evidence/scenario-evidence.json",
+      "exit_code": 0
+    }
+  ],
+  "commands_detail_file": "<ISO_ACCEPT>/scenarios/v8c/evidence/canonical-commands.json",
+  "verification": {
+    "server_direct_test": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "command": "python3 <ISO_ACCEPT>/scenarios/v8c/evidence/server_direct_test.py",
+      "script": "<ISO_ACCEPT>/scenarios/v8c/evidence/server_direct_test.py",
+      "service_sha256": "3c59a5150ec08b27eda90f182d53f76ea5830a86b73d76d2bb8a66fba347e6e9",
+      "evidence": {
+        "ok": true,
+        "pipeline_ping": true,
+        "utf8_chunk_count": 4,
+        "utf8_reply": "reply:hello 中文 🚀",
+        "b_finish_s": 0.013,
+        "a_late_finish_s": 0.213,
+        "a_late_chunks": [
+          "A1",
+          "A2"
+        ],
+        "normal_cancel_error_code": -32800,
+        "exit_code": 0
+      },
+      "bare_stdin_eof_exit_code_0": true,
+      "evidence_detail": "Standalone Python stdlib driver spoke raw Content-Length: N\\r\\n\\r\\n frames without Neovim: 2 pipelined ping frames in one write returned {pong: true} twice; UTF-8 chat.send streamed 4 ordered chunks concatenating to 'reply:hello 中文 🚀' with result.pid == server PID; A(ignore_cancel, delay 220ms) cancelled then B(delay 10ms) finished in 0.013s before A's late chunks and A result at 0.213s; normal cancellable job returned JSON-RPC error -32800; shutdown+exit exited 0 and bare stdin EOF exited 0."
+    },
+    "smoke": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "marker": "smoke: ok",
+      "forge_smoke_command": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "forge_smoke_exit_code": 0,
+      "evidence": "stdout contained explicit 'smoke: ok'; smoke performs Content-Length roundtrip plus real python service/server.py ping (pong==true), then closes client and verifies child PID gone via uv.kill(pid,0)==nil and pending/timers == 0. Forge smoke message: test [smoke]: passed (55 ms)"
+    },
+    "all": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "command": "nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all --report <ISO_ACCEPT>/scenarios/v8c/evidence/native-all-final.json",
+      "total": 37,
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "counts": {
+        "failed": 0,
+        "passed": 37,
+        "skipped": 0,
+        "total": 37
+      },
+      "forge_test_command": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "forge_test_exit_code": 0,
+      "evidence": "mini.test report native-all-final.json counts = {\"failed\": 0, \"passed\": 37, \"skipped\": 0, \"total\": 37}; Forge test message: test [all]: passed — 37 passed, 0 failed, 0 skipped (2770 ms). Breakdown: 7 real-Python integration cases (test_service_chat.lua), 5 real-key panel UI cases (test_panel.lua), 7 low-level mock stdio client cases (test_stdio_server.lua stand-in) and 18 unit cases (framing, client, session guard)."
+    },
+    "stale_session_isolation": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "b_contains_no_a_text": true,
+          "pending_after_all_late_traffic": 0,
+          "timers_after_all_late_traffic": 0,
+          "server_pid_while_running": 28369,
+          "server_pid_gone_after_close": true,
+          "pending_immediately_after_cancel": 0,
+          "timers_immediately_after_cancel": 0,
+          "b_reply": "B_RESULT_ONLY",
+          "a_request_id": 1,
+          "a_session_id_cancelled": true,
+          "b_session_id_differs_from_a": true,
+          "cancel_returned": true,
+          "a_late_frames_arrived_after_cancel": true,
+          "client_late_response_ids": [
+            1
+          ],
+          "dropped_a_chunk_texts": [
+            "A_LATE_1|",
+            "A_LATE_2|",
+            "A_LATE_3"
+          ]
+        },
+        "mini_test_cases": [
+          "tests/integration/test_service_chat.lua :: cancel A then immediate B: real A late chunks and response arrive on wire and are dropped",
+          "tests/integration/test_panel.lua :: panel cancel key c and UI buffer never show cancelled session A late chunks or responses",
+          "tests/unit/test_session_guard.lua :: session generation and session_id guards reject A chunks and callbacks after B starts"
+        ],
+        "explanation": "Real server A (delay_ms 260-280, ignore_cancel=true) was cancelled after 50-60ms, then B started immediately with its own session_id and bumped generation. B completed first with exact reply 'B_RESULT_ONLY' / 'B_PANEL_CLEAN_ONLY'. All 3 of A's late chunk notifications subsequently crossed the real stdio pipe and hit session manager (recorded with applied=false, chunks_dropped>=3) and A's final response frame arrived with cancelled request id 1 recorded in client:late_responses(). B model text and panel buffer lines contained zero A text. Server transport stayed alive across session cancel as documented; close then reaped server PID at OS level."
+      }
+    },
+    "service_exit_pending_converge": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "timers_before_kill": 1,
+          "old_server_pid": 28406,
+          "converged_within_1500ms": true,
+          "converge_elapsed_ms": 1,
+          "error_code": -32000,
+          "error_message": "transport exited (code=0, signal=9)",
+          "pending_after_converge": 0,
+          "timers_after_converge": 0,
+          "restart_session_and_request_ids": [
+            "s-2-2-28368",
+            1
+          ],
+          "restart_completed": true,
+          "new_server_pid": 28443,
+          "result_pid_matches_new_pid": true,
+          "restart_reply": "restart-ok",
+          "restart_ping_pong_ok": true,
+          "new_pid_gone_after_close": true,
+          "old_pid_gone": true,
+          "pending_before_kill": 1
+        },
+        "mini_test_cases": [
+          "tests/integration/test_service_chat.lua :: owned service SIGKILL mid-request fails pending to terminal state and next request restarts",
+          "tests/integration/test_panel.lua :: panel shows service exit error and restart completes new chat"
+        ],
+        "explanation": "With a slow chat.send in flight (server delay 4000ms, client timeout 5000ms, pending=1, timers=1), the real owned Python server PID 28406 was killed with OS SIGKILL (signal 9). Session converged to state='failed' and client pending/timers dropped to 0 (converged_within_1500ms=True; error_code=-32000, message='transport exited (code=0, signal=9)'). Convergence is driven by child exit callback, not timeout. Panel buffer rendered the 'transport exited' error line. Also timeout (-32001) and normal cancel paths verified to leave pending=0 and timers=0."
+      }
+    },
+    "service_restart_request_ok": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "timers_before_kill": 1,
+          "old_server_pid": 28406,
+          "converged_within_1500ms": true,
+          "converge_elapsed_ms": 1,
+          "error_code": -32000,
+          "error_message": "transport exited (code=0, signal=9)",
+          "pending_after_converge": 0,
+          "timers_after_converge": 0,
+          "restart_session_and_request_ids": [
+            "s-2-2-28368",
+            1
+          ],
+          "restart_completed": true,
+          "new_server_pid": 28443,
+          "result_pid_matches_new_pid": true,
+          "restart_reply": "restart-ok",
+          "restart_ping_pong_ok": true,
+          "new_pid_gone_after_close": true,
+          "old_pid_gone": true,
+          "pending_before_kill": 1
+        },
+        "explanation": "Immediately after crash without manual client recreation, next send spawned exactly one new server PID 28443 (old 28406, different=True). Request completed=True with reply='restart-ok', result.pid=28443 matching manager PID (True), fresh ping pong=True, and second follow-up request reused the same client/connection without spawning extra children (verified in mini.test). New server PID also confirmed exited at OS level after close."
+      }
+    },
+    "focus_close_reopen": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "panel_augroup_exists_after_close": false,
+          "reopen_reply": "REOPEN_REPLY_OK",
+          "pending_after_close": 0,
+          "cursor_before": [
+            2,
+            5
+          ],
+          "panel_win": 1003,
+          "window_restored_on_q_close": true,
+          "source_win": 1000,
+          "cursor_after_close": [
+            2,
+            5
+          ],
+          "source_line_after_real_typing": "sourcREALMARKe sentinel 中文",
+          "reopen_state": "idle",
+          "reopened_server_pid_gone_after_close": true,
+          "focus_restored_after_second_close": true,
+          "demo_command_completion": [
+            "DemoChat"
+          ],
+          "timers_after_close": 0,
+          "lifecycle_autocmd_counts_per_cycle": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "mini_test_cases": [
+          "tests/integration/test_panel.lua :: close via real q key restores focus and cursor and typed keys land only in source buffer",
+          "tests/integration/test_panel.lua :: reopen panel starts fresh session and closes owned child on close and WinClosed",
+          "tests/integration/test_panel.lua :: panel shows service exit error and restart completes new chat"
+        ],
+        "explanation": "With two normal windows and cursor at {2,5} (and {2,4} in mini.test) in source buffer, opened panel via real user command ':DemoChat' (moves focus to float). Real nvim_feedkeys('q') closed panel, restored exact source window/buffer and exact cursor [2,5], and subsequent real insert-mode typing with <Esc> landed only in source buffer (other window buffer unchanged). Reopen produced clean 'idle' state with empty reply and next send completed with 'REOPEN_REPLY_OK'. Closing via WinClosed (simulated :close) also cleaned child and restored focus/cursor."
+      }
+    },
+    "no_duplicate_registration": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "demo_command_completion": [
+            "DemoChat"
+          ],
+          "lifecycle_autocmd_counts_per_cycle": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "panel_augroup_exists_after_close": false
+        },
+        "mini_test_cases": [
+          "tests/integration/test_panel.lua :: repeated setup and open-close cycles create no duplicate commands autocmds or keymaps"
+        ],
+        "explanation": "6 cycles of setup()+open()+open()+close(): same winid/bufnr on repeated open, exactly 1 float window for panel, exactly 1 buffer-local q and 1 c keymap while open, DemoChatLifecycle autocmd count always 1, DemoChatPanel augroup count 1 while open and deleted (pcall false) after close. getcompletion('Demo', 'command') == {'DemoChat'} (DemoStatus command removed; .nvim-forge.json names metadata left untouched). Manager client and pending/timers are 0/nil after close."
+      }
+    },
+    "owned_children_reaped_external_untouched": {
+      "status": "verified",
+      "verified": true,
+      "exit_code": 0,
+      "evidence": {
+        "measured_probe": {
+          "external": {
+            "external_server_pid": 28480,
+            "alive_after_plugin_cancel_close_teardown": true,
+            "ping_after_plugin_teardown": true,
+            "external_process_cleaned_up_by_probe": true
+          },
+          "stale_isolation_server_reaped_on_close": true,
+          "crash_old_and_new_pids_reaped": true,
+          "ui_pids_reaped": true
+        },
+        "outer_os_residue_scan": {
+          "leftover_service_or_sleeper_processes": [],
+          "leftover_count": 0,
+          "note": "outer process scan of ps -axo after all Neovim test, smoke, check and probe processes exited (saved at <ISO_ACCEPT>/scenarios/v8c/evidence/os-residue.json)"
+        },
+        "mini_test_cases": [
+          "tests/integration/test_service_chat.lua :: close and teardown reap owned child PIDs while external processes stay alive",
+          "tests/integration/test_service_chat.lua :: exiting Neovim reaps owned python server child and leaves no temp dirs",
+          "tests/integration/test_panel.lua :: reopen panel starts fresh session and closes owned child on close and WinClosed"
+        ],
+        "explanation": "OS-level liveness checked with both vim.uv.kill(pid,0) and 'ps -p PID -o stat=' (rejecting zombie stat Z). Owned Python child PIDs confirmed dead after close(), panel q close, WinClosed, teardown() and real Neovim 'qa' exit via VimLeavePre. Cancel alone intentionally keeps the long-lived resident server alive for next session (documented policy) while clearing pending requests and timers to 0. A pre-existing external real Python JSON-RPC server started before manager and attached via external_client survived manager cancel/close/teardown and answered ping afterwards; client spawned with owned=false (60s sleeper) was not killed by close() and remained alive until the test itself SIGKILLed it. After the whole suite outer ps -axo scan found 0 leftover server/sleeper processes and 0 new nvim-forge sandbox temp dirs."
+      }
+    }
+  },
+  "seven_layers": {
+    "ui": {
+      "status": "verified",
+      "basis": "Panel buffer lines render prompt, session id, state, streamed/final reply and error; verified after real A/B race, SIGKILL crash error and reopen (test_panel.lua 5 cases + measured probe)."
+    },
+    "interaction": {
+      "status": "verified",
+      "basis": "Real nvim_feedkeys q/c and insert-mode marker keys with <Esc>: q close restores exact source window and cursor [2,5], typing lands only in source buffer, c cancels active request. Repeated setup/open-close creates no duplicate keymaps."
+    },
+    "state": {
+      "status": "verified",
+      "basis": "session_id + monotonic generation guard drops A late chunks/callbacks; cancel transitions immediately to cancelled with pending/timers 0; new send resets to fresh running session with new session_id."
+    },
+    "protocol": {
+      "status": "verified",
+      "basis": "Strict Content-Length framing matched between Python server and framing.lua; standalone Python driver and Lua tests verified pipelined frames, split frames, UTF-8 byte lengths, chat.chunk notifications + final result correlation, $/cancelRequest, shutdown/exit, missing executable and incompatible server negative checks (no mock fallback)."
+    },
+    "lifecycle": {
+      "status": "verified",
+      "basis": "Owned server SIGKILL mid-request fails all pending with -32000 transport exited (signal=9) and closes timers before timeout; next send auto-restarts one new server and completes; VIM qa exit via VimLeavePre + stdin EOF reaps server child; unit and integration suites pass exit 0."
+    },
+    "resources": {
+      "status": "verified",
+      "basis": "uv.kill(pid,0) + ps non-zombie checks prove owned server PIDs exited after close/teardown/exit; _pending and active request timers equal 0; panel windows/buffers/augroup/listeners removed; pre-existing external server PID alive and answering ping after plugin teardown; outer ps scan found 0 leftover child processes and 0 new temp sandboxes."
+    },
+    "environment": {
+      "status": "verified",
+      "basis": "Offline lx sync with local mirror GIT_CONFIG_GLOBAL and proxies unset (exit 0, 'Already in sync'); isolated --clean minimal_init runtime; no TCP/UDP ports opened; missing/incompatible service command fails explicitly without mock fallback; docs --check and dev --headless pass."
+    }
+  },
+  "seven_layers_status_values": [
+    "verified",
+    "unverified",
+    "not_applicable"
+  ],
+  "chaos_exploration_status": "unexplored (long open-ended Chaos exploration not run because the Chaos skill is not installed in the active agent skill set; native cross-boundary mini.test regressions cover the stable assertions above)",
+  "unexplored_chaos_items": [
+    "Malformed/garbage binary frame byte-stream fuzzing and oversized-header abuse against live service over long random runs (beyond deterministic malformed-frame unit cases)",
+    "High-volume randomized concurrent session churn: hundreds of overlapping cancels/restarts/chats across many random timings and worker threads",
+    "OS process scheduling fault injection such as SIGSTOP/SIGCONT on server child mid-stream, pipe backpressure saturation, and slow-reader stalls",
+    "Host resource-exhaustion scenarios: low memory/OOM, file-descriptor exhaustion, PID exhaustion and many concurrent Neovim clients attaching to shared external services",
+    "Long-lived soak runs (hours) monitoring for slow memory growth, descriptor leaks or PID leaks across thousands of restart cycles"
+  ],
+  "phase_summary": {
+    "phase_a": {
+      "dry_run_and_new_exit_codes": [
+        0,
+        0
+      ],
+      "conflicts": [],
+      "baseline_sync_smoke_all_exit_codes": [
+        0,
+        0,
+        0
+      ],
+      "migration_differences_note": "Brand-new target directory created with Forge 'new demo.nvim --template rpc' (default MCP/project skills included, git init performed by Forge). Phase A baseline smoke and mini.test passed before Phase B edits."
+    },
+    "phase_b": {
+      "added_files": [
+        "service/server.py",
+        "lua/demo/session.lua",
+        "lua/demo/ui.lua",
+        "tests/unit/test_session_guard.lua",
+        "tests/integration/test_service_chat.lua",
+        "tests/integration/test_panel.lua",
+        "doc/tags"
+      ],
+      "merged_files": [
+        "lua/demo/client.lua",
+        "lua/demo/config.lua",
+        "lua/demo/init.lua",
+        "lua/demo/health.lua",
+        "plugin/demo.lua",
+        "lux.toml",
+        "tests/smoke.lua",
+        "README.md",
+        "doc/demo.txt",
+        "docs/architecture.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".agents/rules/architecture.md",
+        ".agents/rules/neovim-api.md",
+        ".agents/rules/testing.md",
+        "tests/scenarios/chaos.md",
+        "tests/scenarios/chaos.json"
+      ],
+      "dependencies_added": [],
+      "dependencies_note": "No new Lux or pip dependencies. Python server uses stdlib only; panel uses native Neovim API (no morph.nvim added). mini-nvim v0.18.0 remains the only Lux test dependency."
+    }
+  },
+  "artifact_paths": {
+    "native_all_report": "<ISO_ACCEPT>/scenarios/v8c/evidence/native-all-final.json",
+    "standalone_server_test_script": "<ISO_ACCEPT>/scenarios/v8c/evidence/server_direct_test.py",
+    "measured_probe_script": "<ISO_ACCEPT>/scenarios/v8c/evidence/collect_evidence.lua",
+    "measured_probe_json": "<ISO_ACCEPT>/scenarios/v8c/evidence/scenario-evidence.json",
+    "outer_os_residue_scan": "<ISO_ACCEPT>/scenarios/v8c/evidence/os-residue.json",
+    "command_log_json": "<ISO_ACCEPT>/scenarios/v8c/evidence/canonical-commands.json"
+  }
+}

@@ -420,3 +420,25 @@ def test_docs_check_reports_missing_and_outdated_tags_without_writing(
     assert ok.data is not None
     assert ok.data["status"] == "ok"
     assert b"extra-topic" in tags_path.read_bytes()
+
+
+def test_real_nvim_check_lua_syntax_detects_bad_file(tmp_path: Path) -> None:
+    import shutil
+
+    nvim_path = shutil.which("nvim")
+    if not nvim_path:
+        pytest.skip("real nvim not available")
+    from nvim_forge.adapters import CommandRunner
+    from nvim_forge.adapters.neovim import NeovimAdapter
+
+    adapter = NeovimAdapter(nvim_path, runner=CommandRunner(), env=dict(os.environ))
+    good = tmp_path / "good.lua"
+    good.write_text("local function f(x)\n  return x + 1\nend\nreturn f(1)\n", encoding="utf-8")
+    bad = tmp_path / "bad.lua"
+    bad.write_text('T["broken"] = function()\n  return 1\nend)\n', encoding="utf-8")
+
+    ok_result = adapter.check_lua_syntax([good])
+    assert ok_result.ok and ok_result.returncode == 0, ok_result.stderr
+    bad_result = adapter.check_lua_syntax([bad])
+    assert not bad_result.ok and bad_result.returncode != 0
+    assert "bad.lua" in bad_result.stderr

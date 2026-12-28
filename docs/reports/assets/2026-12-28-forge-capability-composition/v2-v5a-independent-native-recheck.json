@@ -1,0 +1,16 @@
+{
+  "v2_native_recheck": {
+    "lx_sync_exit": 0,
+    "suite_all_exit": 1,
+    "suite_all_tail": "or equality\u001b[0m\n  Cause: different types\n  Left:  {\n    cleanup_status = \"not_needed\",\n    exit_code = 2,\n    message = \"command exited with code 2\",\n    signal = 0,\n    stage = \"execute\",\n    state = \"exit_error\"\n  }\n  Right: nil\n  Traceback:\n    tests/integration/test_cli.lua:289\n\n\u001b[1;31mFAIL\u001b[0m in tests/integration/test_cli.lua | notifications match success result and error state:\n  \u001b[1mFailed expectation for equality\u001b[0m\n  Cause: different values\n  Left:  0\n  Right: 1\n  Traceback:\n    tests/integration/test_cli.lua:426\n\n\u001b[1;31mFAIL\u001b[0m in tests/integration/test_cli.lua | command bang cancels a running command and the next run completes: [string \"vim/_core/editor\"]:480: nvim_exec2(), line 1: Vim:E471: Argument required: GofindSearch!\n  Traceback:\n    tests/integration/test_cli.lua:475\n"
+  },
+  "v5a_native_recheck": {
+    "restored_stock_scripts_test_lua_sha256": "b85e90c713da8f1f15a37f25b4e95990828200392a6749620b46545a98a32759",
+    "forge_sync_exit": 0,
+    "smoke_exit": 0,
+    "all_exit": 0,
+    "all_tail": "\u001b[1mTotal number of cases:\u001b[0m 26\n\u001b[1mTotal number of groups:\u001b[0m 2\n\ntests/unit/test_runner.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\ntests/integration/test_cli.lua: \u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\u001b[1;32mo\u001b[0m\n\n\u001b[1mFails (0) and Notes (0)\u001b[0m\n",
+    "independent_e2e_exit": 0,
+    "independent_e2e_out": "V5A_INDEP_OK direct_total=2 lua_type=table entries_field=\"dir\"\n"
+  }
+}

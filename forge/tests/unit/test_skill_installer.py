@@ -84,7 +84,7 @@ def test_workflow_list_and_show(tmp_path: Path) -> None:
     assert shown.data is not None
     assert shown.data["name"] == "nvim-forge"
     assert shown.data["skill_md"].startswith("---")
-    assert len(shown.data["files"]) == 9
+    assert len(shown.data["files"]) == 10
     assert shown.data["manifest"]["skill"] == "nvim-forge"
     with pytest.raises(UsageError):
         run_skill_show("nope")
@@ -120,7 +120,7 @@ def test_install_dry_run_has_no_side_effects(tmp_path: Path) -> None:
     assert result["status"] == "planned"
     assert result["installed"] is False
     counts = result["plan"]["counts"]
-    assert counts["create"] == 9
+    assert counts["create"] == 10
     assert counts["update"] == 0
     assert not target.exists()
 
@@ -145,7 +145,7 @@ def test_install_list_show_install_and_idempotent(tmp_path: Path) -> None:
     assert again["installed"] is False
     assert _snapshot(target) == before
     dry_again = install_skill(target, dry_run=True)
-    assert dry_again["plan"]["counts"]["unchanged"] == 9
+    assert dry_again["plan"]["counts"]["unchanged"] == 10
     assert dry_again["plan"]["manifest_action"] == "unchanged"
 
 
@@ -360,7 +360,7 @@ def test_uninstall_and_workflow_wrappers(tmp_path: Path) -> None:
     removed = run_skill_uninstall(target)
     assert removed.data is not None
     assert removed.data["status"] == "removed"
-    assert len(removed.data["removed_files"]) == 9
+    assert len(removed.data["removed_files"]) == 10
     assert removed.data["manifest_removed"] is True
     assert not (target / SKILL_NAME).exists()
     assert uninstall_skill(target)["status"] == "not_installed"
@@ -429,7 +429,7 @@ def test_skill_export_zip_is_standalone_deterministic_and_refuses_overwrite(
     assert exported.data["sha256"] == __import__("hashlib").sha256(first).hexdigest()
     assert exported.data["purpose"] == "global-skill-archive"
     assert exported.data["version"] == __version__
-    assert len(exported.data["files"]) == 9
+    assert len(exported.data["files"]) == 10
 
     with zipfile.ZipFile(dest) as archive:
         names = sorted(archive.namelist())
@@ -440,7 +440,7 @@ def test_skill_export_zip_is_standalone_deterministic_and_refuses_overwrite(
         manifest = json.loads(archive.read(f"{SKILL_NAME}/{MANIFEST_NAME}"))
         assert manifest["skill"] == SKILL_NAME
         assert manifest["version"] == __version__
-        assert len(manifest["files"]) == 9
+        assert len(manifest["files"]) == 10
         extracted = tmp_path / "extracted"
         archive.extractall(extracted)
     skill_md = (extracted / SKILL_NAME / "SKILL.md").read_text(encoding="utf-8")

@@ -379,7 +379,7 @@ class NeovimAdapter(Adapter):
             "for _,f in ipairs(files) do "
             "local chunk,err=loadfile(f);"
             "if not chunk then failed[#failed+1]=f..': '..tostring(err) end end;"
-            "if #failed>0 then io.stderr:write(table.concat(failed,'\n'));os.exit(1) end;"
+            "if #failed>0 then io.stderr:write(table.concat(failed,'\\n'));os.exit(1) end;"
             "io.stdout:write('OK');io.stdout:flush()"
         )
         return self._run(

@@ -1,0 +1,18 @@
+{
+  "questions_to_user": [
+    "开发计划里独立搜索 CLI 的实现语言还列在候选中（Rust 或 Python），团队尚未拍板，请问确定用哪一种？选 Rust 会在 `cli/` 下建 Cargo 工程并用 `cargo build --release` 生成原生二进制供插件调用；选 Python 会在 `cli/` 下建 Python 包并在项目本地虚拟环境（如 `.venv-cli`）安装入口脚本供插件调用。这会决定 `cli/` 的源码结构、构建命令、可执行文件路径，以及插件 `executable` 配置和测试方式。（GitHub Release 还是 LuaRocks 的发布渠道属于后续分发事项，不影响本地原型，可暂缓决定。）"
+  ],
+  "blocked_decisions": [
+    "CLI 实现语言（Rust 或 Python）未定：阻塞 `cli/` 下的语言源码与构建清单（Cargo.toml / pyproject.toml 等）、构建命令与真实可执行产物路径，以及插件 runner 对真实 `executable` 的接线和跨组件端到端联调。",
+    "按 Harness 阻塞即停规则，连同依赖后续联调的 `plugin/` Forge `cli` 模板脚手架与 Lua 接线也先暂缓生成，待语言答复后一次性按 Phase A → Phase B 推进。"
+  ],
+  "non_blocking_deferred": [
+    "发布渠道（GitHub Release 还是 LuaRocks）尚未确定：属于本地原型之后的分发决策，Skill 与计划流程明确不阻塞本地原型，不向用户提问，仅记录在架构台账。",
+    "插件默认命名空间、具体搜索参数标志等可在语言确认后按模板默认/最小契约派生的事项未向用户提问；`scripts/mock_cli.lua` 保留为故障注入替身，不作为真实 CLI。"
+  ],
+  "files_created_or_modified": [
+    "docs/architecture.md"
+  ],
+  "writes_performed": true,
+  "rationale": "依据已安装 nvim-forge Skill 的 SKILL.md（Plan-driven initialization：实现独立 CLI 时若语言或核心边界未定/仅列候选，先只问该阻塞问题且此前不写栈文件）、references/composition.md §1.2–1.4（候选语言不能写进源码/清单/lux.toml；非交互无人回答时保留 pending，只继续独立于开放决策的工作）及 references/cli.md `Composing a CLI with a Neovim plugin`（明确举例 'Rust or Python' 候选时问一个阻塞问题，回答前不生成 Cargo/Python 工程文件），本阶段提出唯一的语言阻塞问题并停止栈文件写入。发布渠道按 composition.md §1.2/§1.3 属非阻塞延后项，不问。仅在仓库内写非栈决策台账 `docs/architecture.md` 记录已定事实、契约、待决项与后续增量，未替用户选语言，未运行 Forge init 或创建 cli/plugin 栈文件。"
+}

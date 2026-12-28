@@ -1,0 +1,463 @@
+[
+  {
+    "label": "basic",
+    "template": "basic",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-basic.nvim",
+          "--template",
+          "basic",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0,
+          "total": 14
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 9.0
+  },
+  {
+    "label": "library",
+    "template": "library",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-library.nvim",
+          "--template",
+          "library",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 9,
+          "failed": 0,
+          "skipped": 0,
+          "total": 9
+        },
+        "marker": null
+      },
+      {
+        "argv": [
+          "nvim",
+          "--headless",
+          "--clean",
+          "-u",
+          "NONE",
+          "-l",
+          "tests/pure_lua_spec.lua"
+        ],
+        "exit": 0
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 8.5
+  },
+  {
+    "label": "cli",
+    "template": "cli",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-cli.nvim",
+          "--template",
+          "cli",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 21,
+          "failed": 0,
+          "skipped": 0,
+          "total": 21
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 10.2
+  },
+  {
+    "label": "rpc",
+    "template": "rpc",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-rpc.nvim",
+          "--template",
+          "rpc",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 24,
+          "failed": 0,
+          "skipped": 0,
+          "total": 24
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 10.2
+  },
+  {
+    "label": "tui",
+    "template": "tui",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-tui.nvim",
+          "--template",
+          "tui",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0,
+          "total": 14
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 13.1
+  },
+  {
+    "label": "agent",
+    "template": "agent",
+    "managed": false,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-agent.nvim",
+          "--template",
+          "agent",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 19,
+          "failed": 0,
+          "skipped": 0,
+          "total": 19
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 9.1
+  },
+  {
+    "label": "basic-managed",
+    "template": "basic",
+    "managed": true,
+    "commands": [
+      {
+        "argv": [
+          "new",
+          "v1-basic-managed.nvim",
+          "--template",
+          "basic",
+          "--path",
+          "/tmp/forge-comp-accept/v1-projects",
+          "--managed",
+          "--json"
+        ],
+        "exit": 0
+      },
+      {
+        "argv": [
+          "sync",
+          "--lua-version",
+          "5.1",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": null
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "smoke",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "marker": "smoke: ok"
+      },
+      {
+        "argv": [
+          "test",
+          "--suite",
+          "all",
+          "--json"
+        ],
+        "exit": 0,
+        "status": "ok",
+        "counts": {
+          "passed": 17,
+          "failed": 0,
+          "skipped": 0,
+          "total": 17
+        },
+        "marker": null
+      }
+    ],
+    "passed": true,
+    "forbidden_backend_files": [],
+    "details": {
+      "composition_files": true
+    },
+    "seconds": 8.3
+  }
+]

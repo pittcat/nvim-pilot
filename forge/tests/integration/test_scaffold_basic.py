@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
@@ -973,3 +974,117 @@ def test_init_internal_symlink_module_classification_and_target_bytes(
     managed_path.write_bytes(original)
     recovered = run_init(config, path=project, no_mcp=True, managed=True)
     assert recovered.ok, recovered.message
+
+
+def test_composition_files_preserve_user_agents_and_reruns_are_idempotent(
+    tmp_path: Path,
+    tool_paths: dict[str, str],
+) -> None:
+    config = _config(tmp_path, tool_paths, with_mcp=False)
+    created = run_new(
+        config, name="compose-base.nvim", template="basic", path=tmp_path, no_mcp=True
+    )
+    assert created.ok, created.message
+    project = tmp_path / "compose-base.nvim"
+    rule_path = project / ".agents/rules/composition.md"
+    arch_path = project / "docs/architecture.md"
+    assert rule_path.is_file() and arch_path.is_file()
+    agents_path = project / "AGENTS.md"
+    agents = agents_path.read_text(encoding="utf-8")
+    assert ".agents/rules/composition.md" in agents and "docs/architecture.md" in agents
+    assert (project / "CLAUDE.md").read_text(encoding="utf-8") == agents
+
+    # Simulate an older/customized project: user-edited AGENTS.md, custom README,
+    # and a missing composition rule filled by init.
+    custom_agents = "# User custom guide\n\nKeep my project notes.\n"
+    agents_path.write_text(custom_agents, encoding="utf-8")
+    (project / "CLAUDE.md").write_text(custom_agents, encoding="utf-8")
+    readme_path = project / "README.md"
+    custom_readme = readme_path.read_text(encoding="utf-8") + "\nUSER_COMPOSITION_NOTE\n"
+    readme_path.write_text(custom_readme, encoding="utf-8")
+    rule_path.unlink()
+
+    before_dry = _snapshot(project)
+    dry = run_init(config, path=project, template="basic", no_mcp=True, dry_run=True)
+    assert dry.ok and dry.data is not None
+    assert _snapshot(project) == before_dry
+
+    applied = run_init(config, path=project, template="basic", no_mcp=True)
+    assert applied.ok, applied.message
+    assert applied.data is not None
+    assert rule_path.is_file() and arch_path.is_file()
+    assert agents_path.read_text(encoding="utf-8") == custom_agents
+    assert readme_path.read_text(encoding="utf-8") == custom_readme
+    assert "AGENTS.md" in {item["path"] for item in applied.data["migration_differences"]}
+    after_first = _snapshot(project)
+    second = run_init(config, path=project, template="basic", no_mcp=True)
+    assert second.ok and second.data is not None
+    assert _snapshot(project) == after_first
+
+
+def test_plugin_subdirectory_init_avoids_nested_git_and_outer_root_files(
+    tmp_path: Path,
+    tool_paths: dict[str, str],
+) -> None:
+    outer = tmp_path / "mono-repo"
+    outer.mkdir()
+    assert subprocess.run(["git", "init", "-q"], cwd=outer, check=False).returncode == 0
+    (outer / "README.md").write_text("# Outer monorepo\n", encoding="utf-8")
+    (outer / "Makefile").write_text("all:\n\ttrue\n", encoding="utf-8")
+    cli_dir = outer / "cli"
+    cli_dir.mkdir()
+    (cli_dir / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    plugin_dir = outer / "plugin"
+    plugin_dir.mkdir()
+
+    config = _config(outer, tool_paths, with_mcp=False)
+    preview = run_init(config, path=plugin_dir, template="cli", no_mcp=True, dry_run=True)
+    assert preview.ok and preview.data is not None
+    assert preview.data["conflicts"] == []
+    assert not (plugin_dir / "lua").exists()
+
+    result = run_init(config, path=plugin_dir, template="cli", no_mcp=True)
+    assert result.ok, result.message
+    assert (plugin_dir / "lua").is_dir()
+    assert (plugin_dir / ".agents/rules/composition.md").is_file()
+    assert (plugin_dir / "docs/architecture.md").is_file()
+    assert not (plugin_dir / ".git").exists(), "init must not create nested .git"
+    assert (outer / "README.md").read_text(encoding="utf-8") == "# Outer monorepo\n"
+    assert (outer / "Makefile").is_file()
+    assert not (outer / "lux.toml").exists()
+    assert not (outer / "plugin.lua").exists()
+    assert not list(outer.glob("plugin/*.lua")), "no stray plugin entry at repo root"
+
+
+def test_multiple_legacy_markers_block_init_until_template_confirmed(
+    tmp_path: Path,
+    tool_paths: dict[str, str],
+) -> None:
+    from nvim_forge.errors import UsageError
+
+    legacy = tmp_path / "ambiguous-legacy"
+    ns = normalize_names(legacy.name).namespace
+    (legacy / "scripts").mkdir(parents=True)
+    (legacy / f"lua/{ns}").mkdir(parents=True)
+    (legacy / "scripts/mock_cli.lua").write_text("-- legacy mock marker\n", encoding="utf-8")
+    (legacy / f"lua/{ns}/panel.lua").write_text("-- user panel module\n", encoding="utf-8")
+    (legacy / "README.md").write_text("# User legacy project\n", encoding="utf-8")
+
+    config = _config(legacy, tool_paths, with_mcp=False)
+    before = _snapshot(legacy)
+    with pytest.raises(UsageError) as exc_info:
+        run_init(config, path=legacy, no_mcp=True, dry_run=True)
+    assert "template_ambiguous" in str(exc_info.value) or (
+        getattr(exc_info.value, "code", "") == "template_ambiguous"
+    )
+    assert _snapshot(legacy) == before
+
+    # Once ambiguity is resolved by confirmed explicit template, init writes
+    # only missing files and preserves user modules/README without metadata rewrite.
+    confirmed = run_init(config, path=legacy, template="cli", no_mcp=True)
+    assert confirmed.ok, confirmed.message
+    assert _snapshot(legacy)["README.md"] == before["README.md"]
+    assert _snapshot(legacy)[f"lua/{ns}/panel.lua"] == before[f"lua/{ns}/panel.lua"]
+    assert (legacy / ".agents/rules/composition.md").is_file()

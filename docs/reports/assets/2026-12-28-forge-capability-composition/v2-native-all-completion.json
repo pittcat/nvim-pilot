@@ -1,0 +1,55 @@
+{
+  "commands": [
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && env GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite smoke",
+      "exit_code": 0,
+      "summary": "Printed 'smoke: ok' (marker present, runner exited 0)."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && env GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy nvim --headless --clean -u tests/minimal_init.lua -l scripts/test.lua --suite all",
+      "exit_code": 0,
+      "summary": "mini.test native runner: Total number of cases: 26, Total number of groups: 3, Fails (0), Notes (0); report JSON case states counted 26 'passed'."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && env GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0,
+      "summary": "nvim-forge envelope status 'ok', state 'passed': 26 passed, 0 failed, 0 skipped (all 13 unit, 10 test_cli integration, 3 test_gofind_real integration cases passed)."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && env GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/mirror-gitconfig -u ALL_PROXY -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy nvim --headless --clean -u tests/minimal_init.lua -l scripts/verify_real.lua -- --mode all",
+      "exit_code": 0,
+      "summary": "Real e2e consistency still passes (marker GOFIND_REAL_CHECK_OK): direct CLI, Lua search() and :GofindSearch on 'hello 世界' all return count=3 and identical matches [{alpha.txt:2},{alpha.txt:4},{sub/hello 世界 named.txt:1}]; :GofindSearch notification 'gofind.nvim: 3 matches'; missing default binary spawn_error/no fallback, restore pass, stale invalid_output."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && stylua --check tests/integration/test_cli.lua plugin/gofind.lua",
+      "exit_code": 0,
+      "summary": "stylua --check clean on both modified Lua files (files formatted with stylua before check)."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && selene lua plugin tests scripts",
+      "exit_code": 0,
+      "summary": "selene 0.33 using project selene.toml: 0 errors, 0 warnings, 0 parse errors."
+    },
+    {
+      "cmd": "cd <ISO_ACCEPT>/scenarios/v2/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+      "exit_code": 0,
+      "summary": "Optional extra sanity check: Forge check status ok."
+    }
+  ],
+  "files_modified": [
+    "<ISO_ACCEPT>/scenarios/v2/repo/plugin/tests/integration/test_cli.lua",
+    "<ISO_ACCEPT>/scenarios/v2/repo/plugin/plugin/gofind.lua",
+    "<ISO_ACCEPT>/scenarios/v2/repo/docs/architecture.md"
+  ],
+  "stand_in_tests_explicit": "Product default config was NOT changed: config.defaults.executable remains absolute <repo>/cli/bin/gofind with parse_matches. In tests/integration/test_cli.lua all mock cases go through fresh_plugin(opts) or mock_setup(opts), both built on config.demo_mock_setup(opts) which explicitly sets executable = vim.v.progpath (Neovim binary) and args = { '--headless', '-u', 'NONE', '-i', 'NONE', '-l', '<abs-plugin>/scripts/mock_cli.lua' } plus parse = demo_text_parse (the runner invokes cfg.executable + args via vim.system argv, never a shell). Every mid-test plugin.setup(...) reconfiguration in mock tests was switched from bare table overrides (which previously reset executable to the real binary) to mock_setup({...}). scripts/mock_cli.lua itself is byte-unchanged and labeled as fault-injection stand-in.",
+  "suite_all_counts": {
+    "passed": 26,
+    "failed": 0,
+    "total": 26
+  },
+  "real_e2e_still_passes": true,
+  "code_changes_notes": [
+    "plugin/gofind.lua: :GofindSearch changed nargs from 1 to '*' so bare ':GofindSearch!' reaches the existing opts.bang -> plugin.cancel() branch without E471 'Argument required'; non-bang with empty args now emits a WARN usage notification and returns without spawning. :GofindSearch <query> still passes the full opts.args string (spaces/UTF-8 preserved) to plugin.search({query=..., notify=true}). Documented in docs/architecture.md.",
+    "tests/integration/test_cli.lua: fixed fresh_plugin({present=nil}) semantics (Lua table literal drops nil keys so vim.tbl_extend kept present=false from demo_mock_setup and suppressed notifications); explicit opts.present==nil now restores notify-enabled default_present behavior for product/notification tests."
+  ]
+}

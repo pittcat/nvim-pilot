@@ -190,6 +190,7 @@ fn nvim_forge_global_skill_keeps_its_own_reference_tree() {
     assert!(skill_dir.join("SKILL.md").is_file());
     for reference in [
         "references/cli.md",
+        "references/composition.md",
         "references/dependencies.md",
         "references/development.md",
         "references/mcp-integration.md",
@@ -219,6 +220,7 @@ fn nvim_forge_global_skill_keeps_its_own_reference_tree() {
     let links = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
     for reference in [
         "references/cli.md",
+        "references/composition.md",
         "references/dependencies.md",
         "references/development.md",
         "references/mcp-integration.md",

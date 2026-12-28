@@ -371,6 +371,10 @@ pub const SKILLS: &[Skill] = &[
                 contents: include_str!("../../skills/nvim-forge/references/cli.md"),
             },
             SkillFile {
+                relative_path: "references/composition.md",
+                contents: include_str!("../../skills/nvim-forge/references/composition.md"),
+            },
+            SkillFile {
                 relative_path: "references/dependencies.md",
                 contents: include_str!("../../skills/nvim-forge/references/dependencies.md"),
             },
@@ -518,7 +522,7 @@ mod tests {
     fn names_are_unique_and_complete() {
         let names: Vec<_> = SKILLS.iter().map(|skill| skill.name).collect();
         let unique: HashSet<_> = names.iter().copied().collect();
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
         assert_eq!(unique.len(), names.len());
         for expected in [
             "nvim-pilot",
@@ -531,6 +535,7 @@ mod tests {
             "nvim-performance",
             "generate-safe-nvim-lua",
             "rewrite-unsafe-nvim-lua",
+            "nvim-chaos-test",
             "nvim-forge",
         ] {
             assert!(unique.contains(expected), "missing skill {expected}");

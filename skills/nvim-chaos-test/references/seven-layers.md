@@ -9,6 +9,45 @@ basis is recorded. Missing dependency, missing permission, unobservable state
 or exhausted budget stays in the applicable denominator as
 `unverified`/`blocked`.
 
+## Composed and multi-component projects
+
+When a project combines capabilities from more than one template (for example
+`cli` + `tui`, `basic` + `library` or `agent` + `rpc` + UI), `.nvim-forge.json`
+and `chaos.json` still describe one base template. Do not change the recorded
+template ID, do not invent extra template IDs as matrix columns, and do not
+run another template's generator into the project.
+
+Instead evaluate the same seven layers twice and keep both summaries:
+1. **Per component/capability:** map each capability to the applicable rows of
+   `capabilities.md` and use this matrix's matching template column or closest
+   archetype column as a reference rubric. A layer is `not_applicable` only
+   when that capability genuinely lacks it (with basis, e.g. pure Lua library
+   without UI); a UI added to `cli` makes UI/交互 applicable even though the
+   `cli` matrix column marks some UI cells not applicable for the plain default.
+2. **Cross-boundary layer checks** between components (report under explicit
+   component/capability scenario IDs with the same `coverage` and `pass_rate`
+   rules and the same seven layer names):
+   - **UI (界面/UI):** cross-process result renders on the current frame after
+     the matching run ID; stale frame not used; closed window leaves focus and
+     cursor on source window.
+   - **交互 (Interaction):** repeated command/cancel/reopen cycles trigger one
+     action each; keys after close reach the source buffer, not a hidden panel.
+   - **状态 (State):** old CLI/service response or cancelled session A's tail
+     never overwrites new run/session B; config copies remain isolated.
+   - **协议 (Protocol):** argv stays single items with spaces/UTF-8; real
+     artifact schema validated; non-JSON-RPC services are judged by their real
+     framing contract, not Content-Length tests.
+   - **生命周期 (Lifecycle):** repeated setup/reload keeps one entry; service
+     restart or reconnect allows new requests and old client/session callbacks
+     are retired.
+   - **资源 (Resources):** owned child PIDs, pipes and timers return to warm
+     baseline after cancel/exit; pre-existing external services stay running
+     and untouched.
+   - **环境 (Environment):** missing or stale/incompatible built binary gives a
+     clear terminal error with no PATH decoy or mock fallback, and recovers
+     when the correct artifact is restored; missing build toolchain marks
+     affected checks `blocked`/`unverified`, not passed.
+
 ## Matrix
 
 | Layer | basic | library | cli | tui | agent | rpc |

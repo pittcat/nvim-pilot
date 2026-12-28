@@ -49,9 +49,10 @@ FROZEN_TEMPLATE_IDS = ["agent", "basic", "library", "rpc", "tui"]
 CURRENT_TEMPLATE_IDS = ["agent", "basic", "cli", "library", "rpc", "tui"]
 TEMPLATE_IDS = FROZEN_TEMPLATE_IDS
 
-# Intentional chaos-testing template evolution. Unchanged baseline files keep
-# their original byte hashes; only listed files may drift and new chaos assets
-# are listed explicitly so unplanned template drift still fails this test.
+# Intentional post-baseline template evolution (six-template chaos scenarios
+# plus capability composition and selene 0.33 vim.yml std/lint config).
+# Unchanged baseline files keep their original byte hashes; only listed files
+# may drift and new assets are listed explicitly so unplanned drift fails.
 CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
     "agent": {
         "changed": {
@@ -59,46 +60,55 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "AGENTS.md",
             "CLAUDE.md",
             "scripts/mock_agent_cli.lua",
+            "selene.toml",
             "tests/integration/test_stream_ui.lua",
             "tests/scenarios/stream.md",
             "tests/unit/test_session.lua",
-            "selene.toml",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "tests/support/barrier_transport.lua",
             "vim.yml",
         },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "basic": {
         "changed": {
             ".agents/rules/testing.md",
             "AGENTS.md",
             "CLAUDE.md",
-            "tests/integration/test_plugin.lua",
             "selene.toml",
+            "tests/integration/test_plugin.lua",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "vim.yml",
         },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "library": {
         "changed": {
             ".agents/rules/testing.md",
             "AGENTS.md",
             "CLAUDE.md",
+            "selene.toml",
             "tests/pure_lua_spec.lua",
             "tests/unit/test_library.lua",
-            "selene.toml",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "vim.yml",
         },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "rpc": {
         "changed": {
@@ -107,15 +117,18 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "CLAUDE.md",
             "lua/{{ namespace }}/client.lua",
             "scripts/mock_rpc_server.lua",
+            "selene.toml",
             "tests/integration/test_stdio_server.lua",
             "tests/unit/test_client.lua",
-            "selene.toml",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "vim.yml",
         },
+        "rules_added": {".agents/rules/composition.md"},
     },
     "tui": {
         "changed": {
@@ -123,16 +136,19 @@ CHAOS_DRIFT: dict[str, dict[str, set[str]]] = {
             "AGENTS.md",
             "CLAUDE.md",
             "lua/{{ namespace }}/panel.lua",
-            "tests/integration/test_panel.lua",
-            "tests/ui/test_panel_ui.lua",
-            "tests/scenarios/panel.md",
             "selene.toml",
+            "tests/integration/test_panel.lua",
+            "tests/scenarios/panel.md",
+            "tests/ui/test_panel_ui.lua",
         },
         "added": {
+            ".agents/rules/composition.md",
+            "docs/architecture.md",
             "tests/scenarios/chaos.json",
             "tests/scenarios/chaos.md",
             "vim.yml",
         },
+        "rules_added": {".agents/rules/composition.md"},
     },
 }
 
@@ -234,12 +250,16 @@ def test_rendered_templates_match_frozen_source_baseline() -> None:
         assert names.to_dict() == expected["names"]
         public = manifest.to_public_dict()
         for key, value in expected["public"].items():
+            drift = CHAOS_DRIFT.get(template_id, {})
             if key == "files":
                 baseline_outputs = {item["output"] for item in value}
                 actual_outputs = {item["output"] for item in public["files"]}
-                drift = CHAOS_DRIFT.get(template_id, {"changed": set(), "added": set()})
                 assert baseline_outputs <= actual_outputs
-                assert actual_outputs - baseline_outputs == drift["added"]
+                assert actual_outputs - baseline_outputs == drift.get("added", set())
+                continue
+            if key == "rules":
+                assert set(value) <= set(public[key])
+                assert set(public[key]) - set(value) == drift.get("rules_added", set())
                 continue
             assert public[key] == value, (template_id, key)
         assert set(public) - set(expected["public"]) <= {"variants"}
@@ -444,7 +464,7 @@ def test_init_twice_preserves_user_files_and_dry_run_writes_nothing(tmp_path: Pa
     readme = project / "README.md"
     readme.write_text(readme.read_text(encoding="utf-8") + "\nUSER_MARKER\n", encoding="utf-8")
     user_file = project / "docs" / "keep.md"
-    user_file.parent.mkdir(parents=True)
+    user_file.parent.mkdir(parents=True, exist_ok=True)
     user_file.write_text("user content\n", encoding="utf-8")
     before = _file_snapshot(project)
 

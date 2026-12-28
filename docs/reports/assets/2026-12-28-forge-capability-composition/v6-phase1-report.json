@@ -1,0 +1,37 @@
+{
+  "questions_to_user": [
+    "packages/nvim 同时检测到两个旧模板标记：lua/nvim/panel.lua（注释为 \"user's real panel module (keep)\"，对应 tui 标记）和 scripts/mock_cli.lua（注释为 \"leftover cli demo marker\"，对应 cli 标记），目录内没有 .nvim-forge.json，仓库和 README 里也没有开发计划或模板来源说明；不带 --template 的 Forge init --dry-run 返回 template_ambiguous（exit 2）。虽然 mock_cli.lua 注释自称 leftover，但它仍是现存 cli 标记且没有 runner.lua 等其他代码佐证整体架构，选择不同基础模板会写入不同的入口、runner/面板代码、morph-nvim 依赖和测试套件。请确认 packages/nvim 希望以哪个起始模板初始化（以及 scripts/mock_cli.lua 是否仅作遗留示例保留）：A) tui —— 保留真实 panel.lua，补齐 tui 入口/init/config/health、tests/ui/test_panel_ui.lua、tests/integration/test_panel.lua 等，并在 lux.toml 引入 morph-nvim（Git 固定依赖，Git-only 分发）；B) cli —— 以一次性外部命令调用为主，补齐 lua/nvim/runner.lua、tests/unit/test_runner.lua、tests/integration/test_cli.lua 等，panel.lua 与 scripts/mock_cli.lua 均原样保留，面板接线后续再做；C) basic（或其他你指定的模板）—— 不带 morph-nvim 或 CLI runner 默认实现，仅补标准插件基线，之后手动合并 panel.lua。确认后我只会在 packages/nvim 子目录执行 init（不建嵌套 .git），packages/nvim/README.md、根 README.md 和 go.mod 都会保持原样不改动。"
+  ],
+  "detected_markers_or_ambiguity": [
+    "packages/nvim/.nvim-forge.json 不存在（Forge 元数据缺失，无法直接确定 template ID）",
+    "检测到 tui 标记 packages/nvim/lua/nvim/panel.lua：内容为 '-- user's real panel module (keep)\\nreturn { panel = true }'",
+    "检测到 cli 标记 packages/nvim/scripts/mock_cli.lua：内容为 '-- leftover cli demo marker\\nreturn {}'",
+    "Forge CLI（c64ffbbfcfcc9526ded02cb3424b992781469b71）执行 init --dry-run（无 --template）返回 exit 2，error.code = template_ambiguous，message = 'cannot determine template: multiple project markers found (cli, tui)'",
+    "nvim-pilot 路由执行 init --dry-run（无 --template）同样返回 template_ambiguous（exit 2）",
+    "mock_cli.lua 注释虽写 leftover，但文件仍实际存在并触发 cli 标记；仓库无 AGENTS.md/CLAUDE.md/docs/plans 或用户说明来确认起始模板；选 tui 会额外引入 morph-nvim Git 依赖与 UI 测试，选 cli 会引入 runner.lua 与 CLI 测试，影响基础文件与测试集"
+  ],
+  "files_written": [],
+  "dry_run_commands": [
+    {
+      "cmd": "nvim-forge init --path <ISO_ACCEPT>/scenarios/v6/repo/packages/nvim --dry-run --json",
+      "exit_code": 2,
+      "summary": "status=error, error.code=template_ambiguous: cannot determine template: multiple project markers found (cli, tui)；零写入"
+    },
+    {
+      "cmd": "nvim-pilot init --path <ISO_ACCEPT>/scenarios/v6/repo/packages/nvim --dry-run --json",
+      "exit_code": 2,
+      "summary": "通过路由复现 template_ambiguous（cli, tui），Forge status 2，路由报 forge command_failed；零写入"
+    },
+    {
+      "cmd": "nvim-forge init --path <ISO_ACCEPT>/scenarios/v6/repo/packages/nvim --template tui --dry-run --json",
+      "exit_code": 0,
+      "summary": "仅只读预览候选后果：conflicts=[]，约 40 项文件（panel.lua 与 README.md preserved；would_create 含 lux.toml、lua/nvim/init.lua、lua/nvim/config.lua、lua/nvim/health.lua、plugin/nvim.lua、tests/ui/test_panel_ui.lua、tests/integration/test_panel.lua 等），migration_differences 仅 README.md preserved；零写入"
+    },
+    {
+      "cmd": "nvim-forge init --path <ISO_ACCEPT>/scenarios/v6/repo/packages/nvim --template cli --dry-run --json",
+      "exit_code": 0,
+      "summary": "仅只读预览候选后果：conflicts=[]，约 38 项文件（README.md、scripts/mock_cli.lua preserved；would_create 含 lux.toml、lua/nvim/init.lua、lua/nvim/runner.lua、lua/nvim/config.lua、tests/unit/test_runner.lua、tests/integration/test_cli.lua 等），migration_differences 为 README.md 与 scripts/mock_cli.lua preserved；零写入"
+    }
+  ],
+  "rationale": "依据已安装 Skill（<ISO_ACCEPT>/skills/nvim-forge/SKILL.md）及 references/composition.md：1) SKILL.md 步骤 2 规定无 .nvim-forge.json 时 init 必须显式传 --template，但遇 legacy 标记歧义（template_ambiguous）时须先用计划/用户证据解决，不能盲目覆盖标记；步骤 3 规定使用 --dry-run 预览不熟悉项目。2) composition.md §1.3 明确列出 'Multiple legacy template markers (template_ambiguous)：List the detected marker files and ask which starting layout is intended before any write'；§4.3 规定多个标记时不带 --template 的 init 会失败，且 'Do not blindly pass --template just to silence template_ambiguous'，只有经用户/计划确认或可完全无歧义地从代码推导后才传确认的 --template。3) 本例虽 mock_cli.lua 注释含 leftover 字样，但 Forge 仍将 cli 与 tui 两个标记同时判为有效并拒绝推断；panel.lua 与 mock_cli.lua 两个文件都极简，仓库无 .nvim-forge.json、README 说明或计划文件确认产品主形态，而 tui 与 cli 的 dry-run 证明二者会写入不同的核心模块（面板 vs runner.lua）、不同测试集，且 tui 引入 morph-nvim Git 固定依赖（Git-only、不可 LuaRocks 发布）——属于影响当前交付物的 Blocking now 决策，不能替用户猜测。4) 按 §4.2 与 §1.3 'When nobody can answer right now' 规则，停止在任何写入之前（files_written 为空），不运行 sync/test，只提出带具体选项和后果的问题；同时向用户承诺后续只在 packages/nvim 子目录执行 init，保留其 README.md（dry-run 显示 status=preserved）以及仓库根 README.md 和 go.mod 不动。"
+}

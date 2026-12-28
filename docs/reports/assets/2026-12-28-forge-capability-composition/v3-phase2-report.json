@@ -1,0 +1,166 @@
+{
+  "decisions_delegated": [
+    "发布渠道选 GitHub Release（用户明确授权我代定）。理由：1) 本仓库是 Python CLI（cli/pyproject.toml）与 Neovim Lua 插件（plugin/ 子目录）并存的混合仓库，GitHub Release 可用同一 tag 承载插件源码包及未来打包的 CLI 分发物，不受 LuaRocks rockspec 只打包 Lua 模块的限制；2) 插件项目位于子目录 plugin/ 而非仓库根，不符合 LuaRocks 默认的仓库根 rockspec 布局，而 GitHub Release 配合 Git 安装更贴合；3) 当前 CLI 以本地 .venv-cli 入口脚本运行，未来若要向无 Python 环境的终端用户发预编译/自包含产物，GitHub Release 资产更直接。本地原型优先，本次只记录决策，未执行发布、打 tag 或上传。"
+  ],
+  "files_created": [
+    ".gitignore",
+    "cli/README.md",
+    "cli/pyproject.toml",
+    "cli/src/text_search/__init__.py",
+    "cli/src/text_search/cli.py",
+    "cli/src/text_search/core.py",
+    "cli/tests/test_core.py",
+    "plugin/.agents/rules/architecture.md",
+    "plugin/.agents/rules/composition.md",
+    "plugin/.agents/rules/debugging.md",
+    "plugin/.agents/rules/dependencies.md",
+    "plugin/.agents/rules/lua-style.md",
+    "plugin/.agents/rules/neovim-api.md",
+    "plugin/.agents/rules/testing.md",
+    "plugin/.codex/config.toml",
+    "plugin/.gitignore",
+    "plugin/.luarc.json",
+    "plugin/.mcp.json",
+    "plugin/AGENTS.md",
+    "plugin/CLAUDE.md",
+    "plugin/README.md",
+    "plugin/doc/plugin.txt",
+    "plugin/doc/tags",
+    "plugin/docs/architecture.md",
+    "plugin/lua/plugin/config.lua",
+    "plugin/lua/plugin/health.lua",
+    "plugin/lua/plugin/init.lua",
+    "plugin/lua/plugin/runner.lua",
+    "plugin/lux.lock",
+    "plugin/lux.toml",
+    "plugin/plugin/plugin.lua",
+    "plugin/scripts/dev.lua",
+    "plugin/scripts/lib/dependencies.lua",
+    "plugin/scripts/mock_cli.lua",
+    "plugin/scripts/test.lua",
+    "plugin/scripts/verify.lua",
+    "plugin/scripts/verify/feature.lua",
+    "plugin/scripts/verify/managers.lua",
+    "plugin/selene-nvim.yml",
+    "plugin/selene.toml",
+    "plugin/stylua.toml",
+    "plugin/tests/integration/test_cli.lua",
+    "plugin/tests/integration/test_real_search.lua",
+    "plugin/tests/minimal_init.lua",
+    "plugin/tests/scenarios/chaos.json",
+    "plugin/tests/scenarios/chaos.md",
+    "plugin/tests/smoke.lua",
+    "plugin/tests/unit/test_runner.lua"
+  ],
+  "files_merged": [
+    "docs/architecture.md"
+  ],
+  "commands": [
+    {
+      "cmd": "mkdir -p <ISO_ACCEPT>/scenarios/v3/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v3/repo/plugin --template cli --dry-run --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge init --path <ISO_ACCEPT>/scenarios/v3/repo/plugin --template cli --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v3/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge sync --lua-version 5.1 --json)  # initial run: libgit2 ignored env proxy and timed out on github.com",
+      "exit_code": 1
+    },
+    {
+      "cmd": "GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/scenarios/v3/lx-gitconfig lx sync --lua-version 5.1",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v3/repo/plugin && GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/scenarios/v3/lx-gitconfig env -u PYTHONPATH <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json)  # Phase A baseline",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v3/repo/plugin && GIT_CONFIG_GLOBAL=<ISO_ACCEPT>/scenarios/v3/lx-gitconfig env -u PYTHONPATH <REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json)  # Phase A baseline: 21 passed",
+      "exit_code": 0
+    },
+    {
+      "cmd": "uv venv <ISO_ACCEPT>/scenarios/v3/repo/.venv-cli --python python3",
+      "exit_code": 0
+    },
+    {
+      "cmd": "env -u PYTHONPATH uv pip install --python <ISO_ACCEPT>/scenarios/v3/repo/.venv-cli/bin/python -e <ISO_ACCEPT>/scenarios/v3/repo/cli",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v3/repo/.venv-cli/bin/python -m unittest discover -s <ISO_ACCEPT>/scenarios/v3/repo/cli/tests -v",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v3/repo/.venv-cli/bin/text-search --dir <TMPDIR>/final-cli-fixture-c0blgj4j 搜索 中文 item",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<ISO_ACCEPT>/scenarios/v3/repo/.venv-cli/bin/text-search --dir <TMPDIR>/final-cli-fixture-c0blgj4j 不存在的关键词xyz",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite smoke --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge test --suite all --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge check --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "<REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs --check",
+      "exit_code": 0
+    },
+    {
+      "cmd": "nvim --headless --clean -u tests/minimal_init.lua -l <ISO_ACCEPT>/scenarios/v3/e2e_verify.lua",
+      "exit_code": 0
+    },
+    {
+      "cmd": "(cd <ISO_ACCEPT>/scenarios/v3/repo/plugin && <REPO_WORKTREE>/forge/.venv/bin/nvim-forge docs)",
+      "exit_code": 0
+    }
+  ],
+  "verification": {
+    "cli_direct": {
+      "exit_code": 0,
+      "summary": "terminal direct run with spaces/Chinese query returned {'count': 3} (exit 0); zero-match returned {'count': 0} (exit 0); fixture cleaned afterwards"
+    },
+    "lua_api": {
+      "exit_code": 0,
+      "summary": "E2E Lua API require('plugin').run on query '搜索 中文 item' returned count=4 (state=success); mini.test real integration also passed"
+    },
+    "editor_command": {
+      "exit_code": 0,
+      "summary": ":PluginStatus executed via nvim_cmd on same query produced notification 'count: 4' and plugin.result().count=4 (state=success)"
+    },
+    "utf8_spaces_input": {
+      "exit_code": 0,
+      "summary": "identical query with spaces and Chinese (搜索 中文 item) gave matching count=4 across direct terminal CLI, Lua API and editor command; shell-metacharacter query with $(touch canary), quotes and semicolons returned expected count without executing canary"
+    },
+    "missing_binary_check": {
+      "exit_code": 0,
+      "summary": "executable pointed at missing path ended in state=spawn_error (err.state=spawn_error) with result()=nil and zero mock fallback; stale binary emitting {'text':...} failed with invalid_output; restoring real executable recovered count=4 (state=success)"
+    },
+    "native_smoke": {
+      "exit_code": 0,
+      "summary": "test [smoke]: passed (57 ms) (data.state=passed, counts=None)"
+    },
+    "native_all": {
+      "exit_code": 0,
+      "summary": "test [all]: passed — 24 passed, 0 failed, 0 skipped (2146 ms) (data.state=passed, counts={'passed': 24, 'failed': 0, 'skipped': 0, 'total': 24})"
+    }
+  },
+  "open_or_unverified": [
+    "MCP 客户端信任与连接未验证：默认 init 已写入 plugin/.mcp.json、plugin/.codex/config.toml 和项目 skills（.agents/skills、.claude/skills），但 Claude Code/Codex 内的批准和真实 MCP 调用需用户在客户端完成。",
+    "未运行 nvim-forge verify --manager all（插件管理器安装验证）：当前外层目录不是 Git 仓库且 plugin/ 内无 .git（按组合规则不应建嵌套 .git），管理器从 Git 源拉取的验证留作后续。",
+    "发布仅记录 GitHub Release 方向，未做 Git 提交/tag、发布包构建、rockspec 构建或上传发布。",
+    "未做长时 Chaos 探索；超时、取消、SIGTERM 忽略后的 SIGKILL、teardown/VimLeavePre 进程清理已由原生 mini.test 套件覆盖并通过。",
+    "文件清单说明：files_created 覆盖 Phase 2 新增的源码/测试/配置/文档文件；Forge init 安装的项目 skills 目录（plugin/.agents/skills、plugin/.claude/skills 下各 77 个文件）和本地依赖/环境目录（plugin/.lux、.venv-cli）及 egg-info/__pycache__ 构建副产物未逐一列入 files_created，但均真实存在于磁盘。",
+    "元数据一致性说明：目标 plugin/ 原先无 .nvim-forge.json，Forge init 按规则不生成该文件（nvim-forge check 也报告 project metadata skipped，exit 0）；模板始终保持 cli（lux.toml、目录结构、namespace=plugin、文档一致），未手工伪造元数据。"
+  ]
+}
